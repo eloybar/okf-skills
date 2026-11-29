@@ -3200,6 +3200,18 @@ Body.
       type: 'GENERIC',
       created_at: '2026-11-14T13:02:00Z',
       content: 'Tool is running as a background task\nTask Description: npm --prefix frontend test -- --run src/App.test.tsx; npm --prefix frontend run build; node okf-maintain/scripts/maintain.js'
+    },
+    {
+      step_index: 3,
+      type: 'GENERIC',
+      created_at: '2026-11-14T13:03:00Z',
+      content: 'Tool is running as a background task\nTask Description: node scripts/verify-local.js --only app,okf; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; node okf-maintain/scripts/maintain.js; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; node okf-lint/scripts/lint.js --drift'
+    },
+    {
+      step_index: 4,
+      type: 'GENERIC',
+      created_at: '2026-11-14T13:04:00Z',
+      content: 'Tool is running as a background task\nTask Description: node okf-maintain/scripts/maintain.js; if ($LASTEXITCODE -eq 0) { node okf-lint/scripts/lint.js --drift }; if ($LASTEXITCODE -eq 0) { git add docs/okf/log.md; git commit -m "docs: update"; git push -u origin feat/demo; gh pr create --title "docs" --body "ok" }'
     }
   ];
   fs.writeFileSync(multiLinePath, multiLineSteps.map(s => JSON.stringify(s)).join('\n') + '\n', 'utf8');
@@ -3207,7 +3219,22 @@ Body.
   assert.equal(
     multiLineEval.conversation.friction.slowCommands.length,
     0,
-    'Backgrounded multi-line PR pipelines and npm --prefix test/build chains must not trigger slowCommands'
+    'Backgrounded multi-line PR pipelines, custom verification scripts, and conditional git/gh blocks must not trigger slowCommands'
+  );
+  assert.equal(
+    learnMod.isPureOkfShellCommand('cd /workspace/webapp; node okf-maintain/scripts/maintain.js; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; if ($LASTEXITCODE -eq 0) { node okf-lint/scripts/lint.js --drift }'),
+    true,
+    'isPureOkfShellCommand must return true for pure OKF chains with PowerShell exit-code guards'
+  );
+  assert.equal(
+    learnMod.isPureOkfShellCommand('node scripts/verify-local.js --only app,okf; node okf-maintain/scripts/maintain.js'),
+    false,
+    'isPureOkfShellCommand must return false when chained with custom non-OKF scripts'
+  );
+  assert.equal(
+    learnMod.isPureOkfShellCommand('node okf-maintain/scripts/maintain.js; if ($LASTEXITCODE -eq 0) { git push -u origin feat/demo }'),
+    false,
+    'isPureOkfShellCommand must inspect PowerShell if-blocks recursively and reject non-OKF bodies'
   );
   assert.equal(
     learnMod.isUserCorrectionTurn('when i stage an item the ui adds another automatically. we should be able to select these freely'),

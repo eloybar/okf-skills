@@ -3,6 +3,10 @@
 Newest changes recorded chronologically.
 
 
+## 2026-11-29
+- Applied `/okf-learn --latest` audit improvements in `okf-learn/scripts/learn.js` (replacing the denylist in `slowCommands` background-task detection with `isPureOkfShellCommand` / `classifyShellSegments` / `splitShellCommandSegments`, recursively inspecting PowerShell `if ($LASTEXITCODE ...)` blocks so custom project verification scripts and conditional Git/GitHub PR pipelines chained with OKF commands are no longer falsely flagged as slow OKF commands) and added anonymized regression tests in `scripts/test-lifecycle.js`.
+- Synchronized timestamp for 5 drifted concept(s): concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
+
 ## 2026-11-26
 - Applied `/okf-learn --latest` audit improvements across `okf-learn/scripts/learn.js` (refining `isUserCorrectionTurn` to ignore `/okf-*` workflow invocations, mid-sentence `"no <noun>"` determiners, `"which ... should be"` design questions, and adverb-modified `"i still don't see"` phrasings while preserving `"no longer"` regressions and sentence-initial `"No,"` corrections; scoping cross-workspace `concept-coverage` recommendations with `[in <workspace>]` and `--bundle <workspace>/docs/okf`), `okf-lint/scripts/lint.js` and `okf-maintain/scripts/maintain.js` (raising the `slow_exec` threshold to 4000ms for git-heavy `--drift` and `maintain.js` runs while keeping fast 2000ms thresholds for `okf-query` and non-drift `okf-lint`), and `scripts/test-lifecycle.js`.
 - Synchronized timestamp for 8 drifted concept(s): concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
