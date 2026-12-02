@@ -3,6 +3,10 @@
 Newest changes recorded chronologically.
 
 
+## 2026-12-02
+- Applied `/okf-learn --latest` audit improvements across `okf-query/scripts/query.js` (introducing a dynamic `DEFAULT_MAX_OUTPUT_BYTES = 9200` total UTF-8 output budget overridable via `--budget <bytes>` / `OKF_QUERY_MAX_BYTES` so default multi-concept queries fit cleanly inside agent CLI ~10 KB tool output ceilings without middle-truncation, fixing `formatConceptBody` with `sliceToUtf8Bytes` / `buildBoundedToc` and score-ranked `--search` matching-section retention so matching sections are never dropped on overflow), `okf-learn/scripts/learn.js` (adding `friction.truncatedQueries` and `context-truncation` recommendations for CLI-truncated `OKF CONTEXT BLOCK` outputs between 9.5 KB and 40 KB, fixing a single-quoted inline YAML array `ReferenceError` in `parseFrontmatter`, and filtering explanatory `"why is/are/was/were/does/do ... instead of"` questions in `isUserCorrectionTurn`), `okf-query/SKILL.md`, and `scripts/test-lifecycle.js`.
+- Synchronized timestamp for 7 drifted concept(s): concepts/interactive-simulator.md, concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md, concepts/okf-query-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
+
 ## 2026-11-29
 - Applied `/okf-learn --latest` audit improvements in `okf-learn/scripts/learn.js` (replacing the denylist in `slowCommands` background-task detection with `isPureOkfShellCommand` / `classifyShellSegments` / `splitShellCommandSegments`, recursively inspecting PowerShell `if ($LASTEXITCODE ...)` blocks so custom project verification scripts and conditional Git/GitHub PR pipelines chained with OKF commands are no longer falsely flagged as slow OKF commands) and added anonymized regression tests in `scripts/test-lifecycle.js`.
 - Synchronized timestamp for 5 drifted concept(s): concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.

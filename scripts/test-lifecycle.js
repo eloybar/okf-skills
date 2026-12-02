@@ -3308,6 +3308,166 @@ Body.
     `Cross-workspace miss recommendation must annotate external workspace and --bundle flag, got: ${extCovRec.message}`
   );
 
+  // Harness-safe default output budget (<9.5KB), --budget override, matching-section retention in okf-query,
+  // plus truncatedQueries detection, single-quoted inline array parsing, and "why is ... instead of" filter in okf-learn.
+  assert.ok(
+    Buffer.byteLength(budgetedHeavyOut, 'utf8') <= 9500,
+    `Default multi-concept okf-query output must stay <= 9500B to avoid CLI middle-truncation, got ${Buffer.byteLength(budgetedHeavyOut, 'utf8')}B`
+  );
+  const customBudgetOut = execSync(`node "${scripts.query}" --file src/routes/settings_route.js --budget 16000`, {
+    cwd: queryPerfWorkspace,
+    env: { ...learnEnv, OKF_DISABLE_TELEMETRY: '1' }
+  }).toString();
+  assert.ok(
+    Buffer.byteLength(customBudgetOut, 'utf8') > 9500 && Buffer.byteLength(customBudgetOut, 'utf8') <= 16500,
+    `--budget 16000 must allow larger output up to ~16KB, got ${Buffer.byteLength(customBudgetOut, 'utf8')}B`
+  );
+
+  const deepMatchConceptPath = path.join(queryPerfBundle, 'specs', 'deep_match_spec.md');
+  fs.writeFileSync(
+    deepMatchConceptPath,
+    [
+      '---',
+      'type: Specification',
+      'title: Deep Section Match Spec',
+      'description: Concept with large non-matching intro and deep matching sections.',
+      'tags: [routing, throttle]',
+      'generated:',
+      '  by: Antigravity/4.0',
+      '  at: 2026-12-02T00:00:00Z',
+      '---',
+      '# Introduction',
+      'INTRO_FILLER_LINE '.repeat(450),
+      '',
+      '# Rate Limiter Bucket Isolation',
+      'BUCKET_ISOLATION_NEEDLE ' + 'RATE_DETAIL '.repeat(350),
+      '',
+      '# Telemetry Rate Handling',
+      'TELEMETRY_NEEDLE ' + 'TELEMETRY_DETAIL '.repeat(350),
+      ''
+    ].join('\n'),
+    'utf8'
+  );
+  const deepSearchOut = execSync(`node "${scripts.query}" --search "BUCKET_ISOLATION_NEEDLE TELEMETRY_NEEDLE"`, {
+    cwd: queryPerfWorkspace,
+    env: { ...learnEnv, OKF_DISABLE_TELEMETRY: '1' }
+  }).toString();
+  assert.ok(
+    Buffer.byteLength(deepSearchOut, 'utf8') <= 9500,
+    `Default --search output with oversized matching sections must stay <= 9500B, got ${Buffer.byteLength(deepSearchOut, 'utf8')}B`
+  );
+  assert.ok(
+    deepSearchOut.includes('[Matching Sections for "BUCKET_ISOLATION_NEEDLE TELEMETRY_NEEDLE"]') &&
+      deepSearchOut.includes('BUCKET_ISOLATION_NEEDLE'),
+    'okf-query --search must retain ranked matching sections instead of falling back to the top of the file when combined sections exceed budget'
+  );
+  fs.unlinkSync(deepMatchConceptPath);
+
+  // Single-quoted inline array frontmatter parsing in learn.js
+  const parsedSingleQuoteFm = learnMod.parseFrontmatter(
+    "---\ntype: Concept\ntitle: Quoted Tags\ntags: ['alpha', 'beta']\n---\nBody\n"
+  );
+  assert.deepStrictEqual(
+    parsedSingleQuoteFm.tags,
+    ['alpha', 'beta'],
+    'learn.js parseFrontmatter must parse single-quoted inline YAML arrays without throwing ReferenceError'
+  );
+
+  // Explanatory "why is ... instead of" question vs. real "instead of" correction
+  assert.equal(
+    learnMod.isUserCorrectionTurn('why is worker-A on slot_1 instead of slot_0. does it matter'),
+    false,
+    'isUserCorrectionTurn must ignore explanatory "why is ... instead of" curiosity questions'
+  );
+  assert.equal(
+    learnMod.isUserCorrectionTurn('use slot_0 instead of slot_1 for the primary worker'),
+    true,
+    'isUserCorrectionTurn must still capture imperative "instead of" corrections'
+  );
+  assert.equal(
+    learnMod.isUserCorrectionTurn('why did you use slot_1 instead of slot_0?'),
+    true,
+    'isUserCorrectionTurn must still capture "why did you ... instead of" corrections'
+  );
+
+  // truncatedQueries (>9.5KB) vs contextBloat (>40KB) vs chained small OKF block + large non-OKF output
+  const truncConvId = '00000000-0000-4000-8000-000000000002';
+  const truncConvRoot = path.join(mockBrainDir, truncConvId, '.system_generated');
+  fs.mkdirSync(path.join(truncConvRoot, 'logs'), { recursive: true });
+  fs.mkdirSync(path.join(truncConvRoot, 'steps', '2'), { recursive: true });
+  fs.mkdirSync(path.join(truncConvRoot, 'steps', '3'), { recursive: true });
+  const truncOkfPath = path.join(truncConvRoot, 'steps', '2', 'output.txt');
+  const truncSmallOkfChainedPath = path.join(truncConvRoot, 'steps', '3', 'output.txt');
+  fs.writeFileSync(
+    truncOkfPath,
+    '=== OKF CONTEXT BLOCK (2 concept(s) found) ===\n' + 'Q'.repeat(15000) + '\n========================================\n',
+    'utf8'
+  );
+  fs.writeFileSync(
+    truncSmallOkfChainedPath,
+    '=== OKF CONTEXT BLOCK (1 concept(s) found) ===\n' + 'S'.repeat(3000) + '\n========================================\n' + 'G'.repeat(18000),
+    'utf8'
+  );
+  const truncTranscriptPath = path.join(truncConvRoot, 'logs', 'transcript.jsonl');
+  const truncSteps = [
+    { step_index: 0, type: 'USER_INPUT', status: 'DONE', created_at: '2026-12-02T10:00:00Z', content: '<USER_REQUEST>\nInspect routing module\n</USER_REQUEST>' },
+    {
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-12-02T10:00:02Z',
+      tool_calls: [
+        { name: 'run_command', args: { CommandLine: 'node okf-lint/scripts/lint.js --drift; node okf-query/scripts/query.js --search "routing"' } }
+      ]
+    },
+    {
+      step_index: 2,
+      type: 'GENERIC',
+      status: 'DONE',
+      created_at: '2026-12-02T10:00:05Z',
+      content: `The tool's output was truncated due to being too long. You can find the full output in a file at file:///${truncOkfPath.replace(/\\/g, '/')}.`
+    },
+    {
+      step_index: 3,
+      type: 'GENERIC',
+      status: 'DONE',
+      created_at: '2026-12-02T10:00:08Z',
+      content: `The tool's output was truncated due to being too long. You can find the full output in a file at file:///${truncSmallOkfChainedPath.replace(/\\/g, '/')}.`
+    },
+    {
+      step_index: 4,
+      type: 'PLANNER_RESPONSE',
+      status: 'DONE',
+      created_at: '2026-12-02T10:00:12Z',
+      content: 'OKF Check: inspected concepts/routing.md.'
+    }
+  ];
+  fs.writeFileSync(truncTranscriptPath, truncSteps.map(s => JSON.stringify(s)).join('\n') + '\n', 'utf8');
+  const truncEval = learnMod.evaluateSkillsPerformance({
+    conversationId: truncConvId,
+    brainDir: mockBrainDir,
+    telemetryPath: path.join(tempDir, 'trunc-empty-tel.jsonl'),
+    skillLearningsPath: path.join(tempDir, 'trunc-empty-learnings.jsonl'),
+    statePath: path.join(tempDir, 'trunc-empty-state.json'),
+    workspaceRoot: flatOkfWs,
+    bundleRoot: path.join(flatOkfWs, 'okf')
+  });
+  assert.equal(
+    truncEval.conversation.friction.contextBloat.length,
+    0,
+    'A 15KB truncated OKF CONTEXT BLOCK must not trigger >40KB contextBloat'
+  );
+  assert.equal(
+    truncEval.conversation.friction.truncatedQueries.length,
+    1,
+    'truncatedQueries must detect the 15KB truncated OKF CONTEXT BLOCK and ignore the 3KB OKF block chained with large non-OKF output'
+  );
+  assert.equal(truncEval.conversation.friction.truncatedQueries[0].step, 2);
+  assert.ok(
+    truncEval.recommendations.some(r => r.category === 'context-truncation'),
+    'learn.js must emit a context-truncation recommendation when truncatedQueries is non-empty'
+  );
+
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');
   console.log('✓ Skill self-improvement telemetry, pre-completion nudge, and --evaluate transcript analyzer verified.');
