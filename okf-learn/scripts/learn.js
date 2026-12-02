@@ -51,7 +51,7 @@ function parseFrontmatter(content) {
     if (val.startsWith('[') && val.endsWith(']')) {
       return splitRespectingQuotes(val.slice(1, -1), ',').map(item => {
         item = item.trim();
-        if ((item.startsWith('"') && item.endsWith('"')) || (item.startsWith("'") && v.endsWith("'"))) {
+        if ((item.startsWith('"') && item.endsWith('"')) || (item.startsWith("'") && item.endsWith("'"))) {
           item = item.slice(1, -1);
         }
         return item;
@@ -565,7 +565,8 @@ function isUserCorrectionTurn(cleanedText) {
     .replace(/\bdon't\s+(?:seem|appear)\s+to\b/gi, ' ')
     .replace(/\bit\s+should\s+be\s+something\b/gi, ' ')
     .replace(/\bshould\s+be\s+able\s+to\b/gi, ' ')
-    .replace(/\bwhich\s+(?:\w+\s+){1,4}should\s+be\b/gi, ' ');
+    .replace(/\bwhich\s+(?:\w+\s+){1,4}should\s+be\b/gi, ' ')
+    .replace(/\bwhy\s+(?:is|are|was|were|does|do)\b[^.!?\r\n]*?\binstead\s+of\b/gi, ' ');
   return /(?:^|[.!?]\s+)no(?:,|\s+(?:that|this|it|we|you|do|don't|please|not|actually|wait)\b)|\b(no,|no\s+longer\b|instead\b|don't\b|wrong\b|not working\b|still broken\b|should be\b|why did you\b|why\s+(?:was\s+(?:it|that|this)\s+missed|did\s+(?:you|we)\s+miss)\b)/i.test(normalized);
 }
 
@@ -884,6 +885,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
     friction: {
       queryMisses: [],
       contextBloat: [],
+      truncatedQueries: [],
       slowCommands: [],
       toolErrors: {
         total: 0,
@@ -1288,11 +1290,17 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
             if (belongsToConv && fs.existsSync(localOutPath)) {
               try {
                 const stat = fs.statSync(localOutPath);
-                if (stat.size > 40000) {
+                if (stat.size > 9500) {
                   const fullOut = fs.readFileSync(localOutPath, 'utf8');
                   const contextBytes = measureOkfContextBlockBytes(fullOut);
                   if (contextBytes > 40000) {
                     conversation.friction.contextBloat.push({
+                      step: step.step_index,
+                      bytes: contextBytes,
+                      file: localOutPath
+                    });
+                  } else if (contextBytes > 9500) {
+                    conversation.friction.truncatedQueries.push({
                       step: step.step_index,
                       bytes: contextBytes,
                       file: localOutPath
@@ -1692,6 +1700,7 @@ function evaluateSkillsPerformance(options = {}) {
         scorePercent: cSummary.gateCompliance.scorePercent,
         queryMisses: cSummary.friction.queryMisses.length,
         contextBloat: cSummary.friction.contextBloat.length,
+        truncatedQueries: cSummary.friction.truncatedQueries.length,
         toolErrors: cSummary.friction.toolErrors.total
       });
     }
@@ -1763,6 +1772,12 @@ function evaluateSkillsPerformance(options = {}) {
       priority: 'HIGH',
       category: 'context-budget',
       message: 'Large query output or oversized concept (>12KB) detected. Split oversized concepts or narrow resource/sources bindings.'
+    });
+  } else if (conversation.friction.truncatedQueries.length > 0) {
+    recommendations.push({
+      priority: 'MED',
+      category: 'context-truncation',
+      message: `Detected ${conversation.friction.truncatedQueries.length} okf-query output(s) truncated by the CLI tool output ceiling (>9.5KB). Upgrade okf-query or narrow resource/sources bindings (or pass --budget <bytes>).`
     });
   }
   if (learningSignals.userCorrections.length > 0) {
@@ -2016,6 +2031,7 @@ function main() {
     console.log('Transcript Friction:');
     console.log(`  - Query misses:                 ${c.friction.queryMisses.length}${c.friction.queryMisses.length ? ` (${c.friction.queryMisses.map(m => m.missedTarget).join(', ')})` : ''}`);
     console.log(`  - Context bloat (>40KB):        ${c.friction.contextBloat.length}${c.friction.contextBloat.length ? ` (${c.friction.contextBloat.map(b => `step ${b.step}: ${Math.round(b.bytes / 1024)}KB`).join(', ')})` : ''}`);
+    console.log(`  - Truncated queries (>9.5KB):   ${c.friction.truncatedQueries.length}${c.friction.truncatedQueries.length ? ` (${c.friction.truncatedQueries.map(b => `step ${b.step}: ${Math.round(b.bytes / 1024)}KB`).join(', ')})` : ''}`);
     console.log(`  - Backgrounded slow commands:   ${c.friction.slowCommands.length}`);
     console.log(`  - Tool errors:                  ${c.friction.toolErrors.total} (edit_file target-not-found: ${c.friction.toolErrors.editFileTargetNotFound})`);
     console.log('----------------------------------------------------------');

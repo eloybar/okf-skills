@@ -17,7 +17,7 @@ node okf-query/scripts/query.js --file install.ps1 [--bundle <path>]
 node okf-query/scripts/query.js --file admin.html,api.js,src/routes/items.js [--bundle <path>]
 
 # Search all concepts by tags, provenance metadata, runtime, or text keywords
-node okf-query/scripts/query.js --search "maintenance" [--bundle <path>] [--full]
+node okf-query/scripts/query.js --search "maintenance" [--bundle <path>] [--budget <bytes>] [--full]
 
 # Show CLI usage and options (or when invoked as /okf-query --help)
 node okf-query/scripts/query.js --help
@@ -40,3 +40,4 @@ node okf-query/scripts/query.js --help
 
 4. **Consolidated Output**
    - Output selected concepts formatted as an `=== OKF CONTEXT BLOCK ===` including `Type`, `Description`, `Resource`, `Runtime`/`Computation` (for `Attested Computation`), `Tags`, `Status`, `Stale After`, derived `Trust Tier` (`unverified`, `machine-confirmed`, or `human-reviewed` per §5.3), and body content.
+   - Default output is dynamically budgeted to `9,200` UTF-8 bytes (`--budget <bytes>` / `OKF_QUERY_MAX_BYTES` to override, or `--full` for unabridged output) so multi-concept results fit cleanly inside agent CLI tool output limits without middle-truncation while preserving matched concept pointers and ranked `--search` matching sections.

@@ -6,7 +6,7 @@ resource: okf-maintain/SKILL.md
 tags: [maintenance, automation, sync]
 generated:
   by: Antigravity/4.0
-  at: 2026-11-29T19:16:30.224Z
+  at: 2026-12-02T22:03:38.964Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
