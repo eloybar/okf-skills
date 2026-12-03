@@ -2,132 +2,162 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-function splitRespectingQuotes(str, delimiter = ',') {
-  const result = [];
-  let current = '';
-  let inDouble = false;
-  let inSingle = false;
-  for (let i = 0; i < str.length; i++) {
-    const char = str[i];
-    if (char === '"' && !inSingle) {
-      inDouble = !inDouble;
-      current += char;
-    } else if (char === "'" && !inDouble) {
-      inSingle = !inSingle;
-      current += char;
-    } else if (char === delimiter && !inDouble && !inSingle) {
-      result.push(current);
-      current = '';
-    } else {
-      current += char;
-    }
-  }
-  result.push(current);
-  return result;
-}
-
+// === BEGIN OKF SHARED FRONTMATTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function parseFrontmatter(content) {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) return null;
-  const fmText = match[1];
 
-  function parseInlineValue(val) {
-    val = val.trim();
-    if (val.startsWith('{') && val.endsWith('}')) {
-      const obj = {};
-      const pairs = splitRespectingQuotes(val.slice(1, -1), ',');
-      for (const pair of pairs) {
-        const colonIdx = pair.indexOf(':');
-        if (colonIdx === -1) continue;
-        const k = pair.slice(0, colonIdx).trim();
-        let v = pair.slice(colonIdx + 1).trim();
-        if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
-          v = v.slice(1, -1);
+  const yamlText = match[1];
+  const result = {};
+  const lines = yamlText.split(/\r?\n/);
+
+  function unquote(s) {
+    s = s.trim();
+    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+      return s.slice(1, -1);
+    }
+    return s;
+  }
+
+  function splitByTopLevelComma(str) {
+    const parts = [];
+    let current = '';
+    let inQuotes = false;
+    let quoteChar = '';
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if ((ch === '"' || ch === "'") && (i === 0 || str[i - 1] !== '\\')) {
+        if (!inQuotes) {
+          inQuotes = true;
+          quoteChar = ch;
+        } else if (ch === quoteChar) {
+          inQuotes = false;
         }
+      }
+      if (ch === ',' && !inQuotes) {
+        parts.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    if (current.trim()) parts.push(current.trim());
+    return parts;
+  }
+
+  function parseInlineObject(str) {
+    const inner = str.slice(1, -1).trim();
+    if (!inner) return {};
+    const obj = {};
+    for (const part of splitByTopLevelComma(inner)) {
+      const cIdx = part.indexOf(':');
+      if (cIdx !== -1) {
+        const k = part.slice(0, cIdx).trim();
+        const v = unquote(part.slice(cIdx + 1));
         obj[k] = v;
       }
-      return obj;
     }
-    if (val.startsWith('[') && val.endsWith(']')) {
-      return splitRespectingQuotes(val.slice(1, -1), ',').map(item => {
-        item = item.trim();
-        if ((item.startsWith('"') && item.endsWith('"')) || (item.startsWith("'") && item.endsWith("'"))) {
-          item = item.slice(1, -1);
-        }
-        return item;
-      });
-    }
-    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
-      return val.slice(1, -1);
-    }
-    return val;
+    return obj;
   }
 
-  const fm = {};
-  const lines = fmText.split(/\r?\n/);
   let currentKey = null;
-  let inArray = false;
+  let currentList = null;
+  let currentMap = null;
+  let currentListObj = null;
 
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!line.trim() || line.trim().startsWith('#')) continue;
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
 
-    const matchIndent = line.match(/^(\s*)/);
-    const indent = matchIndent ? matchIndent[1].length : 0;
-    const trimmed = line.trim();
+    const indent = rawLine.search(/\S/);
 
-    if (trimmed.startsWith('-')) {
-      const rest = trimmed.slice(1).trim();
-      if (!currentKey) continue;
-      if (!Array.isArray(fm[currentKey])) {
-        fm[currentKey] = [];
-      }
-      
-      if (rest.startsWith('{') && rest.endsWith('}')) {
-        fm[currentKey].push(parseInlineValue(rest));
-      } else {
-        const colonIdx = rest.indexOf(':');
-        if (colonIdx !== -1 && !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rest)) {
-          const k = rest.slice(0, colonIdx).trim();
-          const v = parseInlineValue(rest.slice(colonIdx + 1).trim());
-          const obj = {};
-          obj[k] = v;
-          fm[currentKey].push(obj);
-        } else {
-          fm[currentKey].push(parseInlineValue(rest));
-        }
-      }
-      inArray = true;
-      continue;
-    }
-
-    const colonIdx = trimmed.indexOf(':');
-    if (colonIdx === -1) continue;
-
-    const key = trimmed.slice(0, colonIdx).trim();
-    const val = parseInlineValue(trimmed.slice(colonIdx + 1).trim());
-
+    // Top-level key
     if (indent === 0) {
+      currentList = null;
+      currentMap = null;
+      currentListObj = null;
+
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx === -1) continue;
+
+      const key = trimmed.slice(0, colonIdx).trim();
+      let val = trimmed.slice(colonIdx + 1).trim();
       currentKey = key;
-      inArray = false;
-      if (val === '') {
-        fm[key] = {};
+
+      if (!val) {
+        result[key] = null;
+      } else if (val.startsWith('[') && val.endsWith(']')) {
+        const inner = val.slice(1, -1).trim();
+        result[key] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+      } else if (val.startsWith('{') && val.endsWith('}')) {
+        result[key] = parseInlineObject(val);
       } else {
-        fm[key] = val;
+        result[key] = unquote(val);
       }
-    } else {
-      if (inArray && currentKey && Array.isArray(fm[currentKey])) {
-        const lastItem = fm[currentKey][fm[currentKey].length - 1];
-        if (lastItem && typeof lastItem === 'object') {
-          lastItem[key] = val;
+    } else if (currentKey) {
+      // Indented under currentKey
+      if (trimmed.startsWith('-')) {
+        if (!Array.isArray(result[currentKey])) {
+          result[currentKey] = [];
         }
-      } else if (currentKey && fm[currentKey] && typeof fm[currentKey] === 'object') {
-        fm[currentKey][key] = val;
+        currentList = result[currentKey];
+        currentMap = null;
+
+        const afterDash = trimmed.slice(1).trim();
+        if (!afterDash) {
+          currentListObj = {};
+          currentList.push(currentListObj);
+        } else if (afterDash.startsWith('{') && afterDash.endsWith('}')) {
+          currentListObj = null;
+          currentList.push(parseInlineObject(afterDash));
+        } else {
+          const colonIdx = afterDash.indexOf(':');
+          const looksLikeKeyVal = colonIdx !== -1 && !afterDash.startsWith('"') && !afterDash.startsWith("'") && !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(afterDash);
+          if (looksLikeKeyVal) {
+            currentListObj = {};
+            const k = afterDash.slice(0, colonIdx).trim();
+            const v = unquote(afterDash.slice(colonIdx + 1));
+            currentListObj[k] = v;
+            currentList.push(currentListObj);
+          } else {
+            currentListObj = null;
+            currentList.push(unquote(afterDash));
+          }
+        }
+      } else {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx !== -1) {
+          const k = trimmed.slice(0, colonIdx).trim();
+          const v = unquote(trimmed.slice(colonIdx + 1));
+
+          if (currentListObj) {
+            if (v.startsWith('[') && v.endsWith(']')) {
+              const inner = v.slice(1, -1).trim();
+              currentListObj[k] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+            } else {
+              currentListObj[k] = v;
+            }
+          } else {
+            if (!result[currentKey] || typeof result[currentKey] !== 'object' || Array.isArray(result[currentKey])) {
+              result[currentKey] = {};
+            }
+            currentMap = result[currentKey];
+            if (v.startsWith('[') && v.endsWith(']')) {
+              const inner = v.slice(1, -1).trim();
+              currentMap[k] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+            } else {
+              currentMap[k] = v;
+            }
+          }
+        }
       }
     }
   }
-  return fm;
+
+  return result;
 }
+// === END OKF SHARED FRONTMATTER CORE ===
 
 function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null) {
   if (!resourceUri || typeof resourceUri !== 'string') return null;

@@ -7,12 +7,13 @@ status: stable
 tags: [self-improvement, telemetry, evaluation, learning]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-02T22:03:38.964Z
+  at: 2026-12-03T18:44:05.245Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
 sources:
   - okf-learn/scripts/learn.js
+  - okf-learn/scripts/lib/
   - scripts/test-lifecycle.js
 ---
 
@@ -20,7 +21,7 @@ sources:
 The `okf-learn` skill closes the retrospective self-improvement loop in [The Knowledge Loop Lifecycle](/concepts/knowledge-loop.md). While [OKF Maintain Skill](/concepts/okf-maintain-skill.md) performs mechanical post-edit synchronization, `okf-learn` inspects completed or active coding sessions (`transcript.jsonl`) alongside passive zero-token CLI telemetry (`~/.okf/telemetry.jsonl`) and cross-repo skill learning notes (`~/.okf/skill-learnings.jsonl`) to surface and fix documentation and tooling friction.
 
 # Architecture & CLI Modes
-- **Script**: Located at [`okf-learn/scripts/learn.js`](/okf-learn/scripts/learn.js).
+- **Script & Internal Modules**: Orchestrated by [`okf-learn/scripts/learn.js`](/okf-learn/scripts/learn.js) with cohesive zero-dependency internal modules under [`okf-learn/scripts/lib/`](/okf-learn/scripts/lib/) (`shell-classifier.js`, `bundle-remediation.js`, `transcript-analyzer.js`) and auto-synced shared core blocks (`parseFrontmatter`, `resolveTelemetryPath`, `recordTelemetry`) from `scripts/lib/okf-core.js`.
 - **Session & Telemetry Audit (`node okf-learn/scripts/learn.js [<conversation-id> | --latest] [--recent [N]] [--exclude <id>] [--brain-dir <path>] [--json]`)**:
   - **Smart `--latest` & Multi-Runtime Discovery**: Discovers transcripts across both Gemini Antigravity (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`) and Claude Code (`~/.claude/projects/<slug>/<session-id>.jsonl`, `~/.claude-*/projects/`, `$CLAUDE_CONFIG_DIR/projects/`), auto-detects the transcript format (`antigravity` or `claude-code`, deduplicating Claude Code assistant `message.usage` token counts by `message.id`, counting only `user`/`assistant` conversation records toward `stepCount` rather than internal `attachment`/`api-request*` envelope lines, and extracting `inferredWorkspace` from `attachment.snapshot.workingDirectory` when `rec.cwd` is absent), and emits an explicit `conversation.warning` when a requested transcript is missing or has an unrecognized schema. When `--latest` is passed without an explicit conversation ID, `evaluateSkillsPerformance` automatically skips short `<6` step meta-sessions, single-turn `/okf-learn` meta-sessions (`isMetaLearnTranscript`), delegated Antigravity subagent transcripts (`0` `USER_INPUT` steps with `SYSTEM_MESSAGE` records), user-aborted 0-reply sessions (`summarizeCandidateLines`), and pre-reset sessions whose timestamped turns all predate `resetAtMs` even when timestamp-less envelope records (`cost-state`) bump file `mtimeMs` after reset (`filterRawLinesAfterReset` / `scanTranscriptDirectory`) in favor of the most recent substantive coding session (`>= 6` steps), and `--recent [N]` summarizes the last `N` (default `5`) substantive sessions across all workspaces (`inferredWorkspace` resolved via `record.cwd`, `attachment.snapshot.workingDirectory`, or `inferWorkspaceFromPath`, gate score, and friction).
   - **Gate Compliance**: Scores adherence to the 4 mandatory OKF Steering Gates (`sessionStartLint`, `preWorkQueries` including `query.js`, `wayfinder_taxonomy.js`, and `okf/` concept/`index.md` reads with JSON-escaped Windows backslash normalization in `isOkfBundleReadPath`, `conceptCitations` across nested `docs/okf/`, root `okf/` paths, and active workspace concept `.md` filenames and hyphenated concept slugs via `collectWorkspaceConceptHints` / `hasConceptCitation`, and `preCompletionMaintain`, which is automatically satisfied in read-only Q&A sessions where zero file edits or mutating commands occurred; continued sessions sliced by `resetAt` also carry forward pre-reset `preWorkQueries` and `conceptCitations` across follow-up turns when absent in the post-reset slice).

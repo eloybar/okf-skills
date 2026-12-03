@@ -253,6 +253,7 @@ This repository implements the above pipeline via the following custom agent ski
 * **[okf-lint/](okf-lint/)**: Statically analyzes the bundle to check conformance, link integrity, and concept drift.
 * **[okf-query/](okf-query/)**: Performs keyword search and codebase-resource context retrieval.
 * **[okf-learn/](okf-learn/)**: Audits session transcripts and passive CLI telemetry to extract qualitative lessons and auto-remediate bundle and skill friction.
+* **[templates/hooks/](templates/hooks/README.md)**: Optional deterministic enforcement templates (Git `pre-commit` drift gate and native Claude Code / Antigravity `PreToolUse` + `Stop` hook configs).
 * **[index.html](index.html)**: The visual playbook and token simulator.
 
 

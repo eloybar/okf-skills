@@ -1641,6 +1641,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const os = require('os');
 
+// === BEGIN OKF SHARED TELEMETRY CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function resolveTelemetryPath(args = []) {
   if (process.env.OKF_DISABLE_TELEMETRY === '1' || process.env.OKF_INTERNAL_CALL === '1') return null;
   const idx = args.indexOf('--telemetry');
@@ -1667,133 +1668,164 @@ function recordTelemetry(entry, args = []) {
     fs.appendFileSync(telPath, JSON.stringify(payload) + '\n', 'utf8');
   } catch (e) {}
 }
+// === END OKF SHARED TELEMETRY CORE ===
 
-function splitRespectingQuotes(str, delimiter = ',') {
-  const result = [];
-  let current = '';
-  let inDouble = false;
-  let inSingle = false;
-  for (let i = 0; i &lt; str.length; i++) {
-    const char = str[i];
-    if (char === '"' &amp;&amp; !inSingle) {
-      inDouble = !inDouble;
-      current += char;
-    } else if (char === "'" &amp;&amp; !inDouble) {
-      inSingle = !inSingle;
-      current += char;
-    } else if (char === delimiter &amp;&amp; !inDouble &amp;&amp; !inSingle) {
-      result.push(current);
-      current = '';
-    } else {
-      current += char;
-    }
-  }
-  result.push(current);
-  return result;
-}
-
+// === BEGIN OKF SHARED FRONTMATTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function parseFrontmatter(content) {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) return null;
-  const fmText = match[1];
-  
-  function parseInlineValue(val) {
-    val = val.trim();
-    if (val.startsWith('{') &amp;&amp; val.endsWith('}')) {
-      const obj = {};
-      const pairs = splitRespectingQuotes(val.slice(1, -1), ',');
-      for (const pair of pairs) {
-        const colonIdx = pair.indexOf(':');
-        if (colonIdx === -1) continue;
-        const k = pair.slice(0, colonIdx).trim();
-        let v = pair.slice(colonIdx + 1).trim();
-        if ((v.startsWith('"') &amp;&amp; v.endsWith('"')) || (v.startsWith("'") &amp;&amp; v.endsWith("'"))) {
-          v = v.slice(1, -1);
+
+  const yamlText = match[1];
+  const result = {};
+  const lines = yamlText.split(/\r?\n/);
+
+  function unquote(s) {
+    s = s.trim();
+    if ((s.startsWith('"') &amp;&amp; s.endsWith('"')) || (s.startsWith("'") &amp;&amp; s.endsWith("'"))) {
+      return s.slice(1, -1);
+    }
+    return s;
+  }
+
+  function splitByTopLevelComma(str) {
+    const parts = [];
+    let current = '';
+    let inQuotes = false;
+    let quoteChar = '';
+    for (let i = 0; i &lt; str.length; i++) {
+      const ch = str[i];
+      if ((ch === '"' || ch === "'") &amp;&amp; (i === 0 || str[i - 1] !== '\\')) {
+        if (!inQuotes) {
+          inQuotes = true;
+          quoteChar = ch;
+        } else if (ch === quoteChar) {
+          inQuotes = false;
         }
+      }
+      if (ch === ',' &amp;&amp; !inQuotes) {
+        parts.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    if (current.trim()) parts.push(current.trim());
+    return parts;
+  }
+
+  function parseInlineObject(str) {
+    const inner = str.slice(1, -1).trim();
+    if (!inner) return {};
+    const obj = {};
+    for (const part of splitByTopLevelComma(inner)) {
+      const cIdx = part.indexOf(':');
+      if (cIdx !== -1) {
+        const k = part.slice(0, cIdx).trim();
+        const v = unquote(part.slice(cIdx + 1));
         obj[k] = v;
       }
-      return obj;
     }
-    if (val.startsWith('[') &amp;&amp; val.endsWith(']')) {
-      return splitRespectingQuotes(val.slice(1, -1), ',').map(item =&gt; {
-        item = item.trim();
-        if ((item.startsWith('"') &amp;&amp; item.endsWith('"')) || (item.startsWith("'") &amp;&amp; item.endsWith("'"))) {
-          item = item.slice(1, -1);
-        }
-        return item;
-      });
-    }
-    if ((val.startsWith('"') &amp;&amp; val.endsWith('"')) || (val.startsWith("'") &amp;&amp; val.endsWith("'"))) {
-      return val.slice(1, -1);
-    }
-    return val;
+    return obj;
   }
 
-  const fm = {};
-  const lines = fmText.split(/\r?\n/);
   let currentKey = null;
-  let inArray = false;
+  let currentList = null;
+  let currentMap = null;
+  let currentListObj = null;
 
   for (let i = 0; i &lt; lines.length; i++) {
-    const line = lines[i];
-    if (!line.trim() || line.trim().startsWith('#')) continue;
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
 
-    const matchIndent = line.match(/^(\s*)/);
-    const indent = matchIndent ? matchIndent[1].length : 0;
-    const trimmed = line.trim();
+    const indent = rawLine.search(/\S/);
 
-    if (trimmed.startsWith('-')) {
-      const rest = trimmed.slice(1).trim();
-      if (!currentKey) continue;
-      if (!Array.isArray(fm[currentKey])) {
-        fm[currentKey] = [];
-      }
-      
-      if (rest.startsWith('{') &amp;&amp; rest.endsWith('}')) {
-        fm[currentKey].push(parseInlineValue(rest));
-      } else {
-        const colonIdx = rest.indexOf(':');
-        if (colonIdx !== -1 &amp;&amp; !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rest)) {
-          const k = rest.slice(0, colonIdx).trim();
-          const v = parseInlineValue(rest.slice(colonIdx + 1).trim());
-          const obj = {};
-          obj[k] = v;
-          fm[currentKey].push(obj);
-        } else {
-          fm[currentKey].push(parseInlineValue(rest));
-        }
-      }
-      inArray = true;
-      continue;
-    }
-
-    const colonIdx = trimmed.indexOf(':');
-    if (colonIdx === -1) continue;
-
-    const key = trimmed.slice(0, colonIdx).trim();
-    const val = parseInlineValue(trimmed.slice(colonIdx + 1).trim());
-
+    // Top-level key
     if (indent === 0) {
+      currentList = null;
+      currentMap = null;
+      currentListObj = null;
+
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx === -1) continue;
+
+      const key = trimmed.slice(0, colonIdx).trim();
+      let val = trimmed.slice(colonIdx + 1).trim();
       currentKey = key;
-      inArray = false;
-      if (val === '') {
-        fm[key] = {};
+
+      if (!val) {
+        result[key] = null;
+      } else if (val.startsWith('[') &amp;&amp; val.endsWith(']')) {
+        const inner = val.slice(1, -1).trim();
+        result[key] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+      } else if (val.startsWith('{') &amp;&amp; val.endsWith('}')) {
+        result[key] = parseInlineObject(val);
       } else {
-        fm[key] = val;
+        result[key] = unquote(val);
       }
-    } else {
-      if (inArray &amp;&amp; currentKey &amp;&amp; Array.isArray(fm[currentKey])) {
-        const lastItem = fm[currentKey][fm[currentKey].length - 1];
-        if (lastItem &amp;&amp; typeof lastItem === 'object') {
-          lastItem[key] = val;
+    } else if (currentKey) {
+      // Indented under currentKey
+      if (trimmed.startsWith('-')) {
+        if (!Array.isArray(result[currentKey])) {
+          result[currentKey] = [];
         }
-      } else if (currentKey &amp;&amp; fm[currentKey] &amp;&amp; typeof fm[currentKey] === 'object') {
-        fm[currentKey][key] = val;
+        currentList = result[currentKey];
+        currentMap = null;
+
+        const afterDash = trimmed.slice(1).trim();
+        if (!afterDash) {
+          currentListObj = {};
+          currentList.push(currentListObj);
+        } else if (afterDash.startsWith('{') &amp;&amp; afterDash.endsWith('}')) {
+          currentListObj = null;
+          currentList.push(parseInlineObject(afterDash));
+        } else {
+          const colonIdx = afterDash.indexOf(':');
+          const looksLikeKeyVal = colonIdx !== -1 &amp;&amp; !afterDash.startsWith('"') &amp;&amp; !afterDash.startsWith("'") &amp;&amp; !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(afterDash);
+          if (looksLikeKeyVal) {
+            currentListObj = {};
+            const k = afterDash.slice(0, colonIdx).trim();
+            const v = unquote(afterDash.slice(colonIdx + 1));
+            currentListObj[k] = v;
+            currentList.push(currentListObj);
+          } else {
+            currentListObj = null;
+            currentList.push(unquote(afterDash));
+          }
+        }
+      } else {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx !== -1) {
+          const k = trimmed.slice(0, colonIdx).trim();
+          const v = unquote(trimmed.slice(colonIdx + 1));
+
+          if (currentListObj) {
+            if (v.startsWith('[') &amp;&amp; v.endsWith(']')) {
+              const inner = v.slice(1, -1).trim();
+              currentListObj[k] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+            } else {
+              currentListObj[k] = v;
+            }
+          } else {
+            if (!result[currentKey] || typeof result[currentKey] !== 'object' || Array.isArray(result[currentKey])) {
+              result[currentKey] = {};
+            }
+            currentMap = result[currentKey];
+            if (v.startsWith('[') &amp;&amp; v.endsWith(']')) {
+              const inner = v.slice(1, -1).trim();
+              currentMap[k] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+            } else {
+              currentMap[k] = v;
+            }
+          }
+        }
       }
     }
   }
-  return fm;
+
+  return result;
 }
+// === END OKF SHARED FRONTMATTER CORE ===
 
 function getConceptBody(content) {
   return content.replace(/^---[\s\S]*?---\r?\n/, '');
@@ -2883,7 +2915,8 @@ Whenever code modifications touch existing resources or introduce untracked work
 ```bash
 # 1. Standard Drift &amp; Frontier Sync
 node okf-maintain/scripts/maintain.js --check # Audit mode: previews drift, unindexed concepts, and frontier without mutating files
-node okf-maintain/scripts/maintain.js        # Auto-syncs drift timestamps, frontier, steering, and log (add --viz to rebuild viz.html)
+node okf-maintain/scripts/maintain.js        # Auto-syncs edited drifted concepts, frontier, steering, and log (add --viz to rebuild viz.html)
+node okf-maintain/scripts/maintain.js --ack-no-doc-change [--ack-reason "&lt;why&gt;"] # Explicitly clear drift when code changes require no concept prose edit
 
 # 2. Concept Verification &amp; Stale-After Renewal (Elevates Trust Tier to human-reviewed or machine-confirmed)
 node okf-maintain/scripts/maintain.js --verify concepts/auth.md [--by human:alice] [--stale-after 90d|2027-01-01|none]
@@ -2907,7 +2940,7 @@ node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
 ```
-The default sync automatically updates timestamps for drifted concepts, surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
+The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
 
 &gt; **Conditional `okf-learn` Agent Trigger:** If `maintain.js` outputs a `💡 [OKF Self-Improvement]` anomaly nudge at the end of its run (e.g., reporting `query_miss`, `context_bloat`, or `slow_exec`), immediately invoke the `okf-learn` skill: bind missed workspace files into the relevant concept via `node okf-learn/scripts/learn.js --bind &lt;file&gt; --concept &lt;concept&gt;` or queue a cross-repo skill improvement note via `node okf-learn/scripts/learn.js --note "&lt;finding&gt;" --skill &lt;skill-name&gt;`.
 
@@ -3188,134 +3221,172 @@ function parseArgs() {
   return args;
 }
 
-function splitRespectingQuotes(str, delimiter = ',') {
-  const result = [];
-  let current = '';
-  let inDouble = false;
-  let inSingle = false;
-  for (let i = 0; i &lt; str.length; i++) {
-    const char = str[i];
-    if (char === '"' &amp;&amp; !inSingle) {
-      inDouble = !inDouble;
-      current += char;
-    } else if (char === "'" &amp;&amp; !inDouble) {
-      inSingle = !inSingle;
-      current += char;
-    } else if (char === delimiter &amp;&amp; !inDouble &amp;&amp; !inSingle) {
-      result.push(current);
-      current = '';
-    } else {
-      current += char;
+// === BEGIN OKF SHARED FRONTMATTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
+function parseFrontmatter(content) {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!match) return null;
+
+  const yamlText = match[1];
+  const result = {};
+  const lines = yamlText.split(/\r?\n/);
+
+  function unquote(s) {
+    s = s.trim();
+    if ((s.startsWith('"') &amp;&amp; s.endsWith('"')) || (s.startsWith("'") &amp;&amp; s.endsWith("'"))) {
+      return s.slice(1, -1);
+    }
+    return s;
+  }
+
+  function splitByTopLevelComma(str) {
+    const parts = [];
+    let current = '';
+    let inQuotes = false;
+    let quoteChar = '';
+    for (let i = 0; i &lt; str.length; i++) {
+      const ch = str[i];
+      if ((ch === '"' || ch === "'") &amp;&amp; (i === 0 || str[i - 1] !== '\\')) {
+        if (!inQuotes) {
+          inQuotes = true;
+          quoteChar = ch;
+        } else if (ch === quoteChar) {
+          inQuotes = false;
+        }
+      }
+      if (ch === ',' &amp;&amp; !inQuotes) {
+        parts.push(current.trim());
+        current = '';
+      } else {
+        current += ch;
+      }
+    }
+    if (current.trim()) parts.push(current.trim());
+    return parts;
+  }
+
+  function parseInlineObject(str) {
+    const inner = str.slice(1, -1).trim();
+    if (!inner) return {};
+    const obj = {};
+    for (const part of splitByTopLevelComma(inner)) {
+      const cIdx = part.indexOf(':');
+      if (cIdx !== -1) {
+        const k = part.slice(0, cIdx).trim();
+        const v = unquote(part.slice(cIdx + 1));
+        obj[k] = v;
+      }
+    }
+    return obj;
+  }
+
+  let currentKey = null;
+  let currentList = null;
+  let currentMap = null;
+  let currentListObj = null;
+
+  for (let i = 0; i &lt; lines.length; i++) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+    if (!trimmed || trimmed.startsWith('#')) continue;
+
+    const indent = rawLine.search(/\S/);
+
+    // Top-level key
+    if (indent === 0) {
+      currentList = null;
+      currentMap = null;
+      currentListObj = null;
+
+      const colonIdx = trimmed.indexOf(':');
+      if (colonIdx === -1) continue;
+
+      const key = trimmed.slice(0, colonIdx).trim();
+      let val = trimmed.slice(colonIdx + 1).trim();
+      currentKey = key;
+
+      if (!val) {
+        result[key] = null;
+      } else if (val.startsWith('[') &amp;&amp; val.endsWith(']')) {
+        const inner = val.slice(1, -1).trim();
+        result[key] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+      } else if (val.startsWith('{') &amp;&amp; val.endsWith('}')) {
+        result[key] = parseInlineObject(val);
+      } else {
+        result[key] = unquote(val);
+      }
+    } else if (currentKey) {
+      // Indented under currentKey
+      if (trimmed.startsWith('-')) {
+        if (!Array.isArray(result[currentKey])) {
+          result[currentKey] = [];
+        }
+        currentList = result[currentKey];
+        currentMap = null;
+
+        const afterDash = trimmed.slice(1).trim();
+        if (!afterDash) {
+          currentListObj = {};
+          currentList.push(currentListObj);
+        } else if (afterDash.startsWith('{') &amp;&amp; afterDash.endsWith('}')) {
+          currentListObj = null;
+          currentList.push(parseInlineObject(afterDash));
+        } else {
+          const colonIdx = afterDash.indexOf(':');
+          const looksLikeKeyVal = colonIdx !== -1 &amp;&amp; !afterDash.startsWith('"') &amp;&amp; !afterDash.startsWith("'") &amp;&amp; !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(afterDash);
+          if (looksLikeKeyVal) {
+            currentListObj = {};
+            const k = afterDash.slice(0, colonIdx).trim();
+            const v = unquote(afterDash.slice(colonIdx + 1));
+            currentListObj[k] = v;
+            currentList.push(currentListObj);
+          } else {
+            currentListObj = null;
+            currentList.push(unquote(afterDash));
+          }
+        }
+      } else {
+        const colonIdx = trimmed.indexOf(':');
+        if (colonIdx !== -1) {
+          const k = trimmed.slice(0, colonIdx).trim();
+          const v = unquote(trimmed.slice(colonIdx + 1));
+
+          if (currentListObj) {
+            if (v.startsWith('[') &amp;&amp; v.endsWith(']')) {
+              const inner = v.slice(1, -1).trim();
+              currentListObj[k] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+            } else {
+              currentListObj[k] = v;
+            }
+          } else {
+            if (!result[currentKey] || typeof result[currentKey] !== 'object' || Array.isArray(result[currentKey])) {
+              result[currentKey] = {};
+            }
+            currentMap = result[currentKey];
+            if (v.startsWith('[') &amp;&amp; v.endsWith(']')) {
+              const inner = v.slice(1, -1).trim();
+              currentMap[k] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+            } else {
+              currentMap[k] = v;
+            }
+          }
+        }
+      }
     }
   }
-  result.push(current);
+
   return result;
 }
+// === END OKF SHARED FRONTMATTER CORE ===
 
-function parseFrontmatter(content) {
-  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+function parseFrontmatterWithBody(content) {
+  const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) {
     return { frontmatter: {}, body: content };
   }
-  const fmText = match[1];
-  const body = content.slice(match[0].length).trim();
-  
-  function parseInlineValue(val) {
-    val = val.trim();
-    if (val.startsWith('{') &amp;&amp; val.endsWith('}')) {
-      const obj = {};
-      const pairs = splitRespectingQuotes(val.slice(1, -1), ',');
-      for (const pair of pairs) {
-        const colonIdx = pair.indexOf(':');
-        if (colonIdx === -1) continue;
-        const k = pair.slice(0, colonIdx).trim();
-        let v = pair.slice(colonIdx + 1).trim();
-        if ((v.startsWith('"') &amp;&amp; v.endsWith('"')) || (v.startsWith("'") &amp;&amp; v.endsWith("'"))) {
-          v = v.slice(1, -1);
-        }
-        obj[k] = v;
-      }
-      return obj;
-    }
-    if (val.startsWith('[') &amp;&amp; val.endsWith(']')) {
-      return splitRespectingQuotes(val.slice(1, -1), ',').map(item =&gt; {
-        item = item.trim();
-        if ((item.startsWith('"') &amp;&amp; item.endsWith('"')) || (item.startsWith("'") &amp;&amp; item.endsWith("'"))) {
-          item = item.slice(1, -1);
-        }
-        return item;
-      });
-    }
-    if ((val.startsWith('"') &amp;&amp; val.endsWith('"')) || (val.startsWith("'") &amp;&amp; val.endsWith("'"))) {
-      return val.slice(1, -1);
-    }
-    return val;
-  }
-
-  const fm = {};
-  const lines = fmText.split(/\r?\n/);
-  let currentKey = null;
-  let inArray = false;
-
-  for (let i = 0; i &lt; lines.length; i++) {
-    const line = lines[i];
-    if (!line.trim() || line.trim().startsWith('#')) continue;
-
-    const matchIndent = line.match(/^(\s*)/);
-    const indent = matchIndent ? matchIndent[1].length : 0;
-    const trimmed = line.trim();
-
-    if (trimmed.startsWith('-')) {
-      const rest = trimmed.slice(1).trim();
-      if (!currentKey) continue;
-      if (!Array.isArray(fm[currentKey])) {
-        fm[currentKey] = [];
-      }
-      
-      if (rest.startsWith('{') &amp;&amp; rest.endsWith('}')) {
-        fm[currentKey].push(parseInlineValue(rest));
-      } else {
-        const colonIdx = rest.indexOf(':');
-        if (colonIdx !== -1 &amp;&amp; !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(rest)) {
-          const k = rest.slice(0, colonIdx).trim();
-          const v = parseInlineValue(rest.slice(colonIdx + 1).trim());
-          const obj = {};
-          obj[k] = v;
-          fm[currentKey].push(obj);
-        } else {
-          fm[currentKey].push(parseInlineValue(rest));
-        }
-      }
-      inArray = true;
-      continue;
-    }
-
-    const colonIdx = trimmed.indexOf(':');
-    if (colonIdx === -1) continue;
-
-    const key = trimmed.slice(0, colonIdx).trim();
-    const val = parseInlineValue(trimmed.slice(colonIdx + 1).trim());
-
-    if (indent === 0) {
-      currentKey = key;
-      inArray = false;
-      if (val === '') {
-        fm[key] = {};
-      } else {
-        fm[key] = val;
-      }
-    } else {
-      if (inArray &amp;&amp; currentKey &amp;&amp; Array.isArray(fm[currentKey])) {
-        const lastItem = fm[currentKey][fm[currentKey].length - 1];
-        if (lastItem &amp;&amp; typeof lastItem === 'object') {
-          lastItem[key] = val;
-        }
-      } else if (currentKey &amp;&amp; fm[currentKey] &amp;&amp; typeof fm[currentKey] === 'object') {
-        fm[currentKey][key] = val;
-      }
-    }
-  }
-  return { frontmatter: fm, body };
+  return {
+    frontmatter: parseFrontmatter(content) || {},
+    body: content.slice(match[0].length).trim()
+  };
 }
 
 function extractLinks(body, docDir, bundleRoot) {
@@ -3512,7 +3583,7 @@ function main() {
       conceptId = conceptId.slice(0, -3);
     }
 
-    const { frontmatter, body } = parseFrontmatter(content);
+    const { frontmatter, body } = parseFrontmatterWithBody(content);
     if (!frontmatter.type) {
       // Conformance check: OKF documents must contain a type field
       continue;
@@ -3619,7 +3690,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-  parseFrontmatter,
+  parseFrontmatter: parseFrontmatterWithBody,
   extractLinks,
   buildGraph
 };
@@ -4287,7 +4358,8 @@ Whenever code modifications touch existing resources or introduce untracked work
 ```bash
 # 1. Standard Drift &amp; Frontier Sync
 node okf-maintain/scripts/maintain.js --check # Audit mode: previews drift, unindexed concepts, and frontier without mutating files
-node okf-maintain/scripts/maintain.js        # Auto-syncs drift timestamps, frontier, steering, and log (add --viz to rebuild viz.html)
+node okf-maintain/scripts/maintain.js        # Auto-syncs edited drifted concepts, frontier, steering, and log (add --viz to rebuild viz.html)
+node okf-maintain/scripts/maintain.js --ack-no-doc-change [--ack-reason "&lt;why&gt;"] # Explicitly clear drift when code changes require no concept prose edit
 
 # 2. Concept Verification &amp; Stale-After Renewal (Elevates Trust Tier to human-reviewed or machine-confirmed)
 node okf-maintain/scripts/maintain.js --verify concepts/auth.md [--by human:alice] [--stale-after 90d|2027-01-01|none]
@@ -4311,7 +4383,7 @@ node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
 ```
-The default sync automatically updates timestamps for drifted concepts, surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
+The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
 
 &gt; **Conditional `okf-learn` Agent Trigger:** If `maintain.js` outputs a `💡 [OKF Self-Improvement]` anomaly nudge at the end of its run (e.g., reporting `query_miss`, `context_bloat`, or `slow_exec`), immediately invoke the `okf-learn` skill: bind missed workspace files into the relevant concept via `node okf-learn/scripts/learn.js --bind &lt;file&gt; --concept &lt;concept&gt;` or queue a cross-repo skill improvement note via `node okf-learn/scripts/learn.js --note "&lt;finding&gt;" --skill &lt;skill-name&gt;`.
 
@@ -4444,7 +4516,8 @@ Whenever code modifications touch existing resources or introduce untracked work
 ```bash
 # 1. Standard Drift &amp; Frontier Sync
 node okf-maintain/scripts/maintain.js --check # Audit mode: previews drift, unindexed concepts, and frontier without mutating files
-node okf-maintain/scripts/maintain.js        # Auto-syncs drift timestamps, frontier, steering, and log (add --viz to rebuild viz.html)
+node okf-maintain/scripts/maintain.js        # Auto-syncs edited drifted concepts, frontier, steering, and log (add --viz to rebuild viz.html)
+node okf-maintain/scripts/maintain.js --ack-no-doc-change [--ack-reason "&lt;why&gt;"] # Explicitly clear drift when code changes require no concept prose edit
 
 # 2. Concept Verification &amp; Stale-After Renewal (Elevates Trust Tier to human-reviewed or machine-confirmed)
 node okf-maintain/scripts/maintain.js --verify concepts/auth.md [--by human:alice] [--stale-after 90d|2027-01-01|none]
@@ -4468,7 +4541,7 @@ node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
 ```
-The default sync automatically updates timestamps for drifted concepts, surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
+The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
 
 &gt; **Conditional `okf-learn` Agent Trigger:** If `maintain.js` outputs a `💡 [OKF Self-Improvement]` anomaly nudge at the end of its run (e.g., reporting `query_miss`, `context_bloat`, or `slow_exec`), immediately invoke the `okf-learn` skill: bind missed workspace files into the relevant concept via `node okf-learn/scripts/learn.js --bind &lt;file&gt; --concept &lt;concept&gt;` or queue a cross-repo skill improvement note via `node okf-learn/scripts/learn.js --note "&lt;finding&gt;" --skill &lt;skill-name&gt;`.
 

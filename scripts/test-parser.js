@@ -285,14 +285,31 @@ for (const [relScript, flagArgs] of helpTargets) {
 }
 console.log('✓ All OKF CLI scripts print Usage and exit 0 on --help.');
 
-// Verify install.sh enforces pure LF line endings and .gitattributes protects *.sh
+// Verify install.sh and templates/hooks/pre-commit enforce pure LF line endings, and hook templates are valid JSON
 const fsMod = require('fs');
 const installShPath = path.resolve(__dirname, '..', 'install.sh');
 const installShContent = fsMod.readFileSync(installShPath, 'utf8');
 assert.ok(!installShContent.includes('\r\n'), 'install.sh must use LF line endings (no CRLF) for Linux/macOS/WSL compatibility');
 const gitattributesPath = path.resolve(__dirname, '..', '.gitattributes');
 assert.ok(fsMod.existsSync(gitattributesPath) && fsMod.readFileSync(gitattributesPath, 'utf8').includes('*.sh text eol=lf'), '.gitattributes must enforce LF line endings on *.sh');
-console.log('✓ install.sh LF line endings and .gitattributes verified.');
+const preCommitHookPath = path.resolve(__dirname, '..', 'templates', 'hooks', 'pre-commit');
+const preCommitContent = fsMod.readFileSync(preCommitHookPath, 'utf8');
+assert.ok(preCommitContent.startsWith('#!/usr/bin/env sh\n'), 'templates/hooks/pre-commit must start with POSIX sh shebang and LF');
+assert.ok(!preCommitContent.includes('\r\n'), 'templates/hooks/pre-commit must use pure LF line endings');
+for (const hookJsonRel of ['templates/hooks/claude-settings.hooks.json', 'templates/hooks/antigravity-hooks.json']) {
+  const parsedHook = JSON.parse(fsMod.readFileSync(path.resolve(__dirname, '..', hookJsonRel), 'utf8'));
+  assert.ok(parsedHook && parsedHook.hooks && parsedHook.hooks.PreToolUse && parsedHook.hooks.Stop, `${hookJsonRel} must define PreToolUse and Stop hooks`);
+}
+const { buildSyncedCoreFile, SHARED_CORE_BLOCKS } = require('./sync-skills.js');
+const fmBlockDef = SHARED_CORE_BLOCKS.find(b => b.name === 'frontmatter');
+const syncedSample = buildSyncedCoreFile(
+  `${fmBlockDef.beginMarker}\n// stale\n${fmBlockDef.endMarker}\n`,
+  `${fmBlockDef.beginMarker}\n// canonical\n${fmBlockDef.endMarker}`,
+  fmBlockDef.beginMarker,
+  fmBlockDef.endMarker
+);
+assert.ok(syncedSample && syncedSample.includes('// canonical') && !syncedSample.includes('// stale'), 'buildSyncedCoreFile must replace marked shared core block');
+console.log('✓ install.sh, hook templates (LF + JSON), and shared-core sync mechanics verified.');
 
 console.log('\n======================================');
 console.log('🎉 ALL PARSER UNIT TESTS PASSED SUCCESSFULLY!');

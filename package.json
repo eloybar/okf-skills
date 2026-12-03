@@ -30,6 +30,6 @@
     "documentation",
     "context-engineering"
   ],
-  "author": "Google Cloud Platform / Community",
-  "license": "Apache-2.0"
+  "author": "Eloy Bar",
+  "license": "MIT"
 }
