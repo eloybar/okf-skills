@@ -4,14 +4,23 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 function createGitDrift({ parseFrontmatter, isReservedBundleFile }) {
+// === BEGIN OKF SHARED GIT DRIFT CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 const gitModifiedCache = new Map();
 const gitDirtySetByCwd = new Map();
+const gitDirtyOrigListByScope = new Map();
 const gitTopLevelByCwd = new Map();
 const gitRepoCommitMapByTop = new Map();
 const gitRepoCommitHashByTop = new Map();
 const gitRepoCommitFilesByTop = new Map();
 const gitRepoHeadByTop = new Map();
 const gitCommitOnlyCache = new Map();
+
+function resetGitCaches() {
+  gitModifiedCache.clear();
+  gitDirtySetByCwd.clear();
+  gitDirtyOrigListByScope.clear();
+  gitCommitOnlyCache.clear();
+}
 
 function canonicalPath(p) {
   const abs = path.resolve(p);
@@ -215,6 +224,7 @@ function getRepoDirtySet(execCwd, targetFile = null) {
     return gitDirtySetByCwd.get(scopeKey);
   }
   const dirtySet = new Set();
+  const origEntries = [];
   try {
     const statusArgs = ['-c', 'core.quotepath=false', 'status', '--porcelain', '-uall'];
     if (relPathspec) statusArgs.push('--', relPathspec);
@@ -225,18 +235,31 @@ function getRepoDirtySet(execCwd, targetFile = null) {
     });
     for (const line of statusOut.split(/\r?\n/)) {
       if (!line.trim()) continue;
-      const m = line.match(/^\s*[MADRCU?!]{1,2}\s+(.*)$/);
+      const m = line.match(/^\s*([MADRCU?!]{1,2})\s+(.*)$/);
       if (!m) continue;
-      let rawPath = m[1].trim();
+      const statusCode = m[1];
+      let rawPath = m[2].trim();
       if (rawPath.includes(' -> ')) rawPath = rawPath.split(' -> ').pop().trim();
       rawPath = rawPath.replace(/^"|"$/g, '');
-      dirtySet.add(path.resolve(topLevel, rawPath).toLowerCase());
+      const absOrig = path.resolve(topLevel, rawPath);
+      dirtySet.add(absOrig.toLowerCase());
+      if (!statusCode.includes('D') && !statusCode.includes('!')) {
+        origEntries.push(absOrig);
+      }
     }
   } catch (e) {
     // Ignore git status errors
   }
   gitDirtySetByCwd.set(scopeKey, dirtySet);
+  gitDirtyOrigListByScope.set(scopeKey, origEntries);
   return dirtySet;
+}
+
+function getRepoDirtyOrigEntries(execCwd) {
+  const scope = resolveGitScope(execCwd);
+  if (!scope) return [];
+  getRepoDirtySet(execCwd);
+  return gitDirtyOrigListByScope.get(scope.scopeKey) || [];
 }
 
 function getGitCommitISO(filePath, cwd) {
@@ -422,6 +445,7 @@ function getResourceEffectiveModifiedISO(resourcePath, workspaceRoot, bundleRoot
   }
   return getGitLastModifiedISO(absRes, workspaceRoot);
 }
+// === END OKF SHARED GIT DRIFT CORE ===
 
 function extractSemanticSignature(rawContent) {
   const norm = String(rawContent || '').replace(/\r\n/g, '\n');

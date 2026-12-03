@@ -42,10 +42,39 @@ function parseFrontmatter(content) {
   const result = {};
   const lines = yamlText.split(/\r?\n/);
 
+  function stripInlineComment(str) {
+    let inDouble = false;
+    let inSingle = false;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (ch === '"' && !inSingle && (i === 0 || str[i - 1] !== '\\')) {
+        inDouble = !inDouble;
+      } else if (ch === "'" && !inDouble) {
+        if (inSingle && str[i + 1] === "'") {
+          i++;
+          continue;
+        }
+        inSingle = !inSingle;
+      } else if (ch === '#' && !inDouble && !inSingle) {
+        if (i === 0 || /\s/.test(str[i - 1])) {
+          return str.slice(0, i).trimEnd();
+        }
+      }
+    }
+    return str.trimEnd();
+  }
+
   function unquote(s) {
-    s = s.trim();
-    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-      return s.slice(1, -1);
+    s = stripInlineComment(s.trim()).trim();
+    if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
+      return s.slice(1, -1).replace(/\\(["\\nt])/g, (_, ch) => {
+        if (ch === 'n') return '\n';
+        if (ch === 't') return '\t';
+        return ch;
+      });
+    }
+    if (s.length >= 2 && s.startsWith("'") && s.endsWith("'")) {
+      return s.slice(1, -1).replace(/''/g, "'");
     }
     return s;
   }
@@ -91,6 +120,72 @@ function parseFrontmatter(content) {
     return obj;
   }
 
+  function parseBlockScalar(header, parentIndent, startLineIdx) {
+    const style = header[0]; // '|' or '>'
+    const chomp = header[1] === '-' ? 'strip' : (header[1] === '+' ? 'keep' : 'clip');
+    const collected = [];
+    let blockIndent = null;
+    let j = startLineIdx + 1;
+
+    for (; j < lines.length; j++) {
+      const raw = lines[j];
+      if (raw.trim() === '') {
+        collected.push('');
+        continue;
+      }
+      const lineIndent = raw.search(/\S/);
+      if (lineIndent <= parentIndent) {
+        break;
+      }
+      if (blockIndent === null) {
+        blockIndent = lineIndent;
+      }
+      collected.push(raw.slice(Math.min(blockIndent, lineIndent)));
+    }
+
+    let trailingBlanks = 0;
+    while (collected.length > 0 && collected[collected.length - 1] === '') {
+      collected.pop();
+      trailingBlanks++;
+    }
+
+    let text = '';
+    if (style === '|') {
+      text = collected.join('\n');
+    } else {
+      // Folded scalar (>): join consecutive non-empty unindented lines with spaces; preserve blank lines & indented lines
+      let out = '';
+      let prevNonEmptyUnindented = false;
+      for (let idx = 0; idx < collected.length; idx++) {
+        const ln = collected[idx];
+        if (ln === '') {
+          out += '\n';
+          prevNonEmptyUnindented = false;
+        } else {
+          const isMoreIndented = /^\s/.test(ln);
+          if (idx > 0) {
+            if (prevNonEmptyUnindented && !isMoreIndented) {
+              out += ' ';
+            } else if (!out.endsWith('\n')) {
+              out += '\n';
+            }
+          }
+          out += ln;
+          prevNonEmptyUnindented = !isMoreIndented;
+        }
+      }
+      text = out;
+    }
+
+    if (chomp === 'clip' && (collected.length > 0 || trailingBlanks > 0)) {
+      text += '\n';
+    } else if (chomp === 'keep') {
+      text += '\n'.repeat(1 + trailingBlanks);
+    }
+
+    return { value: text, nextIndex: j - 1 };
+  }
+
   let currentKey = null;
   let currentList = null;
   let currentMap = null;
@@ -113,18 +208,22 @@ function parseFrontmatter(content) {
       if (colonIdx === -1) continue;
 
       const key = trimmed.slice(0, colonIdx).trim();
-      let val = trimmed.slice(colonIdx + 1).trim();
+      const rawVal = stripInlineComment(trimmed.slice(colonIdx + 1).trim()).trim();
       currentKey = key;
 
-      if (!val) {
+      if (!rawVal) {
         result[key] = null;
-      } else if (val.startsWith('[') && val.endsWith(']')) {
-        const inner = val.slice(1, -1).trim();
+      } else if (/^[|>][+-]?$/.test(rawVal)) {
+        const block = parseBlockScalar(rawVal, indent, i);
+        result[key] = block.value;
+        i = block.nextIndex;
+      } else if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
+        const inner = rawVal.slice(1, -1).trim();
         result[key] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
-      } else if (val.startsWith('{') && val.endsWith('}')) {
-        result[key] = parseInlineObject(val);
+      } else if (rawVal.startsWith('{') && rawVal.endsWith('}')) {
+        result[key] = parseInlineObject(rawVal);
       } else {
-        result[key] = unquote(val);
+        result[key] = unquote(rawVal);
       }
     } else if (currentKey) {
       // Indented under currentKey
@@ -135,7 +234,7 @@ function parseFrontmatter(content) {
         currentList = result[currentKey];
         currentMap = null;
 
-        const afterDash = trimmed.slice(1).trim();
+        const afterDash = stripInlineComment(trimmed.slice(1).trim()).trim();
         if (!afterDash) {
           currentListObj = {};
           currentList.push(currentListObj);
@@ -148,8 +247,14 @@ function parseFrontmatter(content) {
           if (looksLikeKeyVal) {
             currentListObj = {};
             const k = afterDash.slice(0, colonIdx).trim();
-            const v = unquote(afterDash.slice(colonIdx + 1));
-            currentListObj[k] = v;
+            const vRaw = afterDash.slice(colonIdx + 1).trim();
+            if (/^[|>][+-]?$/.test(vRaw)) {
+              const block = parseBlockScalar(vRaw, indent + 2, i);
+              currentListObj[k] = block.value;
+              i = block.nextIndex;
+            } else {
+              currentListObj[k] = unquote(vRaw);
+            }
             currentList.push(currentListObj);
           } else {
             currentListObj = null;
@@ -160,26 +265,30 @@ function parseFrontmatter(content) {
         const colonIdx = trimmed.indexOf(':');
         if (colonIdx !== -1) {
           const k = trimmed.slice(0, colonIdx).trim();
-          const v = unquote(trimmed.slice(colonIdx + 1));
+          const vRaw = stripInlineComment(trimmed.slice(colonIdx + 1).trim()).trim();
+
+          let parsedVal;
+          if (/^[|>][+-]?$/.test(vRaw)) {
+            const block = parseBlockScalar(vRaw, indent, i);
+            parsedVal = block.value;
+            i = block.nextIndex;
+          } else if (vRaw.startsWith('[') && vRaw.endsWith(']')) {
+            const inner = vRaw.slice(1, -1).trim();
+            parsedVal = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+          } else if (vRaw.startsWith('{') && vRaw.endsWith('}')) {
+            parsedVal = parseInlineObject(vRaw);
+          } else {
+            parsedVal = unquote(vRaw);
+          }
 
           if (currentListObj) {
-            if (v.startsWith('[') && v.endsWith(']')) {
-              const inner = v.slice(1, -1).trim();
-              currentListObj[k] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
-            } else {
-              currentListObj[k] = v;
-            }
+            currentListObj[k] = parsedVal;
           } else {
             if (!result[currentKey] || typeof result[currentKey] !== 'object' || Array.isArray(result[currentKey])) {
               result[currentKey] = {};
             }
             currentMap = result[currentKey];
-            if (v.startsWith('[') && v.endsWith(']')) {
-              const inner = v.slice(1, -1).trim();
-              currentMap[k] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
-            } else {
-              currentMap[k] = v;
-            }
+            currentMap[k] = parsedVal;
           }
         }
       }
@@ -225,6 +334,7 @@ function extractFootnoteRefs(content) {
   return Array.from(refs);
 }
 
+// === BEGIN OKF SHARED GIT DRIFT CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 const gitModifiedCache = new Map();
 const gitDirtySetByCwd = new Map();
 const gitDirtyOrigListByScope = new Map();
@@ -665,6 +775,7 @@ function getResourceEffectiveModifiedISO(resourcePath, workspaceRoot, bundleRoot
   }
   return getGitLastModifiedISO(absRes, workspaceRoot);
 }
+// === END OKF SHARED GIT DRIFT CORE ===
 
 function resolveWorkspaceAndBundle(args) {
   const cwd = process.cwd();
@@ -709,13 +820,16 @@ function resolveWorkspaceAndBundle(args) {
   return { workspaceRoot: cwd, bundleRoot };
 }
 
+// === BEGIN OKF SHARED RESOURCE PATH CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null) {
   if (!resourceUri || typeof resourceUri !== 'string') return null;
   const trimmed = resourceUri.trim();
+  if (!trimmed) return null;
   // Ignore non-file:// URI schemes (https://, bigquery://, gs://, git:323eae6:..., urn:..., etc.)
   if (/^(?!file:\/\/)[a-zA-Z][a-zA-Z0-9+.-]*:\/\//i.test(trimmed)) return null;
   if (/^(?!file:)[a-zA-Z][a-zA-Z0-9+.-]+:/i.test(trimmed)) return null;
-  // Ignore scope descriptors (§5.1, e.g. "all queries in BigQuery project X")
+  // Ignore scope descriptors (§5.1, e.g. "all queries in BigQuery project X" or "src/ (excluding tests/)")
+  if (/\s+\((?:excluding|including)\b/i.test(trimmed)) return null;
   if (!/^file:\/\//i.test(trimmed) && /\s/.test(trimmed) && !/[\/\\]/.test(trimmed)) return null;
 
   const isFileUri = /^file:\/\//i.test(trimmed);
@@ -747,6 +861,7 @@ function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null)
   }
   return path.normalize(path.join(workspaceRoot, localPath));
 }
+// === END OKF SHARED RESOURCE PATH CORE ===
 
 function isReservedBundleFile(filePath, bundleRoot) {
   if (!filePath || !bundleRoot) return false;

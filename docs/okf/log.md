@@ -369,3 +369,7 @@ Newest changes recorded chronologically.
 - Synchronized timestamp for 4 drifted concept(s): concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md, concepts/skill-catalog-sync.md.
 - Synchronized timestamp for 9 drifted concept(s) (--ack-no-doc-change: mechanical shared-core sync and docs/gitattributes polish): concepts/git-development-workflow.md, concepts/interactive-simulator.md, concepts/okf-lint-skill.md, concepts/okf-prune-skill.md, concepts/okf-query-skill.md, concepts/okf-upgrade-skill.md, concepts/okf-visualize-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-installers.md.
 - Synchronized timestamp for 2 drifted concept(s): concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md.
+- Synchronized timestamp for 3 drifted concept(s): concepts/knowledge-loop.md, concepts/okf-query-skill.md, concepts/skill-catalog-sync.md.
+- Synchronized timestamp for 9 drifted concept(s) (--ack-no-doc-change: mechanical shared-core YAML/resource-path/git-drift auto-sync): concepts/interactive-simulator.md, concepts/okf-learn-skill.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/okf-visualize-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-installers.md.
+- Synchronized timestamp for 2 drifted concept(s): concepts/okf-query-skill.md, concepts/skill-catalog-sync.md.
+- Synchronized timestamp for 1 drifted concept(s) (--ack-no-doc-change: index.html auto-synced with query.js): concepts/interactive-simulator.md.

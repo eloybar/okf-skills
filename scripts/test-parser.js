@@ -182,7 +182,55 @@ sources:
   assert.strictEqual(test13.sources[1], 'file:///workspace/app/src/index.js');
   assert.strictEqual(test13.sources[2], 'https://example.com/spec.md');
 
-  console.log(`✓ All 13 test cases passed for [${parserName}].`);
+  // Test 14: Multiline YAML block scalars (literal | / |- and folded > / >-)
+  const test14 = parseFm(`---
+type: Concept
+description: |-
+  First line of literal block
+  Second line preserved verbatim
+summary: >-
+  Folded line one
+  folded line two
+
+  Second paragraph here
+sources:
+  - id: s1
+    resource: src/engine.js
+    notes: |-
+      Nested block scalar
+      inside source item
+---
+`);
+  assert.strictEqual(test14.description, 'First line of literal block\nSecond line preserved verbatim');
+  assert.strictEqual(test14.summary, 'Folded line one folded line two\nSecond paragraph here');
+  assert.strictEqual(test14.sources[0].notes, 'Nested block scalar\ninside source item');
+
+  // Test 15: Trailing inline comments (preserving # inside quotes and URI fragments)
+  const test15 = parseFm(`---
+type: Concept # core concept type
+title: "Color #ff0000 Guide" # inline comment after quote
+status: stable # active lifecycle
+resource: https://example.com/docs/spec.md#section-2 # trailing comment after URI fragment
+tags: [core, "tag #1", ops] # comment after inline array
+---
+`);
+  assert.strictEqual(test15.type, 'Concept');
+  assert.strictEqual(test15.title, 'Color #ff0000 Guide');
+  assert.strictEqual(test15.status, 'stable');
+  assert.strictEqual(test15.resource, 'https://example.com/docs/spec.md#section-2');
+  assert.deepStrictEqual(test15.tags, ['core', 'tag #1', 'ops']);
+
+  // Test 16: Escaped quotes in double- and single-quoted scalars
+  const test16 = parseFm(`---
+type: Concept
+title: "He said \\"hello\\" to OKF"
+description: 'It''s portable'
+---
+`);
+  assert.strictEqual(test16.title, 'He said "hello" to OKF');
+  assert.strictEqual(test16.description, "It's portable");
+
+  console.log(`✓ All 16 test cases passed for [${parserName}].`);
 }
 
 console.log('\nTesting shared core utilities in [scripts/lib/okf-core.js]...');
@@ -300,7 +348,7 @@ for (const hookJsonRel of ['templates/hooks/claude-settings.hooks.json', 'templa
   const parsedHook = JSON.parse(fsMod.readFileSync(path.resolve(__dirname, '..', hookJsonRel), 'utf8'));
   assert.ok(parsedHook && parsedHook.hooks && parsedHook.hooks.PreToolUse && parsedHook.hooks.Stop, `${hookJsonRel} must define PreToolUse and Stop hooks`);
 }
-const { buildSyncedCoreFile, SHARED_CORE_BLOCKS } = require('./sync-skills.js');
+const { buildSyncedCoreFile, SHARED_CORE_BLOCKS, getSuiteVersion } = require('./sync-skills.js');
 const fmBlockDef = SHARED_CORE_BLOCKS.find(b => b.name === 'frontmatter');
 const syncedSample = buildSyncedCoreFile(
   `${fmBlockDef.beginMarker}\n// stale\n${fmBlockDef.endMarker}\n`,
@@ -309,7 +357,55 @@ const syncedSample = buildSyncedCoreFile(
   fmBlockDef.endMarker
 );
 assert.ok(syncedSample && syncedSample.includes('// canonical') && !syncedSample.includes('// stale'), 'buildSyncedCoreFile must replace marked shared core block');
-console.log('✓ install.sh, hook templates (LF + JSON), and shared-core sync mechanics verified.');
+assert.ok(SHARED_CORE_BLOCKS.some(b => b.name === 'resource-path') && SHARED_CORE_BLOCKS.some(b => b.name === 'git-drift'), 'SHARED_CORE_BLOCKS must register resource-path and git-drift sync blocks');
+assert.ok(/^\d+\.\d+\.\d+$/.test(getSuiteVersion()), 'getSuiteVersion must read valid semver from package.json');
+
+// Verify okf-query BM25 ranking, Porter-lite stemming, and aliases: support
+const queryMod = require('../okf-query/scripts/query.js');
+assert.strictEqual(queryMod.stemToken('caching'), queryMod.stemToken('cache'), 'stemToken must align caching -> cache');
+assert.strictEqual(queryMod.stemToken('throttling'), queryMod.stemToken('throttle'), 'stemToken must align throttling -> throttle');
+assert.strictEqual(queryMod.stemToken('authenticating'), queryMod.stemToken('authentication'), 'stemToken must align authenticating -> authentication');
+const bm25Fixtures = [
+  {
+    relativePath: 'concepts/rate-limit.md',
+    frontmatter: {
+      title: 'API Quota Guard',
+      aliases: ['rate-limiter', 'throttling'],
+      description: 'Controls request cache and throttle budgets per tenant.',
+      tags: ['gateway']
+    },
+    body: 'Applies token bucket throttle and response cache eviction.'
+  },
+  {
+    relativePath: 'concepts/generic-service.md',
+    frontmatter: {
+      title: 'Generic Service',
+      description: 'Standard microservice template.',
+      tags: ['service']
+    },
+    body: 'Handles standard HTTP requests and telemetry logging.'
+  },
+  {
+    relativePath: 'concepts/db-migrations.md',
+    frontmatter: {
+      title: 'Schema Migration Runner',
+      description: 'Runs transactional schema migrations safely.',
+      tags: ['database']
+    },
+    body: 'Validates migration checksums before applying SQL changes.'
+  }
+];
+const aliasHits = queryMod.rankSearchMatches(bm25Fixtures, 'rate-limiter');
+assert.strictEqual(aliasHits.length, 1, 'rankSearchMatches must match frontmatter aliases:');
+assert.strictEqual(aliasHits[0].concept.relativePath, 'concepts/rate-limit.md');
+const stemHits = queryMod.rankSearchMatches(bm25Fixtures, 'caching throttled');
+assert.strictEqual(stemHits.length, 1, 'rankSearchMatches must rescue morphological variants via stemmed BM25');
+assert.strictEqual(stemHits[0].concept.relativePath, 'concepts/rate-limit.md');
+const migrationStemHits = queryMod.rankSearchMatches(bm25Fixtures, 'migrating');
+assert.strictEqual(migrationStemHits.length, 1, 'rankSearchMatches must rescue single-term morphological variant');
+assert.strictEqual(migrationStemHits[0].concept.relativePath, 'concepts/db-migrations.md');
+
+console.log('✓ install.sh, hook templates (LF + JSON), shared-core/version sync, and BM25/stemming/aliases verified.');
 
 console.log('\n======================================');
 console.log('🎉 ALL PARSER UNIT TESTS PASSED SUCCESSFULLY!');

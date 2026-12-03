@@ -6,7 +6,7 @@ resource: README.md
 tags: [architecture, loop, feedback]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-03T18:44:05.245Z
+  at: 2026-12-03T19:02:09.014Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -21,7 +21,7 @@ sources:
 ---
 
 # Overview
-The knowledge loop lifecycle binds the OKF skills together into a continuous self-documenting pipeline backed by the canonical shared parser and serializer core in [`scripts/lib/okf-core.js`](/scripts/lib/okf-core.js) and automated skill/playbook synchronizer in [`scripts/sync-skills.js`](/scripts/sync-skills.js):
+The knowledge loop lifecycle binds the OKF skills together into a continuous self-documenting pipeline backed by the canonical shared YAML frontmatter, telemetry, resource-path, and Git-drift core in [`scripts/lib/okf-core.js`](/scripts/lib/okf-core.js) and automated skill/core/version synchronizer in [`scripts/sync-skills.js`](/scripts/sync-skills.js):
 
 1. **OKF Specification**: Standardized by the [OKF Specification v0.2](/concepts/okf-specification.md) and operationalized by [OKF Core Skill](/concepts/okf-skill.md).
 2. **Initial Bundle Creation**: Bootstraps the concept files and directory structure using [OKF Core Skill](/concepts/okf-skill.md).
