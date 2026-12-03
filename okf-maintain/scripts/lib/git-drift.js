@@ -13,18 +13,28 @@ const gitRepoCommitFilesByTop = new Map();
 const gitRepoHeadByTop = new Map();
 const gitCommitOnlyCache = new Map();
 
+function canonicalPath(p) {
+  const abs = path.resolve(p);
+  try {
+    return typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(abs) : fs.realpathSync(abs);
+  } catch (e) {
+    return abs;
+  }
+}
+
 function getGitTopLevel(execCwd) {
-  const normCwd = path.resolve(execCwd).toLowerCase();
+  const normCwd = canonicalPath(execCwd).toLowerCase();
   if (gitTopLevelByCwd.has(normCwd)) {
     return gitTopLevelByCwd.get(normCwd);
   }
   let topLevel = null;
   try {
-    topLevel = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    const rawTop = execFileSync('git', ['rev-parse', '--show-toplevel'], {
       cwd: execCwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim();
+    topLevel = rawTop ? canonicalPath(rawTop) : null;
   } catch (e) {
     topLevel = null;
   }
@@ -35,8 +45,8 @@ function getGitTopLevel(execCwd) {
 function resolveGitScope(execCwd, targetFile = null) {
   const topLevel = getGitTopLevel(execCwd);
   if (!topLevel) return null;
-  const absTop = path.resolve(topLevel);
-  const absExec = path.resolve(execCwd);
+  const absTop = canonicalPath(topLevel);
+  const absExec = canonicalPath(execCwd);
   const relExec = path.relative(absTop, absExec);
   const isInsideTop = Boolean(relExec && !relExec.startsWith('..') && !path.isAbsolute(relExec));
   const isSubpkgRoot =
@@ -45,7 +55,7 @@ function resolveGitScope(execCwd, targetFile = null) {
 
   if (isSubpkgRoot) {
     if (targetFile) {
-      const absTarget = path.resolve(targetFile);
+      const absTarget = canonicalPath(targetFile);
       const relTarget = path.relative(absExec, absTarget);
       if (relTarget.startsWith('..') || path.isAbsolute(relTarget)) {
         return { topLevel: absTop, scopeRoot: absTop, scopeKey: absTop.toLowerCase(), relPathspec: null };
@@ -230,7 +240,7 @@ function getRepoDirtySet(execCwd, targetFile = null) {
 }
 
 function getGitCommitISO(filePath, cwd) {
-  const absFile = path.resolve(filePath);
+  const absFile = canonicalPath(filePath);
   const cacheKey = absFile.toLowerCase();
   if (gitCommitOnlyCache.has(cacheKey)) {
     return gitCommitOnlyCache.get(cacheKey);
@@ -258,7 +268,7 @@ function getGitCommitISO(filePath, cwd) {
 }
 
 function getGitLastModifiedISO(filePath, cwd) {
-  const absFile = path.resolve(filePath);
+  const absFile = canonicalPath(filePath);
   const cacheKey = absFile.toLowerCase();
   if (gitModifiedCache.has(cacheKey)) {
     return gitModifiedCache.get(cacheKey);
@@ -302,7 +312,7 @@ function getGitLastModifiedISO(filePath, cwd) {
 }
 
 function isPathDirty(filePath, execCwd) {
-  const absFile = path.resolve(filePath);
+  const absFile = canonicalPath(filePath);
   const cacheKey = absFile.toLowerCase();
   const dirtySet = getRepoDirtySet(execCwd || path.dirname(absFile), absFile);
   if (dirtySet.has(cacheKey)) return true;
@@ -332,8 +342,8 @@ function isCoModifiedInLatestCommit(conceptFilePath, resourcePath, workspaceRoot
   const commitFilesMap = gitRepoCommitFilesByTop.get(scopeKey);
   if (!commitMap || !commitHashMap || !commitFilesMap) return false;
 
-  const absConceptKey = path.resolve(conceptFilePath).toLowerCase();
-  const absRes = path.resolve(resourcePath);
+  const absConceptKey = canonicalPath(conceptFilePath).toLowerCase();
+  const absRes = canonicalPath(resourcePath);
   const absResKey = absRes.toLowerCase();
 
   let latestResHash = commitHashMap.get(absResKey) || null;
@@ -364,7 +374,7 @@ function getEffectiveConceptTime(conceptFilePath, rawLastModified, workspaceRoot
   const fmDate = new Date(rawLastModified);
   if (isNaN(fmDate.getTime())) return null;
 
-  const absConcept = path.resolve(conceptFilePath);
+  const absConcept = canonicalPath(conceptFilePath);
   const dirtySet = getRepoDirtySet(workspaceRoot || path.dirname(absConcept));
   if (!dirtySet.has(absConcept.toLowerCase())) {
     const commitIso = getGitCommitISO(absConcept, workspaceRoot);
@@ -431,12 +441,12 @@ function extractSemanticSignature(rawContent) {
 }
 
 function hasConceptSemanticEdit(conceptFilePath, workspaceRoot) {
-  const absConcept = path.resolve(conceptFilePath);
+  const absConcept = canonicalPath(conceptFilePath);
   if (!fs.existsSync(absConcept)) return false;
   const topLevel = getGitTopLevel(workspaceRoot);
   if (!topLevel) return true; // Non-git repository: no HEAD baseline to compare against
 
-  const gitRel = path.relative(topLevel, absConcept).replace(/\\/g, '/');
+  const gitRel = path.relative(canonicalPath(topLevel), absConcept).replace(/\\/g, '/');
   if (!gitRel || gitRel.startsWith('..')) return true;
 
   let headContent = null;
