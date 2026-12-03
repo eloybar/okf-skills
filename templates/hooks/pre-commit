@@ -1,0 +1,69 @@
+#!/usr/bin/env sh
+# OKF Deterministic Pre-Commit Drift Gate
+# Install:
+#   mkdir -p .githooks && cp templates/hooks/pre-commit .githooks/pre-commit
+#   chmod +x .githooks/pre-commit
+#   git config core.hooksPath .githooks
+# Bypass once (emergency only): OKF_SKIP_PRECOMMIT=1 git commit ...
+
+set -e
+
+if [ "${OKF_SKIP_PRECOMMIT:-0}" = "1" ]; then
+  exit 0
+fi
+
+# Only run if this repo has an OKF bundle
+if [ ! -d "docs/okf" ] && [ ! -d "okf" ]; then
+  exit 0
+fi
+
+# Locate okf-lint/scripts/lint.js (repo-local first, then standard agent skill dirs)
+LINT_SCRIPT=""
+for candidate in \
+  "okf-lint/scripts/lint.js" \
+  ".agents/skills/okf-lint/scripts/lint.js" \
+  "$HOME/.agents/skills/okf-lint/scripts/lint.js" \
+  "$HOME/.gemini/config/skills/okf-lint/scripts/lint.js" \
+  "$HOME/.claude/skills/okf-lint/scripts/lint.js" \
+  "$HOME/.codex/skills/okf-lint/scripts/lint.js"; do
+  if [ -f "$candidate" ]; then
+    LINT_SCRIPT="$candidate"
+    break
+  fi
+done
+
+if [ -z "$LINT_SCRIPT" ]; then
+  echo "[OKF pre-commit] okf-lint not found; skipping OKF drift check." >&2
+  exit 0
+fi
+
+# Run OKF lint with --drift --json and block commit on errors OR drift/unmapped warnings
+node -e '
+const { execFileSync } = require("child_process");
+const lintScript = process.argv[1];
+let raw = "";
+let exitCode = 0;
+try {
+  raw = execFileSync(process.execPath, [lintScript, "--drift", "--json"], { encoding: "utf8" });
+} catch (err) {
+  exitCode = typeof err.status === "number" ? err.status : 1;
+  raw = (err.stdout || "").toString();
+}
+let report = null;
+try { report = JSON.parse(raw); } catch (e) {}
+if (exitCode !== 0 || !report) {
+  console.error("❌ [OKF pre-commit] OKF conformance errors detected. Run: node " + lintScript + " --drift");
+  if (report && Array.isArray(report.errors)) {
+    report.errors.forEach(e => console.error("  - " + e));
+  }
+  process.exit(1);
+}
+if (Array.isArray(report.warnings) && report.warnings.length > 0) {
+  console.error("❌ [OKF pre-commit] Concept drift or unmapped modified files detected (" + report.warnings.length + " warning(s)):");
+  report.warnings.forEach(w => console.error("  - " + w));
+  console.error("Update the affected OKF concept(s) and run okf-maintain (or pass --ack-no-doc-change if no doc change is needed).");
+  console.error("Emergency bypass: OKF_SKIP_PRECOMMIT=1 git commit ...");
+  process.exit(1);
+}
+console.log("✓ [OKF pre-commit] 0 errors, 0 drift warnings.");
+' "$LINT_SCRIPT"

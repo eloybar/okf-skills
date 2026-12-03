@@ -6,7 +6,7 @@ resource: README.md
 tags: [architecture, loop, feedback]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-02T22:03:38.964Z
+  at: 2026-12-03T18:44:05.245Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -17,6 +17,7 @@ sources:
   - scripts/test-parser.js
   - package.json
   - .github/workflows/okf-test.yml
+  - templates/hooks/
 ---
 
 # Overview
@@ -25,10 +26,10 @@ The knowledge loop lifecycle binds the OKF skills together into a continuous sel
 1. **OKF Specification**: Standardized by the [OKF Specification v0.2](/concepts/okf-specification.md) and operationalized by [OKF Core Skill](/concepts/okf-skill.md).
 2. **Initial Bundle Creation**: Bootstraps the concept files and directory structure using [OKF Core Skill](/concepts/okf-skill.md).
 3. **Guided Wizard Onboarding**: Guided by the [OKF Wayfinder Skill](/concepts/okf-wayfinder-skill.md) to interview developers and capture tribal knowledge.
-4. **Agent Steering Gates**: Enforces mandatory Pre-Work Grounding Gates and Pre-Completion Verification Gates via `AGENTS.md`, `CLAUDE.md`, or IDE rules to guide autonomous agents to check, read, and maintain concepts.
+4. **Agent Steering & Deterministic Hook Gates**: Enforces mandatory Pre-Work Grounding Gates and Pre-Completion Verification Gates via `AGENTS.md`, `CLAUDE.md`, or IDE rules, optionally upgraded to deterministic enforcement via [`templates/hooks/`](/templates/hooks/README.md) (Git `pre-commit` drift gate and Claude Code / Antigravity `PreToolUse` + `Stop` hook templates).
 5. **Context Retrieval**: Runs [OKF Query Skill](/concepts/okf-query-skill.md) to automatically fetch and inject relevant concepts into agent prompts.
-6. **Model-Invoked Maintenance**: Automated post-edit checks run by [OKF Maintain Skill](/concepts/okf-maintain-skill.md) to update and validate concepts.
-7. **CI Quality & Drift Gate**: Uses [OKF Lint Skill](/concepts/okf-lint-skill.md) to statically analyze files and block PRs on broken links or un-synced concept drift.
+6. **Model-Invoked Maintenance**: Automated post-edit checks run by [OKF Maintain Skill](/concepts/okf-maintain-skill.md) to update and validate concepts (guarded against silent timestamp rubber-stamping via `[OKF Drift Guard]`).
+7. **CI Quality & Drift Gate**: Uses [OKF Lint Skill](/concepts/okf-lint-skill.md) to statically analyze files and block PRs on broken links or un-synced concept drift, verified continuously across `ubuntu-latest` and `windows-latest` on Node 20 and 22 via `.github/workflows/okf-test.yml`.
 8. **Interactive Visualization**: Formulated by [OKF Visualize Skill](/concepts/okf-visualize-skill.md), allowing human-in-the-loop audit of the knowledge graph.
 9. **Bundle Upgrader**: Automated migration of legacy bundles from v0.1 format to v0.2 using [OKF Upgrade Skill](/concepts/okf-upgrade-skill.md).
 10. **Lifecycle Pruning & Garbage Collection**: Identifies, archives, or purges stale, deprecated, ghost, or orphaned concepts using [OKF Prune Skill](/concepts/okf-prune-skill.md).

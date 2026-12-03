@@ -1,7 +1,8 @@
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-// === BEGIN OKF SHARED CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
+// === BEGIN OKF SHARED FRONTMATTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function parseFrontmatter(content) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) return null;
@@ -156,6 +157,36 @@ function parseFrontmatter(content) {
 
   return result;
 }
+// === END OKF SHARED FRONTMATTER CORE ===
+
+// === BEGIN OKF SHARED TELEMETRY CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
+function resolveTelemetryPath(args = []) {
+  if (process.env.OKF_DISABLE_TELEMETRY === '1' || process.env.OKF_INTERNAL_CALL === '1') return null;
+  const idx = args.indexOf('--telemetry');
+  if (idx !== -1 && args[idx + 1]) return path.resolve(args[idx + 1]);
+  if (process.env.OKF_TELEMETRY_PATH) return path.resolve(process.env.OKF_TELEMETRY_PATH);
+  try {
+    const cwdNorm = path.resolve(process.cwd()).toLowerCase();
+    const tmpNorm = path.resolve(os.tmpdir()).toLowerCase();
+    if (cwdNorm.startsWith(tmpNorm)) return null;
+  } catch (e) {}
+  return path.join(os.homedir(), '.okf', 'telemetry.jsonl');
+}
+
+function recordTelemetry(entry, args = []) {
+  const telPath = resolveTelemetryPath(args);
+  if (!telPath) return;
+  try {
+    const dir = path.dirname(telPath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const payload = {
+      timestamp: new Date().toISOString(),
+      ...entry
+    };
+    fs.appendFileSync(telPath, JSON.stringify(payload) + '\n', 'utf8');
+  } catch (e) {}
+}
+// === END OKF SHARED TELEMETRY CORE ===
 
 function getConceptBody(content) {
   const match = content.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/);
@@ -340,10 +371,11 @@ function computeTrustTier(fm) {
   const hasHuman = verifications.some(v => v && v.by && String(v.by).startsWith('human:'));
   return hasHuman ? 'human-reviewed' : 'machine-confirmed';
 }
-// === END OKF SHARED CORE ===
 
 module.exports = {
   parseFrontmatter,
+  resolveTelemetryPath,
+  recordTelemetry,
   getConceptBody,
   serializeFrontmatter,
   resolveResourceLocalPath,

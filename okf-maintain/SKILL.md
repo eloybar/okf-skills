@@ -13,7 +13,8 @@ Whenever code modifications touch existing resources or introduce untracked work
 ```bash
 # 1. Standard Drift & Frontier Sync
 node okf-maintain/scripts/maintain.js --check # Audit mode: previews drift, unindexed concepts, and frontier without mutating files
-node okf-maintain/scripts/maintain.js        # Auto-syncs drift timestamps, frontier, steering, and log (add --viz to rebuild viz.html)
+node okf-maintain/scripts/maintain.js        # Auto-syncs edited drifted concepts, frontier, steering, and log (add --viz to rebuild viz.html)
+node okf-maintain/scripts/maintain.js --ack-no-doc-change [--ack-reason "<why>"] # Explicitly clear drift when code changes require no concept prose edit
 
 # 2. Concept Verification & Stale-After Renewal (Elevates Trust Tier to human-reviewed or machine-confirmed)
 node okf-maintain/scripts/maintain.js --verify concepts/auth.md [--by human:alice] [--stale-after 90d|2027-01-01|none]
@@ -37,7 +38,7 @@ node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
 ```
-The default sync automatically updates timestamps for drifted concepts, surgically updates managed `- \`<path>\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
+The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`<path>\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
 
 > **Conditional `okf-learn` Agent Trigger:** If `maintain.js` outputs a `💡 [OKF Self-Improvement]` anomaly nudge at the end of its run (e.g., reporting `query_miss`, `context_bloat`, or `slow_exec`), immediately invoke the `okf-learn` skill: bind missed workspace files into the relevant concept via `node okf-learn/scripts/learn.js --bind <file> --concept <concept>` or queue a cross-repo skill improvement note via `node okf-learn/scripts/learn.js --note "<finding>" --skill <skill-name>`.
 

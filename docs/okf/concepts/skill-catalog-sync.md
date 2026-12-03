@@ -7,7 +7,7 @@ status: stable
 tags: [synchronization, documentation, skills, simulator, readme, invariants]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-02T22:03:38.964Z
+  at: 2026-12-03T18:44:05.245Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -33,7 +33,8 @@ Whenever an OKF skill is **added**, **modified**, or **deleted** in this reposit
 # Automated Synchronization & Invariant Gate (`scripts/sync-skills.js`)
 Running `node scripts/sync-skills.js` (automatically invoked by [OKF Maintain Skill](/concepts/okf-maintain-skill.md) and verified in CI by `scripts/test-parser.js` via `--check`) performs two jobs:
 
-1. **Automated Content Synchronization**:
+1. **Automated Content & Shared-Core Synchronization**:
+   - **Canonical Shared Core (`syncSharedCoreBlocks` / `SHARED_CORE_BLOCKS`)**: Auto-syncs the marked `parseFrontmatter` block from `scripts/lib/okf-core.js` into all 8 skill scripts (`lint.js`, `maintain.js`, `prune.js`, `upgrade.js`, `query.js`, `wayfinder_taxonomy.js`, `learn.js`, `visualize.js`) and the marked `resolveTelemetryPath`/`recordTelemetry` block into all 4 telemetry-emitting scripts (`lint.js`, `maintain.js`, `query.js`, `learn.js`) while preserving standalone zero-dependency skill portability and asserting byte-for-byte parity in `--check`.
    - **`index.html` ([Interactive Simulator & Playbook](/concepts/interactive-simulator.md))**: Injects the live `SKILL.md` and script contents for all pipeline steps (`#details-panel-2` through `#details-panel-11`, mapped via `PANEL_MAPPINGS`) directly into `<pre><code>` blocks in `index.html`.
    - **`README.md` ([The Knowledge Loop Lifecycle](/concepts/knowledge-loop.md))**: Rewrites the `npx skills@latest update <SKILLS>` and `npx skills@latest remove <SKILLS>` command lines from the canonical `SKILLS` array (`buildSyncedReadmeMd`).
    - **Local Skill Mirrors**: Synchronizes `.agents/skills/<skill>` and `agent/skills/<skill>` mirrors when present.

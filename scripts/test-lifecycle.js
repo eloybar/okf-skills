@@ -100,9 +100,18 @@ Authentication uses JWT tokens...
     console.log('✓ okf-maintain --check correctly reported drift.');
   }
 
-  // 6b. Sync mode resolves drift
-  execSync(`node "${scripts.maintain}"`, { cwd: tempDir, stdio: 'ignore' });
-  console.log('✓ okf-maintain --sync executed and refreshed concept.');
+  // 6b. Rubber-stamp drift guard blocks silent timestamp bump when concept prose was not edited
+  const blockedSyncOut = execSync(`node "${scripts.maintain}"`, { cwd: tempDir }).toString();
+  assert.ok(blockedSyncOut.includes('[OKF Drift Guard]'), 'okf-maintain should warn via [OKF Drift Guard] when drifted concept was not edited');
+  const blockedLintJson = JSON.parse(execSync(`node "${scripts.lint}" --drift --json`, { cwd: tempDir }).toString());
+  assert.ok(blockedLintJson.driftCount > 0, 'Unedited drifted concept must remain drifted until edited or acknowledged');
+  console.log('✓ okf-maintain [OKF Drift Guard] blocked silent rubber-stamp on unedited drifted concept.');
+
+  // 6b-ii. Explicit --ack-no-doc-change resolves drift and records reason in log.md
+  execSync(`node "${scripts.maintain}" --ack-no-doc-change --ack-reason "refactor only"`, { cwd: tempDir, stdio: 'ignore' });
+  const logAfterAck = fs.readFileSync(path.join(bundleRoot, 'log.md'), 'utf8');
+  assert.ok(logAfterAck.includes('--ack-no-doc-change: refactor only'), 'log.md must record --ack-no-doc-change acknowledgement and reason');
+  console.log('✓ okf-maintain --ack-no-doc-change resolved drift and logged explicit acknowledgement.');
 
   // 6c. Verify multi-agent steering notice audit & auto-sync
   const mockClaudeFile = path.join(tempDir, 'CLAUDE.md');
@@ -618,11 +627,12 @@ Handles cloud synchronization.
   }
   assert.ok(maintainCheckFailed, 'okf-maintain --check should fail when uncommitted working-tree drift exists');
 
-  // maintain should sync the concept timestamp from working-tree mtime
+  // Update concept prose to reflect the uncommitted edit, then maintain should sync generated.at seamlessly without --ack-no-doc-change
+  fs.appendFileSync(shorthandConceptFile, '\nUpdated syncCloud default return value.\n');
   execSync(`node "${scripts.maintain}"`, { cwd: tempDir, stdio: 'ignore' });
   const postMaintainLint = JSON.parse(execSync(`node "${scripts.lint}" --drift --json`, { cwd: tempDir }).toString());
-  assert.equal(postMaintainLint.driftCount, 0, 'okf-lint --drift should report 0 concept drift after maintain syncs working-tree mtime');
-  console.log('✓ okf-maintain synced concept timestamp against uncommitted working-tree mtime.');
+  assert.equal(postMaintainLint.driftCount, 0, 'okf-lint --drift should report 0 concept drift after maintain syncs edited concept against working-tree mtime');
+  console.log('✓ okf-maintain synced edited concept timestamp against uncommitted working-tree mtime.');
 
   // 13c. Create a new unmapped code file in a new subdirectory (and a non-code image asset)
   const unmappedCodeFile = path.join(tempDir, 'src', 'new_feature', 'unmapped_worker.ts');
