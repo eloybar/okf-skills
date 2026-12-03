@@ -242,18 +242,28 @@ function resetGitCaches() {
   gitCommitOnlyCache.clear();
 }
 
+function canonicalPath(p) {
+  const abs = path.resolve(p);
+  try {
+    return typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(abs) : fs.realpathSync(abs);
+  } catch (e) {
+    return abs;
+  }
+}
+
 function getGitTopLevel(execCwd) {
-  const normCwd = path.resolve(execCwd).toLowerCase();
+  const normCwd = canonicalPath(execCwd).toLowerCase();
   if (gitTopLevelByCwd.has(normCwd)) {
     return gitTopLevelByCwd.get(normCwd);
   }
   let topLevel = null;
   try {
-    topLevel = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    const rawTop = execFileSync('git', ['rev-parse', '--show-toplevel'], {
       cwd: execCwd,
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'ignore']
     }).trim();
+    topLevel = rawTop ? canonicalPath(rawTop) : null;
   } catch (e) {
     topLevel = null;
   }
@@ -264,8 +274,8 @@ function getGitTopLevel(execCwd) {
 function resolveGitScope(execCwd, targetFile = null) {
   const topLevel = getGitTopLevel(execCwd);
   if (!topLevel) return null;
-  const absTop = path.resolve(topLevel);
-  const absExec = path.resolve(execCwd);
+  const absTop = canonicalPath(topLevel);
+  const absExec = canonicalPath(execCwd);
   const relExec = path.relative(absTop, absExec);
   const isInsideTop = Boolean(relExec && !relExec.startsWith('..') && !path.isAbsolute(relExec));
   const isSubpkgRoot =
@@ -274,7 +284,7 @@ function resolveGitScope(execCwd, targetFile = null) {
 
   if (isSubpkgRoot) {
     if (targetFile) {
-      const absTarget = path.resolve(targetFile);
+      const absTarget = canonicalPath(targetFile);
       const relTarget = path.relative(absExec, absTarget);
       if (relTarget.startsWith('..') || path.isAbsolute(relTarget)) {
         return { topLevel: absTop, scopeRoot: absTop, scopeKey: absTop.toLowerCase(), relPathspec: null };
@@ -473,7 +483,7 @@ function getRepoDirtyOrigEntries(execCwd) {
 }
 
 function getGitCommitISO(filePath, cwd) {
-  const absFile = path.resolve(filePath);
+  const absFile = canonicalPath(filePath);
   const cacheKey = absFile.toLowerCase();
   if (gitCommitOnlyCache.has(cacheKey)) {
     return gitCommitOnlyCache.get(cacheKey);
@@ -501,7 +511,7 @@ function getGitCommitISO(filePath, cwd) {
 }
 
 function getGitLastModifiedISO(filePath, cwd) {
-  const absFile = path.resolve(filePath);
+  const absFile = canonicalPath(filePath);
   const cacheKey = absFile.toLowerCase();
   if (gitModifiedCache.has(cacheKey)) {
     return gitModifiedCache.get(cacheKey);
@@ -545,7 +555,7 @@ function getGitLastModifiedISO(filePath, cwd) {
 }
 
 function isPathDirty(filePath, execCwd) {
-  const absFile = path.resolve(filePath);
+  const absFile = canonicalPath(filePath);
   const cacheKey = absFile.toLowerCase();
   const dirtySet = getRepoDirtySet(execCwd || path.dirname(absFile), absFile);
   if (dirtySet.has(cacheKey)) return true;
@@ -575,8 +585,8 @@ function isCoModifiedInLatestCommit(conceptFilePath, resourcePath, workspaceRoot
   const commitFilesMap = gitRepoCommitFilesByTop.get(scopeKey);
   if (!commitMap || !commitHashMap || !commitFilesMap) return false;
 
-  const absConceptKey = path.resolve(conceptFilePath).toLowerCase();
-  const absRes = path.resolve(resourcePath);
+  const absConceptKey = canonicalPath(conceptFilePath).toLowerCase();
+  const absRes = canonicalPath(resourcePath);
   const absResKey = absRes.toLowerCase();
 
   let latestResHash = commitHashMap.get(absResKey) || null;
@@ -607,7 +617,7 @@ function getEffectiveConceptTime(conceptFilePath, rawLastModified, workspaceRoot
   const fmDate = new Date(rawLastModified);
   if (isNaN(fmDate.getTime())) return null;
 
-  const absConcept = path.resolve(conceptFilePath);
+  const absConcept = canonicalPath(conceptFilePath);
   const dirtySet = getRepoDirtySet(workspaceRoot || path.dirname(absConcept));
   if (!dirtySet.has(absConcept.toLowerCase())) {
     const commitIso = getGitCommitISO(absConcept, workspaceRoot);
@@ -1021,10 +1031,11 @@ function scanAndLint(dir, bundleRoot, workspaceRoot, checkDrift, strictLinks = f
         '.pytest_cache', '.mypy_cache', '.ruff_cache', '.venv', 'venv',
         'dist', 'build', 'coverage', '.next', 'target', 'bin', 'obj'
       ]);
-      const bundleRelNorm = path.relative(workspaceRoot, bundleRoot).replace(/\\/g, '/').toLowerCase();
+      const canonicalWorkspace = canonicalPath(workspaceRoot);
+      const bundleRelNorm = path.relative(canonicalWorkspace, canonicalPath(bundleRoot)).replace(/\\/g, '/').toLowerCase();
 
       for (const absDirty of origDirtyPaths) {
-        const relToWorkspace = path.relative(workspaceRoot, absDirty);
+        const relToWorkspace = path.relative(canonicalWorkspace, canonicalPath(absDirty));
         if (!relToWorkspace || relToWorkspace.startsWith('..') || path.isAbsolute(relToWorkspace)) continue;
 
         const relDirtyPath = relToWorkspace.replace(/\\/g, '/');
