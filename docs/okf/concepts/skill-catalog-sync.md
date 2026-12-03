@@ -7,7 +7,7 @@ status: stable
 tags: [synchronization, documentation, skills, simulator, readme, invariants]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-03T18:44:05.245Z
+  at: 2026-12-03T19:07:03.301Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -33,8 +33,13 @@ Whenever an OKF skill is **added**, **modified**, or **deleted** in this reposit
 # Automated Synchronization & Invariant Gate (`scripts/sync-skills.js`)
 Running `node scripts/sync-skills.js` (automatically invoked by [OKF Maintain Skill](/concepts/okf-maintain-skill.md) and verified in CI by `scripts/test-parser.js` via `--check`) performs two jobs:
 
-1. **Automated Content & Shared-Core Synchronization**:
-   - **Canonical Shared Core (`syncSharedCoreBlocks` / `SHARED_CORE_BLOCKS`)**: Auto-syncs the marked `parseFrontmatter` block from `scripts/lib/okf-core.js` into all 8 skill scripts (`lint.js`, `maintain.js`, `prune.js`, `upgrade.js`, `query.js`, `wayfinder_taxonomy.js`, `learn.js`, `visualize.js`) and the marked `resolveTelemetryPath`/`recordTelemetry` block into all 4 telemetry-emitting scripts (`lint.js`, `maintain.js`, `query.js`, `learn.js`) while preserving standalone zero-dependency skill portability and asserting byte-for-byte parity in `--check`.
+1. **Automated Content, Shared-Core & Version Synchronization**:
+   - **Canonical Shared Core (`syncSharedCoreBlocks` / `SHARED_CORE_BLOCKS`)**: Auto-syncs four canonical marked blocks from `scripts/lib/okf-core.js` while preserving standalone zero-dependency skill portability and asserting byte-for-byte parity in `--check`:
+     - `frontmatter` (`parseFrontmatter`, supporting YAML block scalars `|`/`|-`/`|+`/`>`/`>-`/`>+`, trailing inline comments outside quotes/URIs, and escaped quotes) across all 8 skill scripts (`lint.js`, `maintain.js`, `prune.js`, `upgrade.js`, `query.js`, `wayfinder_taxonomy.js`, `learn.js`, `visualize.js`).
+     - `telemetry` (`resolveTelemetryPath`/`recordTelemetry`) across all 4 telemetry-emitting scripts (`lint.js`, `maintain.js`, `query.js`, `learn.js`).
+     - `resource-path` (`resolveResourceLocalPath`) across all 5 path-resolving scripts (`lint.js`, `maintain.js`, `prune.js`, `query.js`, `wayfinder_taxonomy.js`).
+     - `git-drift` (`canonicalPath`, `getRepoCommitTimeMap`, `resolveGitScope`, `getRepoDirtySet`, `isCoModifiedInLatestCommit`, `getEffectiveConceptTime`, `getResourceEffectiveModifiedISO`) across `lint.js` and `okf-maintain/scripts/lib/git-drift.js`.
+   - **Single-Source Version Sync (`syncSuiteVersions` / `getSuiteVersion`)**: Reads the canonical semver from `package.json` and synchronizes `TARGET_STEERING_VERSION` (`okf-maintain/scripts/lib/steering.js`, `okf-lint/scripts/lint.js`), `INSTALLED_VERSION` (`okf-lint/scripts/lint.js`), `version:` frontmatter in all 7 `<skill>/SKILL.md` manifests, and the `index.html` steering panel.
    - **`index.html` ([Interactive Simulator & Playbook](/concepts/interactive-simulator.md))**: Injects the live `SKILL.md` and script contents for all pipeline steps (`#details-panel-2` through `#details-panel-11`, mapped via `PANEL_MAPPINGS`) directly into `<pre><code>` blocks in `index.html`.
    - **`README.md` ([The Knowledge Loop Lifecycle](/concepts/knowledge-loop.md))**: Rewrites the `npx skills@latest update <SKILLS>` and `npx skills@latest remove <SKILLS>` command lines from the canonical `SKILLS` array (`buildSyncedReadmeMd`).
    - **Local Skill Mirrors**: Synchronizes `.agents/skills/<skill>` and `agent/skills/<skill>` mirrors when present.

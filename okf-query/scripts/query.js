@@ -41,10 +41,39 @@ function parseFrontmatter(content) {
   const result = {};
   const lines = yamlText.split(/\r?\n/);
 
+  function stripInlineComment(str) {
+    let inDouble = false;
+    let inSingle = false;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (ch === '"' && !inSingle && (i === 0 || str[i - 1] !== '\\')) {
+        inDouble = !inDouble;
+      } else if (ch === "'" && !inDouble) {
+        if (inSingle && str[i + 1] === "'") {
+          i++;
+          continue;
+        }
+        inSingle = !inSingle;
+      } else if (ch === '#' && !inDouble && !inSingle) {
+        if (i === 0 || /\s/.test(str[i - 1])) {
+          return str.slice(0, i).trimEnd();
+        }
+      }
+    }
+    return str.trimEnd();
+  }
+
   function unquote(s) {
-    s = s.trim();
-    if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
-      return s.slice(1, -1);
+    s = stripInlineComment(s.trim()).trim();
+    if (s.length >= 2 && s.startsWith('"') && s.endsWith('"')) {
+      return s.slice(1, -1).replace(/\\(["\\nt])/g, (_, ch) => {
+        if (ch === 'n') return '\n';
+        if (ch === 't') return '\t';
+        return ch;
+      });
+    }
+    if (s.length >= 2 && s.startsWith("'") && s.endsWith("'")) {
+      return s.slice(1, -1).replace(/''/g, "'");
     }
     return s;
   }
@@ -90,6 +119,72 @@ function parseFrontmatter(content) {
     return obj;
   }
 
+  function parseBlockScalar(header, parentIndent, startLineIdx) {
+    const style = header[0]; // '|' or '>'
+    const chomp = header[1] === '-' ? 'strip' : (header[1] === '+' ? 'keep' : 'clip');
+    const collected = [];
+    let blockIndent = null;
+    let j = startLineIdx + 1;
+
+    for (; j < lines.length; j++) {
+      const raw = lines[j];
+      if (raw.trim() === '') {
+        collected.push('');
+        continue;
+      }
+      const lineIndent = raw.search(/\S/);
+      if (lineIndent <= parentIndent) {
+        break;
+      }
+      if (blockIndent === null) {
+        blockIndent = lineIndent;
+      }
+      collected.push(raw.slice(Math.min(blockIndent, lineIndent)));
+    }
+
+    let trailingBlanks = 0;
+    while (collected.length > 0 && collected[collected.length - 1] === '') {
+      collected.pop();
+      trailingBlanks++;
+    }
+
+    let text = '';
+    if (style === '|') {
+      text = collected.join('\n');
+    } else {
+      // Folded scalar (>): join consecutive non-empty unindented lines with spaces; preserve blank lines & indented lines
+      let out = '';
+      let prevNonEmptyUnindented = false;
+      for (let idx = 0; idx < collected.length; idx++) {
+        const ln = collected[idx];
+        if (ln === '') {
+          out += '\n';
+          prevNonEmptyUnindented = false;
+        } else {
+          const isMoreIndented = /^\s/.test(ln);
+          if (idx > 0) {
+            if (prevNonEmptyUnindented && !isMoreIndented) {
+              out += ' ';
+            } else if (!out.endsWith('\n')) {
+              out += '\n';
+            }
+          }
+          out += ln;
+          prevNonEmptyUnindented = !isMoreIndented;
+        }
+      }
+      text = out;
+    }
+
+    if (chomp === 'clip' && (collected.length > 0 || trailingBlanks > 0)) {
+      text += '\n';
+    } else if (chomp === 'keep') {
+      text += '\n'.repeat(1 + trailingBlanks);
+    }
+
+    return { value: text, nextIndex: j - 1 };
+  }
+
   let currentKey = null;
   let currentList = null;
   let currentMap = null;
@@ -112,18 +207,22 @@ function parseFrontmatter(content) {
       if (colonIdx === -1) continue;
 
       const key = trimmed.slice(0, colonIdx).trim();
-      let val = trimmed.slice(colonIdx + 1).trim();
+      const rawVal = stripInlineComment(trimmed.slice(colonIdx + 1).trim()).trim();
       currentKey = key;
 
-      if (!val) {
+      if (!rawVal) {
         result[key] = null;
-      } else if (val.startsWith('[') && val.endsWith(']')) {
-        const inner = val.slice(1, -1).trim();
+      } else if (/^[|>][+-]?$/.test(rawVal)) {
+        const block = parseBlockScalar(rawVal, indent, i);
+        result[key] = block.value;
+        i = block.nextIndex;
+      } else if (rawVal.startsWith('[') && rawVal.endsWith(']')) {
+        const inner = rawVal.slice(1, -1).trim();
         result[key] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
-      } else if (val.startsWith('{') && val.endsWith('}')) {
-        result[key] = parseInlineObject(val);
+      } else if (rawVal.startsWith('{') && rawVal.endsWith('}')) {
+        result[key] = parseInlineObject(rawVal);
       } else {
-        result[key] = unquote(val);
+        result[key] = unquote(rawVal);
       }
     } else if (currentKey) {
       // Indented under currentKey
@@ -134,7 +233,7 @@ function parseFrontmatter(content) {
         currentList = result[currentKey];
         currentMap = null;
 
-        const afterDash = trimmed.slice(1).trim();
+        const afterDash = stripInlineComment(trimmed.slice(1).trim()).trim();
         if (!afterDash) {
           currentListObj = {};
           currentList.push(currentListObj);
@@ -147,8 +246,14 @@ function parseFrontmatter(content) {
           if (looksLikeKeyVal) {
             currentListObj = {};
             const k = afterDash.slice(0, colonIdx).trim();
-            const v = unquote(afterDash.slice(colonIdx + 1));
-            currentListObj[k] = v;
+            const vRaw = afterDash.slice(colonIdx + 1).trim();
+            if (/^[|>][+-]?$/.test(vRaw)) {
+              const block = parseBlockScalar(vRaw, indent + 2, i);
+              currentListObj[k] = block.value;
+              i = block.nextIndex;
+            } else {
+              currentListObj[k] = unquote(vRaw);
+            }
             currentList.push(currentListObj);
           } else {
             currentListObj = null;
@@ -159,26 +264,30 @@ function parseFrontmatter(content) {
         const colonIdx = trimmed.indexOf(':');
         if (colonIdx !== -1) {
           const k = trimmed.slice(0, colonIdx).trim();
-          const v = unquote(trimmed.slice(colonIdx + 1));
+          const vRaw = stripInlineComment(trimmed.slice(colonIdx + 1).trim()).trim();
+
+          let parsedVal;
+          if (/^[|>][+-]?$/.test(vRaw)) {
+            const block = parseBlockScalar(vRaw, indent, i);
+            parsedVal = block.value;
+            i = block.nextIndex;
+          } else if (vRaw.startsWith('[') && vRaw.endsWith(']')) {
+            const inner = vRaw.slice(1, -1).trim();
+            parsedVal = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
+          } else if (vRaw.startsWith('{') && vRaw.endsWith('}')) {
+            parsedVal = parseInlineObject(vRaw);
+          } else {
+            parsedVal = unquote(vRaw);
+          }
 
           if (currentListObj) {
-            if (v.startsWith('[') && v.endsWith(']')) {
-              const inner = v.slice(1, -1).trim();
-              currentListObj[k] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
-            } else {
-              currentListObj[k] = v;
-            }
+            currentListObj[k] = parsedVal;
           } else {
             if (!result[currentKey] || typeof result[currentKey] !== 'object' || Array.isArray(result[currentKey])) {
               result[currentKey] = {};
             }
             currentMap = result[currentKey];
-            if (v.startsWith('[') && v.endsWith(']')) {
-              const inner = v.slice(1, -1).trim();
-              currentMap[k] = inner ? splitByTopLevelComma(inner).map(unquote).filter(Boolean) : [];
-            } else {
-              currentMap[k] = v;
-            }
+            currentMap[k] = parsedVal;
           }
         }
       }
@@ -193,19 +302,26 @@ function getConceptBody(content) {
   return content.replace(/^---[\s\S]*?---\r?\n/, '');
 }
 
+// === BEGIN OKF SHARED RESOURCE PATH CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null) {
   if (!resourceUri || typeof resourceUri !== 'string') return null;
   const trimmed = resourceUri.trim();
+  if (!trimmed) return null;
+  // Ignore non-file:// URI schemes (https://, bigquery://, gs://, git:323eae6:..., urn:..., etc.)
   if (/^(?!file:\/\/)[a-zA-Z][a-zA-Z0-9+.-]*:\/\//i.test(trimmed)) return null;
   if (/^(?!file:)[a-zA-Z][a-zA-Z0-9+.-]+:/i.test(trimmed)) return null;
+  // Ignore scope descriptors (§5.1, e.g. "all queries in BigQuery project X" or "src/ (excluding tests/)")
+  if (/\s+\((?:excluding|including)\b/i.test(trimmed)) return null;
   if (!/^file:\/\//i.test(trimmed) && /\s/.test(trimmed) && !/[\/\\]/.test(trimmed)) return null;
 
   const isFileUri = /^file:\/\//i.test(trimmed);
   let localPath = trimmed.replace(/^file:\/\/\/?/, '').replace(/[?#].*$/, '');
-  try {
-    localPath = decodeURIComponent(localPath);
-  } catch (e) {}
-  if (!isFileUri && trimmed.startsWith('/') && bundleRoot) {
+  if (/%[0-9A-Fa-f]{2}/.test(localPath)) {
+    try {
+      localPath = decodeURIComponent(localPath);
+    } catch (e) {}
+  }
+  if (!isFileUri && localPath.startsWith('/') && bundleRoot) {
     const bundleCandidate = path.normalize(path.join(bundleRoot, localPath.slice(1)));
     if (fs.existsSync(bundleCandidate)) return bundleCandidate;
     const workspaceCandidate = path.normalize(path.join(workspaceRoot, localPath.slice(1)));
@@ -227,6 +343,7 @@ function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null)
   }
   return path.normalize(path.join(workspaceRoot, localPath));
 }
+// === END OKF SHARED RESOURCE PATH CORE ===
 
 function collectPrimaryResourceUris(fm) {
   const uris = [];
@@ -370,6 +487,91 @@ function expandCompoundSubTokens(rawTerm) {
   return Array.from(new Set(parts));
 }
 
+function stemToken(rawWord) {
+  if (!rawWord || typeof rawWord !== 'string') return '';
+  let w = rawWord.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (w.length < 4 || /^\d+$/.test(w)) return w;
+
+  // Ordered conservative English morphological suffix rules (Porter-lite)
+  const rules = [
+    [/ization$/, 'iz'],
+    [/isation$/, 'is'],
+    [/ational$/, ''],
+    [/fulness$/, ''],
+    [/ousness$/, ''],
+    [/iveness$/, ''],
+    [/ations$/, ''],
+    [/ation$/, ''],
+    [/ating$/, ''],
+    [/ated$/, ''],
+    [/ments$/, ''],
+    [/ment$/, ''],
+    [/tions$/, 't'],
+    [/tion$/, 't'],
+    [/sions$/, 's'],
+    [/sion$/, 's'],
+    [/ings$/, ''],
+    [/ing$/, ''],
+    [/ies$/, 'y'],
+    [/ied$/, 'y'],
+    [/ers$/, ''],
+    [/er$/, ''],
+    [/ed$/, ''],
+    [/ly$/, ''],
+    [/ate$/, ''],
+    [/es$/, ''],
+    [/s$/, '']
+  ];
+
+  for (const [re, rep] of rules) {
+    if (re.test(w)) {
+      // Avoid stripping trailing 's' from words ending in 'ss', 'us', or 'is'
+      if (re.source === 's$' && /(?:ss|us|is)$/.test(w)) continue;
+      const next = w.replace(re, rep);
+      if (next.length >= 3) {
+        w = next;
+        break;
+      }
+    }
+  }
+  // Collapse doubled trailing consonant produced by -ing/-ed (e.g., running -> run, throttled -> throttl)
+  if (w.length >= 4 && /([bcdfghjklmnpqrstvwxz])\1$/.test(w) && !/(?:ss|ll)$/.test(w)) {
+    w = w.slice(0, -1);
+  }
+  // Strip silent trailing 'e' on 4+ char roots so cache/caching/cached and throttle/throttling align
+  if (w.length >= 4 && w.endsWith('e') && !/(?:ee|ie|oe|ye)$/.test(w)) {
+    w = w.slice(0, -1);
+  }
+  return w;
+}
+
+function extractStemCounts(text) {
+  const counts = new Map();
+  let total = 0;
+  if (!text || typeof text !== 'string') return { counts, total };
+  const words = text.toLowerCase().match(/[a-z0-9]{2,}/g);
+  if (!words) return { counts, total };
+  for (const raw of words) {
+    if (SEARCH_STOPWORDS.has(raw)) continue;
+    const st = stemToken(raw);
+    if (!st || st.length < 3) continue;
+    counts.set(st, (counts.get(st) || 0) + 1);
+    total++;
+  }
+  return { counts, total };
+}
+
+function normalizeAliases(rawAliases) {
+  if (!rawAliases) return [];
+  if (Array.isArray(rawAliases)) {
+    return rawAliases.map(a => String(a || '').trim().toLowerCase()).filter(Boolean);
+  }
+  if (typeof rawAliases === 'string') {
+    return rawAliases.split(',').map(a => a.trim().toLowerCase()).filter(Boolean);
+  }
+  return [];
+}
+
 function rankSearchMatches(allConcepts, rawSearchString) {
   if (!rawSearchString || typeof rawSearchString !== 'string' || !Array.isArray(allConcepts) || allConcepts.length === 0) {
     return [];
@@ -381,19 +583,24 @@ function rankSearchMatches(allConcepts, rawSearchString) {
   const termGroups = caseTerms.map(rawTerm => {
     const tok = rawTerm.toLowerCase();
     const strippedSlash = tok.replace(/^\/+|\/+$/g, '');
+    const stem = stemToken(strippedSlash || tok);
     return {
       rawTerm,
       tok,
+      stem,
       strippedSlash: strippedSlash && strippedSlash !== tok ? strippedSlash : null,
       subTokens: expandCompoundSubTokens(rawTerm)
     };
   });
   const searchTokens = termGroups.map(g => g.tok);
+  const queryStems = Array.from(new Set(termGroups.map(g => g.stem).filter(s => s && s.length >= 3)));
   const hasAnySubTokens = termGroups.some(g => g.subTokens.length > 0);
 
   const exactAndFullMatches = [];
   const partialMatches = [];
   const preparedConcepts = [];
+  const stemDf = new Map();
+  let totalDocLen = 0;
 
   for (const c of allConcepts) {
     const fm = c.frontmatter || {};
@@ -402,6 +609,7 @@ function rankSearchMatches(allConcepts, rawSearchString) {
     const type = (fm.type || '').toLowerCase();
     const runtime = (fm.runtime || '').toLowerCase();
     const tags = (fm.tags || []).map(t => String(t).toLowerCase());
+    const aliases = normalizeAliases(fm.aliases);
     const relPath = (c.relativePath || c.file || '').toLowerCase();
     const body = (c.body || '').toLowerCase();
     let sourcesText = '';
@@ -419,12 +627,27 @@ function rankSearchMatches(allConcepts, rawSearchString) {
       }
     }
 
-    const identityHeaderBlob = [title, tags.join(' '), relPath, sourcesText].join(' ');
-    const headerBlob = [title, desc, type, runtime, tags.join(' '), relPath, sourcesText].join(' ');
+    const identityHeaderBlob = [title, aliases.join(' '), tags.join(' '), relPath, sourcesText].join(' ');
+    const headerBlob = [title, aliases.join(' '), desc, type, runtime, tags.join(' '), relPath, sourcesText].join(' ');
     const fullBlob = headerBlob + '\n' + body;
+
+    const headerStems = extractStemCounts(headerBlob);
+    const bodyStems = extractStemCounts(body);
+    const docStemCounts = new Map(bodyStems.counts);
+    for (const [st, cnt] of headerStems.counts.entries()) {
+      docStemCounts.set(st, (docStemCounts.get(st) || 0) + cnt * 3);
+    }
+    const docLen = Math.max(1, bodyStems.total + headerStems.total * 3);
+    totalDocLen += docLen;
+    for (const st of queryStems) {
+      if (docStemCounts.has(st)) {
+        stemDf.set(st, (stemDf.get(st) || 0) + 1);
+      }
+    }
 
     const isHeaderExactPhrase =
       title.includes(searchKeyword) ||
+      aliases.some(a => a.includes(searchKeyword)) ||
       desc.includes(searchKeyword) ||
       type.includes(searchKeyword) ||
       runtime.includes(searchKeyword) ||
@@ -443,6 +666,10 @@ function rankSearchMatches(allConcepts, rawSearchString) {
         tokenHitCount++;
         let inHeader = false;
         if (title.includes(tok) || (alt && title.includes(alt))) {
+          weightedScore += 10;
+          inHeader = true;
+        }
+        if (aliases.some(a => a.includes(tok) || (alt && a.includes(alt)))) {
           weightedScore += 10;
           inHeader = true;
         }
@@ -467,15 +694,10 @@ function rankSearchMatches(allConcepts, rawSearchString) {
     }
     weightedScore += headerTokenHits * 5;
 
-    if (isExactPhrase || (searchTokens.length > 1 && tokenHitCount === searchTokens.length)) {
-      exactAndFullMatches.push({ concept: c, tokenHitCount, weightedScore });
-    } else if (searchTokens.length >= 2 && tokenHitCount >= Math.max(2, Math.ceil(searchTokens.length * 0.5))) {
-      partialMatches.push({ concept: c, tokenHitCount, weightedScore });
-    }
-
     preparedConcepts.push({
       concept: c,
       title,
+      aliases,
       desc,
       tags,
       relPath,
@@ -483,13 +705,69 @@ function rankSearchMatches(allConcepts, rawSearchString) {
       identityHeaderBlob,
       headerBlob,
       fullBlob,
+      docStemCounts,
+      headerStemCounts: headerStems.counts,
+      docLen,
+      isExactPhrase,
       tokenHitCount,
       headerTokenHits,
-      weightedScore
+      weightedScore,
+      bm25Score: 0,
+      stemHitCount: 0
     });
   }
 
+  // Compute Okapi BM25 scores (k1 = 1.5, b = 0.75) across the corpus for IDF-weighted tie-breaking & morphological rescue
+  const docCount = preparedConcepts.length;
+  const avgDocLen = docCount > 0 ? Math.max(1, totalDocLen / docCount) : 1;
+  const k1 = 1.5;
+  const b = 0.75;
+
+  for (const item of preparedConcepts) {
+    let bm25 = 0;
+    let stemHits = 0;
+    for (const st of queryStems) {
+      const tf = item.docStemCounts.get(st) || 0;
+      if (tf <= 0) continue;
+      stemHits++;
+      const df = stemDf.get(st) || 1;
+      const idf = Math.log(1 + (docCount - df + 0.5) / (df + 0.5));
+      bm25 += idf * ((tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (item.docLen / avgDocLen))));
+    }
+    item.bm25Score = bm25;
+    item.stemHitCount = stemHits;
+    item.weightedScore += Math.round(bm25 * 4 * 100) / 100;
+
+    if (item.isExactPhrase || (searchTokens.length > 1 && item.tokenHitCount === searchTokens.length)) {
+      exactAndFullMatches.push({ concept: item.concept, tokenHitCount: item.tokenHitCount, weightedScore: item.weightedScore });
+    } else if (searchTokens.length >= 2 && item.tokenHitCount >= Math.max(2, Math.ceil(searchTokens.length * 0.5))) {
+      partialMatches.push({ concept: item.concept, tokenHitCount: item.tokenHitCount, weightedScore: item.weightedScore });
+    }
+  }
+
   let chosen = exactAndFullMatches.length > 0 ? exactAndFullMatches : partialMatches;
+
+  // Stemmed BM25 rescue when raw substring matching finds 0 matches (e.g. "caching throttling" -> "cache" & "throttle")
+  if (chosen.length === 0 && queryStems.length > 0) {
+    const minStemHits = queryStems.length === 1 ? 1 : Math.max(2, Math.ceil(queryStems.length * 0.5));
+    const stemmedRescue = [];
+    for (const item of preparedConcepts) {
+      if (item.stemHitCount >= minStemHits && item.bm25Score > 0) {
+        let headerStemHits = 0;
+        for (const st of queryStems) {
+          if (item.headerStemCounts.has(st)) headerStemHits++;
+        }
+        stemmedRescue.push({
+          concept: item.concept,
+          tokenHitCount: item.stemHitCount,
+          weightedScore: Math.round((item.bm25Score * 10 + headerStemHits * 6) * 100) / 100
+        });
+      }
+    }
+    if (stemmedRescue.length > 0) {
+      chosen = stemmedRescue;
+    }
+  }
 
   // Fallback rescues when multi-keyword queries have 0 raw-token matches (e.g. camelCase identifiers or /api/... routes)
   if (chosen.length === 0 && termGroups.length >= 2) {
@@ -1086,10 +1364,10 @@ function main() {
 
   function buildCompactNoticeLine(entry, idx, totalCount, withinCountBudget) {
     const c = entry.concept;
-    if (!withinCountBudget && entry.matchTier === 'search') {
+    if (!isMultiSearchFull && !withinCountBudget && entry.matchTier === 'search') {
       return `(Additional search match [${idx + 1} of ${totalCount}]. Query --file ${c.relativePath} --full or read ${c.relativePath} for full concept body.)`;
     }
-    if (!withinCountBudget) {
+    if (!isMultiSearchFull && !withinCountBudget) {
       return `(Matched via secondary sources: binding [${idx + 1} of ${totalCount}]. Read ${c.relativePath} or pass --full for full concept body.)`;
     }
     return `(Omitted full body to stay within cumulative context budget [${idx + 1} of ${totalCount}]. Query --file ${c.relativePath} --full or read ${c.relativePath} for full concept body.)`;
@@ -1233,6 +1511,7 @@ module.exports = {
   collectSecondarySourceUris,
   tokenizeSearchQuery,
   expandCompoundSubTokens,
+  stemToken,
   rankSearchMatches,
   ROOT_HYGIENE_FILES,
   isRootHygieneFile,

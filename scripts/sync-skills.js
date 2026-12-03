@@ -6,6 +6,67 @@ const { execSync } = require('child_process');
 const workspaceRoot = path.resolve(__dirname, '..');
 const isCheck = process.argv.includes('--check');
 
+function getSuiteVersion(rootDir = workspaceRoot) {
+  const pkgPath = path.join(rootDir, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  if (!pkg || !pkg.version) {
+    throw new Error(`Missing version in ${pkgPath}`);
+  }
+  return String(pkg.version).trim();
+}
+
+function syncSuiteVersions(rootDir = workspaceRoot, checkOnly = isCheck, driftItems = []) {
+  const ver = getSuiteVersion(rootDir);
+  const errors = [];
+
+  const regexSyncTargets = [
+    {
+      rel: 'okf-maintain/scripts/lib/steering.js',
+      pattern: /^(const TARGET_STEERING_VERSION\s*=\s*')([0-9.]+)(';)$/m,
+      replacement: `$1${ver}$3`
+    },
+    {
+      rel: 'okf-lint/scripts/lint.js',
+      pattern: /^(const INSTALLED_VERSION\s*=\s*')([0-9.]+)(';)$/m,
+      replacement: `$1${ver}$3`
+    },
+    {
+      rel: 'okf-lint/scripts/lint.js',
+      pattern: /^(\s*const TARGET_STEERING_VERSION\s*=\s*')([0-9.]+)(';)$/m,
+      replacement: `$1${ver}$3`
+    },
+    ...SKILLS.map(skill => ({
+      rel: `${skill}/SKILL.md`,
+      pattern: /^(version:\s*)([0-9.]+)(\s*)$/m,
+      replacement: `$1${ver}$3`
+    }))
+  ];
+
+  for (const t of regexSyncTargets) {
+    const abs = path.join(rootDir, t.rel);
+    if (!fs.existsSync(abs)) {
+      errors.push(`Version sync target '${t.rel}' does not exist on disk.`);
+      continue;
+    }
+    const raw = fs.readFileSync(abs, 'utf8');
+    const eol = raw.includes('\r\n') ? '\r\n' : '\n';
+    const norm = raw.replace(/\r\n/g, '\n');
+    if (!t.pattern.test(norm)) {
+      errors.push(`Version sync target '${t.rel}' does not match expected version declaration pattern.`);
+      continue;
+    }
+    const updatedNorm = norm.replace(t.pattern, t.replacement);
+    const updated = eol === '\r\n' ? updatedNorm.replace(/\n/g, '\r\n') : updatedNorm;
+    if (raw !== updated) {
+      if (!driftItems.includes(t.rel)) driftItems.push(t.rel);
+      if (!checkOnly) {
+        fs.writeFileSync(abs, updated, 'utf8');
+      }
+    }
+  }
+  return errors;
+}
+
 const SKILLS = [
   'okf',
   'okf-wayfinder',
@@ -41,6 +102,27 @@ const SHARED_CORE_BLOCKS = [
       'okf-maintain/scripts/maintain.js',
       'okf-query/scripts/query.js',
       'okf-learn/scripts/learn.js'
+    ]
+  },
+  {
+    name: 'resource-path',
+    beginMarker: '// === BEGIN OKF SHARED RESOURCE PATH CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===',
+    endMarker: '// === END OKF SHARED RESOURCE PATH CORE ===',
+    targets: [
+      'okf-lint/scripts/lint.js',
+      'okf-maintain/scripts/maintain.js',
+      'okf-maintain/scripts/prune.js',
+      'okf-query/scripts/query.js',
+      'okf-wayfinder/scripts/wayfinder_taxonomy.js'
+    ]
+  },
+  {
+    name: 'git-drift',
+    beginMarker: '// === BEGIN OKF SHARED GIT DRIFT CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===',
+    endMarker: '// === END OKF SHARED GIT DRIFT CORE ===',
+    targets: [
+      'okf-lint/scripts/lint.js',
+      'okf-maintain/scripts/lib/git-drift.js'
     ]
   }
 ];
@@ -105,7 +187,7 @@ function syncSharedCoreBlocks(rootDir = workspaceRoot, checkOnly = isCheck, drif
 const PANEL_MAPPINGS = [
   { panelId: 'details-panel-2', header: '# ~/.agent/skills/okf/SKILL.md', relFile: 'okf/SKILL.md' },
   { panelId: 's3-panel-1', header: '# okf-wayfinder/SKILL.md', relFile: 'okf-wayfinder/SKILL.md' },
-  { panelId: 'details-panel-4', header: '# AGENTS.md / CLAUDE.md Content', getRawContent: () => require('../okf-maintain/scripts/maintain.js').buildSteeringDirectivesBlock('docs/okf', '1.8.2', '') },
+  { panelId: 'details-panel-4', header: '# AGENTS.md / CLAUDE.md Content', getRawContent: () => require('../okf-maintain/scripts/maintain.js').buildSteeringDirectivesBlock('docs/okf', getSuiteVersion(), '') },
   { panelId: 's5q-panel-1', header: '# okf-query/SKILL.md', relFile: 'okf-query/SKILL.md' },
   { panelId: 's5q-panel-2', header: null, relFile: 'okf-query/scripts/query.js' },
   { panelId: 'details-panel-6', header: '# ~/.agent/skills/okf-maintain/SKILL.md', relFile: 'okf-maintain/SKILL.md' },
@@ -393,8 +475,11 @@ function copyRecursive(srcDir, destDir, driftItems) {
 function main() {
   const driftItems = [];
 
-  // 0. Sync shared core blocks (parseFrontmatter & telemetry helpers) from scripts/lib/okf-core.js into all skill scripts
-  const sharedCoreErrors = syncSharedCoreBlocks(workspaceRoot, isCheck, driftItems);
+  // 0. Sync shared core blocks (parseFrontmatter, telemetry, resource-path, git-drift) and canonical package.json version across all skill scripts
+  const sharedCoreErrors = [
+    ...syncSharedCoreBlocks(workspaceRoot, isCheck, driftItems),
+    ...syncSuiteVersions(workspaceRoot, isCheck, driftItems)
+  ];
 
   // 1. Sync index.html panels with live skill definitions & scripts
   const indexHtmlPath = path.join(workspaceRoot, 'index.html');
@@ -473,6 +558,8 @@ module.exports = {
   SKILLS,
   SHARED_CORE_BLOCKS,
   PANEL_MAPPINGS,
+  getSuiteVersion,
+  syncSuiteVersions,
   extractMarkedBlock,
   buildSyncedCoreFile,
   syncSharedCoreBlocks,

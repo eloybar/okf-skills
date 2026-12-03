@@ -36,7 +36,7 @@ node okf-query/scripts/query.js --help
    - If no concept is found, output actionable guidance suggesting search keywords or the catalog index.
 
 3. **Match by Text Search (`--search <query>`)**
-   - Scan concept `title`, `description`, `type`, `runtime`, `tags`, `resource`, `sources` (`id`, `resource`, `title`, `author`), `computation`, `executor.resource`, `attester.resource`, and markdown body text.
+   - Scan concept `title`, `aliases`, `description`, `type`, `runtime`, `tags`, `resource`, `sources` (`id`, `resource`, `title`, `author`), `computation`, `executor.resource`, `attester.resource`, and markdown body text, combining exact/header boosts with Okapi BM25 IDF-weighted ranking and Porter-lite morphological stemming (`stemToken`) for large-bundle recall.
 
 4. **Consolidated Output**
    - Output selected concepts formatted as an `=== OKF CONTEXT BLOCK ===` including `Type`, `Description`, `Resource`, `Runtime`/`Computation` (for `Attested Computation`), `Tags`, `Status`, `Stale After`, derived `Trust Tier` (`unverified`, `machine-confirmed`, or `human-reviewed` per §5.3), and body content.
