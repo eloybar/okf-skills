@@ -825,18 +825,34 @@ function isMetaLearnTranscript(rawLines) {
 
 function summarizeCandidateLines(rawLines, allRawLines = null) {
   if (!Array.isArray(rawLines) || rawLines.length === 0) {
-    return { stepCount: 0, minSteps: 6, hasCompletedReply: false, isSubagent: false };
+    return {
+      stepCount: 0,
+      minSteps: 6,
+      hasCompletedReply: false,
+      isSubagent: false,
+      lastConversationTsMs: null,
+      lastTimestampMs: null
+    };
   }
   let isClaude = false;
   let claudeSteps = 0;
   let agySteps = 0;
   let hasCompletedReply = false;
+  let lastConversationTsMs = null;
+  let lastTimestampMs = null;
   for (const line of rawLines) {
     try {
       const r = JSON.parse(line);
       if (!r || typeof r !== 'object') continue;
+      const tsMs = getRecordTimestampMs(r);
+      if (tsMs !== null && (lastTimestampMs === null || tsMs > lastTimestampMs)) {
+        lastTimestampMs = tsMs;
+      }
       if (r.step_index !== undefined || r.type === 'USER_INPUT' || r.type === 'PLANNER_RESPONSE' || r.type === 'SYSTEM_MESSAGE') {
         agySteps++;
+        if (tsMs !== null && (lastConversationTsMs === null || tsMs > lastConversationTsMs)) {
+          lastConversationTsMs = tsMs;
+        }
         if (r.type === 'PLANNER_RESPONSE' && String(r.content || '').trim().length > 0) {
           hasCompletedReply = true;
         }
@@ -852,6 +868,9 @@ function summarizeCandidateLines(rawLines, allRawLines = null) {
         }
         if (r.type === 'user' || r.type === 'assistant') {
           claudeSteps++;
+          if (tsMs !== null && (lastConversationTsMs === null || tsMs > lastConversationTsMs)) {
+            lastConversationTsMs = tsMs;
+          }
           if (r.type === 'assistant' && r.message && Array.isArray(r.message.content)) {
             if (r.message.content.some(b => b && b.type === 'text' && typeof b.text === 'string' && b.text.trim().length > 0)) {
               hasCompletedReply = true;
@@ -879,7 +898,9 @@ function summarizeCandidateLines(rawLines, allRawLines = null) {
     stepCount: isPureClaude ? claudeSteps : rawLines.length,
     minSteps: isPureClaude ? 3 : 6,
     hasCompletedReply,
-    isSubagent
+    isSubagent,
+    lastConversationTsMs,
+    lastTimestampMs
   };
 }
 
@@ -905,10 +926,12 @@ function scanTranscriptDirectory(rootDir, excludeConvId, seenPaths, candidates, 
       const summary = summarizeCandidateLines(effectiveLines, rawLines);
       if (summary.isSubagent || (resetAtMs && summary.stepCount === 0)) return;
       const isMeta = isMetaLearnTranscript(effectiveLines);
+      const lastActivityMs = summary.lastConversationTsMs || summary.lastTimestampMs || mtimeMs;
       candidates.push({
         id,
         tPath: filePath,
         mtimeMs,
+        lastActivityMs,
         stepCount: summary.stepCount,
         isMetaLearn: isMeta,
         isSubstantive: summary.stepCount >= summary.minSteps && summary.hasCompletedReply && !isMeta
@@ -980,7 +1003,7 @@ function discoverTranscriptCandidates(options = {}) {
     }
   }
 
-  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  candidates.sort((a, b) => ((b.lastActivityMs || b.mtimeMs) - (a.lastActivityMs || a.mtimeMs)) || (b.mtimeMs - a.mtimeMs));
   return candidates;
 }
   return {

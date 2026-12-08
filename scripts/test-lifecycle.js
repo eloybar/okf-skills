@@ -3478,6 +3478,145 @@ Body.
     'learn.js must emit a context-truncation recommendation when truncatedQueries is non-empty'
   );
 
+  // Transcript lastActivityMs ordering: newer substantive conversation must outrank older Claude Code session
+  // whose mtimeMs was bumped or appended with non-conversation envelope records (frame-link, away_summary, cost-state).
+  const activityOrderBrain = path.join(tempDir, 'activity-order-brain');
+  const olderClaudeId = '00000000-0000-4000-8000-000000000010';
+  const olderClaudePath = path.join(activityOrderBrain, olderClaudeId + '.jsonl');
+  fs.mkdirSync(activityOrderBrain, { recursive: true });
+  const olderClaudeLines = [
+    JSON.stringify({
+      type: 'user',
+      timestamp: '2026-12-01T10:00:00Z',
+      cwd: '/home/jdoe/projects/webapp',
+      sessionId: olderClaudeId,
+      message: { role: 'user', content: 'Check the gateway service health endpoint.' }
+    }),
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: '2026-12-01T10:01:00Z',
+      cwd: '/home/jdoe/projects/webapp',
+      sessionId: olderClaudeId,
+      message: { id: 'msg_ao_1', role: 'assistant', content: [{ type: 'text', text: 'Inspecting GatewayService.' }] }
+    }),
+    JSON.stringify({
+      type: 'user',
+      timestamp: '2026-12-01T10:02:00Z',
+      cwd: '/home/jdoe/projects/webapp',
+      sessionId: olderClaudeId,
+      message: { role: 'user', content: 'Thanks, looks good.' }
+    }),
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: '2026-12-01T10:02:30Z',
+      cwd: '/home/jdoe/projects/webapp',
+      sessionId: olderClaudeId,
+      message: { id: 'msg_ao_2', role: 'assistant', content: [{ type: 'text', text: 'All checks passed.' }] }
+    }),
+    JSON.stringify({ type: 'frame-link', timestamp: '2026-12-03T15:00:00Z', sessionId: olderClaudeId }),
+    JSON.stringify({ type: 'system', subtype: 'away_summary', timestamp: '2026-12-03T15:05:00Z', sessionId: olderClaudeId }),
+    JSON.stringify({ type: 'cost-state', sessionId: olderClaudeId })
+  ];
+  fs.writeFileSync(olderClaudePath, olderClaudeLines.join('\n') + '\n', 'utf8');
+  const bumpedOldMtime = new Date('2026-12-03T16:00:00Z');
+  fs.utimesSync(olderClaudePath, bumpedOldMtime, bumpedOldMtime);
+
+  const newerAgyId = '00000000-0000-4000-8000-000000000011';
+  const newerAgyDir = path.join(activityOrderBrain, newerAgyId, '.system_generated', 'logs');
+  fs.mkdirSync(newerAgyDir, { recursive: true });
+  const newerAgyPath = path.join(newerAgyDir, 'transcript.jsonl');
+  const newerAgyLines = [
+    { step_index: 0, type: 'USER_INPUT', status: 'DONE', created_at: '2026-12-02T14:00:00Z', content: '<USER_REQUEST>Add retry backoff to GatewayService</USER_REQUEST>' },
+    { step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-02T14:01:00Z', tool_calls: [{ name: 'run_command', args: { CommandLine: 'node okf-lint/scripts/lint.js --drift' } }] },
+    { step_index: 2, type: 'GENERIC', status: 'DONE', created_at: '2026-12-02T14:02:00Z', content: 'lint ok' },
+    { step_index: 3, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-02T14:03:00Z', tool_calls: [{ name: 'run_command', args: { CommandLine: 'node okf-query/scripts/query.js --file src/gateway.js' } }] },
+    { step_index: 4, type: 'GENERIC', status: 'DONE', created_at: '2026-12-02T14:04:00Z', content: '=== OKF CONTEXT BLOCK (1 concept(s) found) ===' },
+    { step_index: 5, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-02T14:05:00Z', content: 'OKF Check: updated GatewayService retry logic.' }
+  ];
+  fs.writeFileSync(newerAgyPath, newerAgyLines.map(s => JSON.stringify(s)).join('\n') + '\n', 'utf8');
+  const olderFileMtime = new Date('2026-12-02T14:05:10Z');
+  fs.utimesSync(newerAgyPath, olderFileMtime, olderFileMtime);
+
+  const activityOrderedCands = learnMod.discoverTranscriptCandidates({ brainDir: activityOrderBrain });
+  assert.equal(activityOrderedCands.length, 2, 'activityOrderBrain must discover both substantive transcripts');
+  assert.equal(
+    activityOrderedCands[0].id,
+    newerAgyId,
+    'discoverTranscriptCandidates must rank newer conversation activity above older bumped-mtime envelope sessions'
+  );
+  assert.ok(
+    activityOrderedCands[0].lastActivityMs > activityOrderedCands[1].lastActivityMs,
+    'Newer conversation must have strictly higher lastActivityMs than older envelope-bumped session'
+  );
+  const activityLatestEval = learnMod.evaluateSkillsPerformance({
+    brainDir: activityOrderBrain,
+    telemetryPath: path.join(tempDir, 'activity-empty-tel.jsonl'),
+    skillLearningsPath: path.join(tempDir, 'activity-empty-learnings.jsonl'),
+    statePath: path.join(tempDir, 'activity-empty-state.json'),
+    workspaceRoot: flatOkfWs,
+    bundleRoot: path.join(flatOkfWs, 'okf')
+  });
+  assert.equal(
+    activityLatestEval.conversation.conversationId,
+    newerAgyId,
+    'evaluateSkillsPerformance --latest must select the session with most recent conversation activity'
+  );
+
+  // hasConceptSemanticEdit fast-path with useCachedDirtySet: true
+  const cleanFastRepo = path.join(tempDir, 'clean-drift-fastpath-repo');
+  fs.mkdirSync(path.join(cleanFastRepo, 'docs', 'okf', 'concepts'), { recursive: true });
+  fs.mkdirSync(path.join(cleanFastRepo, 'src'), { recursive: true });
+  execSync('git init', { cwd: cleanFastRepo, stdio: 'ignore' });
+  execSync('git config user.name "Test Bot"', { cwd: cleanFastRepo, stdio: 'ignore' });
+  execSync('git config user.email "bot@test.com"', { cwd: cleanFastRepo, stdio: 'ignore' });
+  const cleanConceptPath = path.join(cleanFastRepo, 'docs', 'okf', 'concepts', 'gateway.md');
+  fs.writeFileSync(path.join(cleanFastRepo, 'src', 'gateway.js'), 'export const retry = 1;\n', 'utf8');
+  fs.writeFileSync(
+    cleanConceptPath,
+    '---\ntype: Module\ntitle: GatewayService\ndescription: Gateway module\nresource: src/gateway.js\ngenerated:\n  by: Antigravity/4.0\n  at: 2026-12-01T00:00:00Z\n---\n\n# Overview\nGateway module.\n',
+    'utf8'
+  );
+  execSync('git add .', { cwd: cleanFastRepo, stdio: 'ignore' });
+  execSync('git commit -m "chore: init gateway repo"', { cwd: cleanFastRepo, stdio: 'ignore' });
+  assert.equal(
+    maintainMod.hasConceptSemanticEdit(cleanConceptPath, cleanFastRepo, { useCachedDirtySet: true }),
+    false,
+    'hasConceptSemanticEdit fast-path must return false for clean tracked concept in git'
+  );
+
+  const dirtyFastRepo = path.join(tempDir, 'dirty-drift-fastpath-repo');
+  fs.mkdirSync(path.join(dirtyFastRepo, 'docs', 'okf', 'concepts'), { recursive: true });
+  fs.mkdirSync(path.join(dirtyFastRepo, 'src'), { recursive: true });
+  execSync('git init', { cwd: dirtyFastRepo, stdio: 'ignore' });
+  execSync('git config user.name "Test Bot"', { cwd: dirtyFastRepo, stdio: 'ignore' });
+  execSync('git config user.email "bot@test.com"', { cwd: dirtyFastRepo, stdio: 'ignore' });
+  const dirtyConceptPath = path.join(dirtyFastRepo, 'docs', 'okf', 'concepts', 'gateway.md');
+  fs.writeFileSync(path.join(dirtyFastRepo, 'src', 'gateway.js'), 'export const retry = 1;\n', 'utf8');
+  fs.writeFileSync(
+    dirtyConceptPath,
+    '---\ntype: Module\ntitle: GatewayService\ndescription: Gateway module\nresource: src/gateway.js\ngenerated:\n  by: Antigravity/4.0\n  at: 2026-12-01T00:00:00Z\n---\n\n# Overview\nGateway module.\n',
+    'utf8'
+  );
+  execSync('git add .', { cwd: dirtyFastRepo, stdio: 'ignore' });
+  execSync('git commit -m "chore: init dirty gateway repo"', { cwd: dirtyFastRepo, stdio: 'ignore' });
+  fs.appendFileSync(dirtyConceptPath, '\nAdded exponential backoff.\n', 'utf8');
+  assert.equal(
+    maintainMod.hasConceptSemanticEdit(dirtyConceptPath, dirtyFastRepo, { useCachedDirtySet: true }),
+    true,
+    'hasConceptSemanticEdit fast-path must return true when tracked concept has semantic prose edits'
+  );
+  const untrackedConceptPath = path.join(dirtyFastRepo, 'docs', 'okf', 'concepts', 'new-service.md');
+  fs.writeFileSync(
+    untrackedConceptPath,
+    '---\ntype: Module\ntitle: NewService\ndescription: New service\nresource: src/gateway.js\n---\n\n# Overview\nNew.\n',
+    'utf8'
+  );
+  assert.equal(
+    maintainMod.hasConceptSemanticEdit(untrackedConceptPath, dirtyFastRepo, { useCachedDirtySet: true }),
+    true,
+    'hasConceptSemanticEdit fast-path must return true for newly created untracked concept files'
+  );
+
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');
   console.log('✓ Skill self-improvement telemetry, pre-completion nudge, and --evaluate transcript analyzer verified.');

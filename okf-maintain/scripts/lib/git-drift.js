@@ -464,9 +464,19 @@ function extractSemanticSignature(rawContent) {
   return { body, fmJson };
 }
 
-function hasConceptSemanticEdit(conceptFilePath, workspaceRoot) {
+function hasConceptSemanticEdit(conceptFilePath, workspaceRoot, options = {}) {
   const absConcept = canonicalPath(conceptFilePath);
   if (!fs.existsSync(absConcept)) return false;
+  if (options && options.useCachedDirtySet) {
+    const absConceptKey = absConcept.toLowerCase();
+    const dirtySet = getRepoDirtySet(workspaceRoot, absConcept);
+    if (!dirtySet.has(absConceptKey)) {
+      const commitMap = getRepoCommitTimeMap(workspaceRoot, false, absConcept);
+      if (commitMap.has(absConceptKey)) {
+        return false;
+      }
+    }
+  }
   const topLevel = getGitTopLevel(workspaceRoot);
   if (!topLevel) return true; // Non-git repository: no HEAD baseline to compare against
 
