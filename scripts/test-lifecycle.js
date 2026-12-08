@@ -3617,6 +3617,159 @@ Body.
     'hasConceptSemanticEdit fast-path must return true for newly created untracked concept files'
   );
 
+  // Subprocess-avoidance & HEAD-tree exactness test via injectable execFileSync spy in createGitDrift
+  const { execFileSync: nodeExecFileSync } = require('child_process');
+  const { createGitDrift } = require(path.resolve(__dirname, '../okf-maintain/scripts/lib/git-drift.js'));
+  const spyDriftRepo = path.join(tempDir, 'spy-drift-head-tree-repo');
+  fs.mkdirSync(path.join(spyDriftRepo, 'docs', 'okf', 'concepts'), { recursive: true });
+  fs.mkdirSync(path.join(spyDriftRepo, 'src'), { recursive: true });
+  execSync('git init', { cwd: spyDriftRepo, stdio: 'ignore' });
+  execSync('git config user.name "Test Bot"', { cwd: spyDriftRepo, stdio: 'ignore' });
+  execSync('git config user.email "bot@test.com"', { cwd: spyDriftRepo, stdio: 'ignore' });
+  fs.writeFileSync(path.join(spyDriftRepo, 'src', 'gateway.js'), 'export const retry = 1;\n', 'utf8');
+  const spyConceptNames = ['gateway.md', 'billing.md', 'auth.md'];
+  const spyConceptPaths = spyConceptNames.map(name => {
+    const p = path.join(spyDriftRepo, 'docs', 'okf', 'concepts', name);
+    fs.writeFileSync(
+      p,
+      `---\ntype: Module\ntitle: ${name}\ndescription: Module ${name}\nresource: src/gateway.js\ngenerated:\n  by: Antigravity/4.0\n  at: 2026-12-01T00:00:00Z\n---\n\n# Overview\n${name}\n`,
+      'utf8'
+    );
+    return p;
+  });
+  const removedConceptPath = path.join(spyDriftRepo, 'docs', 'okf', 'concepts', 'removed.md');
+  fs.writeFileSync(
+    removedConceptPath,
+    '---\ntype: Module\ntitle: RemovedService\ndescription: Removed module\nresource: src/gateway.js\n---\n\n# Overview\nRemoved.\n',
+    'utf8'
+  );
+  execSync('git add .', { cwd: spyDriftRepo, stdio: 'ignore' });
+  execSync('git commit -m "chore: init concepts including removed"', { cwd: spyDriftRepo, stdio: 'ignore' });
+  execSync('git rm docs/okf/concepts/removed.md', { cwd: spyDriftRepo, stdio: 'ignore' });
+  fs.writeFileSync(path.join(spyDriftRepo, '.gitignore'), 'docs/okf/concepts/removed.md\n', 'utf8');
+  execSync('git add .gitignore', { cwd: spyDriftRepo, stdio: 'ignore' });
+  execSync('git commit -m "chore: remove and ignore removed concept"', { cwd: spyDriftRepo, stdio: 'ignore' });
+  fs.writeFileSync(
+    removedConceptPath,
+    '---\ntype: Module\ntitle: RemovedService\ndescription: Recreated ignored module\nresource: src/gateway.js\n---\n\n# Overview\nRecreated.\n',
+    'utf8'
+  );
+
+  const cleanGitCalls = [];
+  const cleanSpyExec = (cmd, args, opts) => {
+    if (cmd === 'git') cleanGitCalls.push(args);
+    return nodeExecFileSync(cmd, args, opts);
+  };
+  const cleanSpyDrift = createGitDrift({
+    parseFrontmatter: maintainMod.parseFrontmatter,
+    isReservedBundleFile: () => false,
+    execFileSync: cleanSpyExec
+  });
+  for (const cp of spyConceptPaths) {
+    assert.equal(
+      cleanSpyDrift.hasConceptSemanticEdit(cp, spyDriftRepo, { useCachedDirtySet: true }),
+      false,
+      `Clean HEAD-tracked concept ${path.basename(cp)} must return false`
+    );
+  }
+  assert.equal(
+    cleanGitCalls.filter(a => a.includes('show')).length,
+    0,
+    'hasConceptSemanticEdit fast-path must spawn 0 git show processes across clean HEAD-tracked concepts'
+  );
+  assert.equal(
+    cleanGitCalls.filter(a => a.includes('ls-tree')).length,
+    1,
+    'hasConceptSemanticEdit fast-path must batch HEAD tree lookup into 1 git ls-tree call'
+  );
+  assert.equal(
+    cleanSpyDrift.hasConceptSemanticEdit(removedConceptPath, spyDriftRepo, { useCachedDirtySet: true }),
+    true,
+    'Deleted-then-gitignored concept absent from HEAD must not hit clean fast-path and must return true'
+  );
+
+  const dirtyGitCalls = [];
+  const dirtySpyExec = (cmd, args, opts) => {
+    if (cmd === 'git') dirtyGitCalls.push(args);
+    return nodeExecFileSync(cmd, args, opts);
+  };
+  const dirtySpyDrift = createGitDrift({
+    parseFrontmatter: maintainMod.parseFrontmatter,
+    isReservedBundleFile: () => false,
+    execFileSync: dirtySpyExec
+  });
+  assert.equal(
+    dirtySpyDrift.hasConceptSemanticEdit(dirtyConceptPath, dirtyFastRepo, { useCachedDirtySet: true }),
+    true,
+    'Dirty concept must fall through fast-path and return true'
+  );
+  assert.equal(
+    dirtyGitCalls.filter(a => a.includes('show')).length,
+    1,
+    'Dirty concept must invoke git show exactly once'
+  );
+
+  // okf-learn passive telemetry driftGuardBlocks surfacing & threshold (>= 3)
+  const driftTelPath = path.join(tempDir, 'drift-guard-tel.jsonl');
+  const twoBlockEvents = [
+    {
+      timestamp: '2026-12-08T01:00:00Z',
+      skill: 'okf-maintain',
+      workspaceRoot: '/home/jdoe/projects/webapp',
+      mode: 'sync',
+      updatedCount: 0,
+      anomalies: ['unedited_drift_blocked']
+    },
+    {
+      timestamp: '2026-12-08T02:00:00Z',
+      skill: 'okf-maintain',
+      workspaceRoot: '/home/jdoe/projects/webapp',
+      mode: 'sync',
+      updatedCount: 1,
+      anomalies: ['unedited_drift_blocked']
+    }
+  ];
+  fs.writeFileSync(driftTelPath, twoBlockEvents.map(e => JSON.stringify(e)).join('\n') + '\n', 'utf8');
+  const twoBlocksReport = learnMod.evaluateSkillsPerformance({
+    brainDir: path.join(tempDir, 'empty-drift-brain'),
+    telemetryPath: driftTelPath,
+    skillLearningsPath: path.join(tempDir, 'drift-empty-learnings.jsonl'),
+    statePath: path.join(tempDir, 'drift-empty-state.json'),
+    workspaceRoot: flatOkfWs,
+    bundleRoot: path.join(flatOkfWs, 'okf')
+  });
+  assert.equal(twoBlocksReport.telemetry.driftGuardBlocks.length, 2, 'telemetry.driftGuardBlocks must record 2 unedited_drift_blocked events');
+  assert.equal(
+    twoBlocksReport.recommendations.some(r => r.category === 'drift-guard'),
+    false,
+    'drift-guard recommendation must not fire below threshold of 3 blocks'
+  );
+  fs.appendFileSync(
+    driftTelPath,
+    JSON.stringify({
+      timestamp: '2026-12-08T03:00:00Z',
+      skill: 'okf-maintain',
+      workspaceRoot: '/home/jdoe/projects/webapp',
+      mode: 'sync',
+      updatedCount: 0,
+      anomalies: ['unedited_drift_blocked']
+    }) + '\n',
+    'utf8'
+  );
+  const threeBlocksReport = learnMod.evaluateSkillsPerformance({
+    brainDir: path.join(tempDir, 'empty-drift-brain'),
+    telemetryPath: driftTelPath,
+    skillLearningsPath: path.join(tempDir, 'drift-empty-learnings.jsonl'),
+    statePath: path.join(tempDir, 'drift-empty-state.json'),
+    workspaceRoot: flatOkfWs,
+    bundleRoot: path.join(flatOkfWs, 'okf')
+  });
+  assert.equal(threeBlocksReport.telemetry.driftGuardBlocks.length, 3, 'telemetry.driftGuardBlocks must record 3 unedited_drift_blocked events');
+  assert.ok(
+    threeBlocksReport.recommendations.some(r => r.category === 'drift-guard' && r.priority === 'MED'),
+    'learn.js must emit a MED drift-guard recommendation when >= 3 unedited_drift_blocked events are recorded'
+  );
+
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');
   console.log('✓ Skill self-improvement telemetry, pre-completion nudge, and --evaluate transcript analyzer verified.');
