@@ -1025,7 +1025,7 @@ async function main() {
     const allowSync = ackNoDocChange ||
       Boolean(drift.autoHealedAsset) ||
       (drift.transitive && updatedAbsKeys.has(drift.upstreamAbsKey)) ||
-      hasConceptSemanticEdit(drift.fullPath, workspaceRoot);
+      hasConceptSemanticEdit(drift.fullPath, workspaceRoot, { useCachedDirtySet: true });
 
     if (!allowSync) {
       skippedUneditedDrift.push({

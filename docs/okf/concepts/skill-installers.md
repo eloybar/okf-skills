@@ -6,7 +6,7 @@ resource: install.ps1
 tags: [installation, deployment, powershell, bash]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-03T19:02:10.023Z
+  at: 2026-12-08T14:46:35.593Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
