@@ -3770,6 +3770,108 @@ Body.
     'learn.js must emit a MED drift-guard recommendation when >= 3 unedited_drift_blocked events are recorded'
   );
 
+  // canonicalPath memoization & resetGitCaches() invalidation
+  const okfCore = require(path.resolve(__dirname, '../scripts/lib/okf-core.js'));
+  const canonicalMemoTarget = path.join(tempDir, 'canonical-memo-target');
+  fs.mkdirSync(canonicalMemoTarget, { recursive: true });
+  okfCore.resetGitCaches();
+  const hasNativeRealpath = typeof fs.realpathSync.native === 'function';
+  const origRealpathFn = hasNativeRealpath ? fs.realpathSync.native : fs.realpathSync;
+  let realpathSpyCalls = 0;
+  const spyRealpathFn = function (...fnArgs) {
+    realpathSpyCalls++;
+    return origRealpathFn.apply(this, fnArgs);
+  };
+  if (hasNativeRealpath) fs.realpathSync.native = spyRealpathFn;
+  else fs.realpathSync = spyRealpathFn;
+  try {
+    for (let k = 0; k < 5; k++) {
+      okfCore.canonicalPath(canonicalMemoTarget);
+    }
+    assert.equal(
+      realpathSpyCalls,
+      1,
+      'canonicalPath must memoize repeated resolutions to 1 realpathSync syscall across 5 calls'
+    );
+    okfCore.resetGitCaches();
+    okfCore.canonicalPath(canonicalMemoTarget);
+    assert.equal(
+      realpathSpyCalls,
+      2,
+      'resetGitCaches() must clear canonicalPathCache so subsequent canonicalPath re-resolves'
+    );
+  } finally {
+    if (hasNativeRealpath) fs.realpathSync.native = origRealpathFn;
+    else fs.realpathSync = origRealpathFn;
+  }
+
+  // getRepoHeadTreeSet invalidation on resetGitCaches() and HEAD SHA advancement
+  const headInvalidationRepo = path.join(tempDir, 'head-tree-invalidation-repo');
+  fs.mkdirSync(path.join(headInvalidationRepo, 'docs', 'okf', 'concepts'), { recursive: true });
+  fs.mkdirSync(path.join(headInvalidationRepo, 'src'), { recursive: true });
+  execSync('git init', { cwd: headInvalidationRepo, stdio: 'ignore' });
+  execSync('git config user.name "Test Bot"', { cwd: headInvalidationRepo, stdio: 'ignore' });
+  execSync('git config user.email "bot@test.com"', { cwd: headInvalidationRepo, stdio: 'ignore' });
+  fs.writeFileSync(path.join(headInvalidationRepo, 'src', 'app.js'), 'export const v = 1;\n', 'utf8');
+  const alphaConceptPath = path.join(headInvalidationRepo, 'docs', 'okf', 'concepts', 'alpha.md');
+  fs.writeFileSync(
+    alphaConceptPath,
+    '---\ntype: Module\ntitle: AlphaService\ndescription: Alpha\nresource: src/app.js\n---\n\n# Overview\nAlpha.\n',
+    'utf8'
+  );
+  execSync('git add .', { cwd: headInvalidationRepo, stdio: 'ignore' });
+  execSync('git commit -m "chore: commit alpha"', { cwd: headInvalidationRepo, stdio: 'ignore' });
+
+  const invGitCalls = [];
+  const invSpyDrift = createGitDrift({
+    parseFrontmatter: maintainMod.parseFrontmatter,
+    isReservedBundleFile: () => false,
+    execFileSync: (cmd, args, opts) => {
+      if (cmd === 'git') invGitCalls.push(args);
+      return nodeExecFileSync(cmd, args, opts);
+    }
+  });
+  assert.equal(
+    invSpyDrift.hasConceptSemanticEdit(alphaConceptPath, headInvalidationRepo, { useCachedDirtySet: true }),
+    false,
+    'Clean HEAD-tracked alpha.md must return false on initial check'
+  );
+  assert.equal(invGitCalls.filter(a => a.includes('ls-tree')).length, 1);
+  assert.equal(invGitCalls.filter(a => a.includes('show')).length, 0);
+
+  const betaConceptPath = path.join(headInvalidationRepo, 'docs', 'okf', 'concepts', 'beta.md');
+  fs.writeFileSync(
+    betaConceptPath,
+    '---\ntype: Module\ntitle: BetaService\ndescription: Beta\nresource: src/app.js\n---\n\n# Overview\nBeta.\n',
+    'utf8'
+  );
+  execSync('git add .', { cwd: headInvalidationRepo, stdio: 'ignore' });
+  execSync('git commit -m "chore: commit beta"', { cwd: headInvalidationRepo, stdio: 'ignore' });
+  invSpyDrift.resetGitCaches();
+  assert.equal(
+    invSpyDrift.hasConceptSemanticEdit(betaConceptPath, headInvalidationRepo, { useCachedDirtySet: true }),
+    false,
+    'After resetGitCaches(), newly committed beta.md must be recognized in HEAD without spawning git show'
+  );
+  assert.equal(invGitCalls.filter(a => a.includes('ls-tree')).length, 2);
+  assert.equal(invGitCalls.filter(a => a.includes('show')).length, 0);
+
+  const gammaConceptPath = path.join(headInvalidationRepo, 'docs', 'okf', 'concepts', 'gamma.md');
+  fs.writeFileSync(
+    gammaConceptPath,
+    '---\ntype: Module\ntitle: GammaService\ndescription: Gamma\nresource: src/app.js\n---\n\n# Overview\nGamma.\n',
+    'utf8'
+  );
+  execSync('git add .', { cwd: headInvalidationRepo, stdio: 'ignore' });
+  execSync('git commit -m "chore: commit gamma"', { cwd: headInvalidationRepo, stdio: 'ignore' });
+  invSpyDrift.getRepoCommitTimeMap(headInvalidationRepo, true);
+  const refreshedHeadSet = invSpyDrift.getRepoHeadTreeSet(headInvalidationRepo);
+  assert.ok(
+    refreshedHeadSet && refreshedHeadSet.has(path.resolve(gammaConceptPath).toLowerCase()),
+    'HEAD SHA advancement must automatically invalidate cached getRepoHeadTreeSet'
+  );
+  assert.equal(invGitCalls.filter(a => a.includes('ls-tree')).length, 3);
+
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');
   console.log('✓ Skill self-improvement telemetry, pre-completion nudge, and --evaluate transcript analyzer verified.');

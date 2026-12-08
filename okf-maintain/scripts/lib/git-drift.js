@@ -14,18 +14,26 @@ const gitRepoCommitHashByTop = new Map();
 const gitRepoCommitFilesByTop = new Map();
 const gitRepoHeadByTop = new Map();
 const gitCommitOnlyCache = new Map();
+const canonicalPathCache = new Map();
 
 function resetGitCaches() {
   gitModifiedCache.clear();
   gitDirtySetByCwd.clear();
   gitDirtyOrigListByScope.clear();
   gitCommitOnlyCache.clear();
+  canonicalPathCache.clear();
 }
 
 function canonicalPath(p) {
   const abs = path.resolve(p);
+  const cacheKey = process.platform === 'win32' ? abs.toLowerCase() : abs;
+  if (canonicalPathCache.has(cacheKey)) {
+    return canonicalPathCache.get(cacheKey);
+  }
   try {
-    return typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(abs) : fs.realpathSync(abs);
+    const resolved = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(abs) : fs.realpathSync(abs);
+    canonicalPathCache.set(cacheKey, resolved);
+    return resolved;
   } catch (e) {
     return abs;
   }
@@ -449,12 +457,16 @@ function getResourceEffectiveModifiedISO(resourcePath, workspaceRoot, bundleRoot
 
 const gitHeadTreeSetByScope = new Map();
 
-function getRepoHeadTreeSet(execCwd, targetFile = null) {
+function getRepoHeadTreeSet(execCwd, targetFile = null, forceRefresh = false) {
   const scope = resolveGitScope(execCwd, targetFile);
   if (!scope) return null;
   const { topLevel, scopeKey, relPathspec } = scope;
-  if (gitHeadTreeSetByScope.has(scopeKey)) {
-    return gitHeadTreeSetByScope.get(scopeKey);
+  const knownHead = gitRepoHeadByTop.get(scopeKey) || null;
+  if (!forceRefresh && gitHeadTreeSetByScope.has(scopeKey)) {
+    const cached = gitHeadTreeSetByScope.get(scopeKey);
+    if (!knownHead || cached.headSha === knownHead) {
+      return cached.headSet;
+    }
   }
   try {
     const lsArgs = ['-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only', 'HEAD'];
@@ -472,7 +484,7 @@ function getRepoHeadTreeSet(execCwd, targetFile = null) {
       const cleaned = line.replace(/^"|"$/g, '');
       headSet.add(path.resolve(topLevel, cleaned).toLowerCase());
     }
-    gitHeadTreeSetByScope.set(scopeKey, headSet);
+    gitHeadTreeSetByScope.set(scopeKey, { headSha: knownHead, headSet });
     return headSet;
   } catch (e) {
     return null;
@@ -539,7 +551,13 @@ function hasConceptSemanticEdit(conceptFilePath, workspaceRoot, options = {}) {
   return diskSig.body !== headSig.body || diskSig.fmJson !== headSig.fmJson;
 }
 
+  function clearAllGitCaches() {
+    resetGitCaches();
+    gitHeadTreeSetByScope.clear();
+  }
+
   return {
+    resetGitCaches: clearAllGitCaches,
     getGitTopLevel,
     resolveGitScope,
     getRepoCommitTimeMap,

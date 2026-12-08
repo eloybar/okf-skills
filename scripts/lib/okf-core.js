@@ -438,18 +438,26 @@ const gitRepoCommitHashByTop = new Map();
 const gitRepoCommitFilesByTop = new Map();
 const gitRepoHeadByTop = new Map();
 const gitCommitOnlyCache = new Map();
+const canonicalPathCache = new Map();
 
 function resetGitCaches() {
   gitModifiedCache.clear();
   gitDirtySetByCwd.clear();
   gitDirtyOrigListByScope.clear();
   gitCommitOnlyCache.clear();
+  canonicalPathCache.clear();
 }
 
 function canonicalPath(p) {
   const abs = path.resolve(p);
+  const cacheKey = process.platform === 'win32' ? abs.toLowerCase() : abs;
+  if (canonicalPathCache.has(cacheKey)) {
+    return canonicalPathCache.get(cacheKey);
+  }
   try {
-    return typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(abs) : fs.realpathSync(abs);
+    const resolved = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(abs) : fs.realpathSync(abs);
+    canonicalPathCache.set(cacheKey, resolved);
+    return resolved;
   } catch (e) {
     return abs;
   }
