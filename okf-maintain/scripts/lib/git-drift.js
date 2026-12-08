@@ -1,9 +1,9 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync: defaultExecFileSync } = require('child_process');
 
-function createGitDrift({ parseFrontmatter, isReservedBundleFile }) {
+function createGitDrift({ parseFrontmatter, isReservedBundleFile, execFileSync = defaultExecFileSync }) {
 // === BEGIN OKF SHARED GIT DRIFT CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 const gitModifiedCache = new Map();
 const gitDirtySetByCwd = new Map();
@@ -447,6 +447,38 @@ function getResourceEffectiveModifiedISO(resourcePath, workspaceRoot, bundleRoot
 }
 // === END OKF SHARED GIT DRIFT CORE ===
 
+const gitHeadTreeSetByScope = new Map();
+
+function getRepoHeadTreeSet(execCwd, targetFile = null) {
+  const scope = resolveGitScope(execCwd, targetFile);
+  if (!scope) return null;
+  const { topLevel, scopeKey, relPathspec } = scope;
+  if (gitHeadTreeSetByScope.has(scopeKey)) {
+    return gitHeadTreeSetByScope.get(scopeKey);
+  }
+  try {
+    const lsArgs = ['-c', 'core.quotepath=false', 'ls-tree', '-r', '--name-only', 'HEAD'];
+    if (relPathspec) lsArgs.push('--', relPathspec);
+    const out = execFileSync('git', lsArgs, {
+      cwd: topLevel,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+      maxBuffer: 32 * 1024 * 1024
+    });
+    const headSet = new Set();
+    for (const rawLine of out.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      const cleaned = line.replace(/^"|"$/g, '');
+      headSet.add(path.resolve(topLevel, cleaned).toLowerCase());
+    }
+    gitHeadTreeSetByScope.set(scopeKey, headSet);
+    return headSet;
+  } catch (e) {
+    return null;
+  }
+}
+
 function extractSemanticSignature(rawContent) {
   const norm = String(rawContent || '').replace(/\r\n/g, '\n');
   const match = norm.match(/^---\n([\s\S]*?)\n---(?:\n|$)/);
@@ -471,8 +503,8 @@ function hasConceptSemanticEdit(conceptFilePath, workspaceRoot, options = {}) {
     const absConceptKey = absConcept.toLowerCase();
     const dirtySet = getRepoDirtySet(workspaceRoot, absConcept);
     if (!dirtySet.has(absConceptKey)) {
-      const commitMap = getRepoCommitTimeMap(workspaceRoot, false, absConcept);
-      if (commitMap.has(absConceptKey)) {
+      const headTreeSet = getRepoHeadTreeSet(workspaceRoot, absConcept);
+      if (headTreeSet && headTreeSet.has(absConceptKey)) {
         return false;
       }
     }
@@ -518,6 +550,7 @@ function hasConceptSemanticEdit(conceptFilePath, workspaceRoot, options = {}) {
     isCoModifiedInLatestCommit,
     getEffectiveConceptTime,
     getResourceEffectiveModifiedISO,
+    getRepoHeadTreeSet,
     hasConceptSemanticEdit
   };
 }

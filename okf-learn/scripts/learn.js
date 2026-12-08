@@ -438,7 +438,8 @@ function evaluateSkillsPerformance(options = {}) {
     queryMisses: [],
     fallbacksUsed: [],
     contextBloats: [],
-    slowRuns: []
+    slowRuns: [],
+    driftGuardBlocks: []
   };
 
   if (telemetryPath && fs.existsSync(telemetryPath)) {
@@ -464,6 +465,13 @@ function evaluateSkillsPerformance(options = {}) {
           }
           if (anoms.includes('slow_exec')) {
             telemetry.slowRuns.push({ timestamp: ev.timestamp, skill: ev.skill, durationMs: ev.durationMs, workspaceRoot: ev.workspaceRoot });
+          }
+          if (anoms.includes('unedited_drift_blocked')) {
+            telemetry.driftGuardBlocks.push({
+              timestamp: ev.timestamp,
+              workspaceRoot: ev.workspaceRoot,
+              updatedCount: ev.updatedCount
+            });
           }
         }
       }
@@ -627,6 +635,13 @@ function evaluateSkillsPerformance(options = {}) {
       priority: 'MED',
       category: 'performance',
       message: 'OKF CLI command exceeded wait threshold or backgrounded. Ensure git commit batching is active or increase WaitMsBeforeAsync.'
+    });
+  }
+  if (telemetry.driftGuardBlocks.length >= 3) {
+    recommendations.push({
+      priority: 'MED',
+      category: 'drift-guard',
+      message: `OKF Drift Guard blocked unedited concept syncs ${telemetry.driftGuardBlocks.length} time(s) in telemetry. Update affected concept prose before running okf-maintain, or pass --ack-no-doc-change when code changes do not affect documented contracts.`
     });
   }
   if (conversation.friction.toolErrors.editFileTargetNotFound > 0) {
@@ -893,7 +908,7 @@ function main() {
   console.log('----------------------------------------------------------');
   console.log(`Passive Telemetry:   ${t.totalEvents} CLI events recorded`);
   console.log(`  - Query misses:                 ${t.queryMisses.length} | Fallbacks used: ${t.fallbacksUsed.length}`);
-  console.log(`  - Context bloats (>40KB):       ${t.contextBloats.length} | Slow runs: ${t.slowRuns.length}`);
+  console.log(`  - Context bloats (>40KB):       ${t.contextBloats.length} | Slow runs: ${t.slowRuns.length} | Drift guard blocks: ${t.driftGuardBlocks.length}`);
   console.log('----------------------------------------------------------');
   console.log('Actionable Recommendations:');
   for (let i = 0; i < report.recommendations.length; i++) {
