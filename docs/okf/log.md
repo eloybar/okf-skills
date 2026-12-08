@@ -379,3 +379,5 @@ Newest changes recorded chronologically.
 - Synchronized timestamp for 5 drifted concept(s) (--ack-no-doc-change: regression tests and Drift Guard fast-path option only): concepts/knowledge-loop.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
 - Synchronized timestamp for 2 drifted concept(s): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md.
 - Synchronized timestamp for 3 drifted concept(s) (--ack-no-doc-change: regression tests for Drift Guard HEAD-tree fast-path and learn telemetry): concepts/knowledge-loop.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
+- Synchronized timestamp for 2 drifted concept(s): concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md.
+- Synchronized timestamp for 4 drifted concept(s) (--ack-no-doc-change: memoized canonicalPath in okf-core and Drift Guard cache invalidation tests): concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
