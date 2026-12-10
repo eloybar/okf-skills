@@ -1172,7 +1172,7 @@ function scanAndLint(dir, bundleRoot, workspaceRoot, checkDrift, strictLinks = f
   return results;
 }
 
-const INSTALLED_VERSION = '1.9.2';
+const INSTALLED_VERSION = '1.9.3';
 
 function printHelp() {
   console.log(`
@@ -1226,7 +1226,7 @@ async function main() {
 
   const results = scanAndLint(bundleRoot, bundleRoot, workspaceRoot, checkDrift, strictLinks);
 
-  const TARGET_STEERING_VERSION = '1.9.1';
+  const TARGET_STEERING_VERSION = '1.9.3';
   results.warnings.push(...auditSteeringNotices(workspaceRoot, TARGET_STEERING_VERSION));
 
   const durationMs = Date.now() - startTime;

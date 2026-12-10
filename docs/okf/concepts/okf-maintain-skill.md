@@ -6,7 +6,7 @@ resource: okf-maintain/SKILL.md
 tags: [maintenance, automation, sync]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-10T14:03:02.755Z
+  at: 2026-12-10T14:09:54.977Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -33,7 +33,7 @@ The `okf-maintain` skill runs post-edit to verify that codebase modifications ma
 - **Evaluation (`--evaluate [id | --latest] [--brain-dir <path>] [--json] [--reset]`) & Nudge**: Evaluates transcripts and `~/.okf/telemetry.jsonl` (`OKF_TELEMETRY_PATH`, `OKF_DISABLE_TELEMETRY=1`) and emits `[OKF Self-Improvement]` nudges when anomalies occur (excluding hygiene/steering/planning paths via `isRootHygieneQueryTarget`).
 
 # Steering Template
-`buildSteeringDirectivesBlock(bundleRelPath, targetVersion, skillsBase)` renders the steering block (~450 tokens) in order: `## 📂 Knowledge Bundle / OKF` (bundle path, closest-parent `okf/` rule, and the `--drift` gate that skips pure read-only Q&A and runs before planning or editing code), `## ⚡ Pre-Work Grounding Gate` (1 Search, 2 Per-file context, 3 Cite, 4 Model-Tier Routing) and `## ⚡ Pre-Completion Verification Gate` (1 Semantic Concept & Source Binding Upkeep, 2 Maintain — noting `--viz` to rebuild `viz.html`, 3 Lint — noting `;` chaining in Windows PowerShell), then the version tag (`v1.9.1`).
+`buildSteeringDirectivesBlock(bundleRelPath, targetVersion, skillsBase)` renders the steering block (~450 tokens) in order: `## 📂 Knowledge Bundle / OKF` (bundle path, closest-parent `okf/` rule, and the `--drift` gate that skips pure read-only Q&A and runs before planning or editing code), `## ⚡ Pre-Work Grounding Gate` (1 Search, 2 Per-file context, 3 Cite, 4 Model-Tier Routing) and `## ⚡ Pre-Completion Verification Gate` (1 Semantic Concept & Source Binding Upkeep, 2 Maintain — noting `--viz` to rebuild `viz.html`, 3 Lint — 0 errors/warnings except outdated steering notices awaiting user approval for `--sync-steering`, noting `;` chaining in Windows PowerShell), then the version tag (`v1.9.3`).
 - **Runnable commands**: `resolveSkillsBase(workspaceRoot, options)` builds the script path prefix from `maintain.js`'s own install location. The prefix is workspace-relative when the skills live in the repo (in this repo it is empty, so commands read `node okf-query/...`), `~/`-relative on POSIX when they live under the home directory, and forward-slash absolute on Windows (`win32`, since PowerShell/cmd do not expand `~/` when passed as an argument to `node`). The bundle path is written workspace-relative with no leading slash (e.g. `docs/okf`).
 - **Compatibility contract**: `okf-lint` and `okf-maintain --check` require the strings `Pre-Work Grounding Gate`, `Pre-Completion Verification Gate`, `Model-Tier Routing` and the `<!-- okf-steering-version: X -->` tag. `scripts/test-lifecycle.js` also asserts `Semantic Concept & Source Binding Upkeep`. Keep all of these when editing the template.
 - Both helpers are exported from `maintain.js`.

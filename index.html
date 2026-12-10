@@ -1211,7 +1211,7 @@
 name: okf
 description: Author and maintain Open Knowledge Format (OKF) bundles — directories of typed markdown concept files.
 disable-model-invocation: true
-version: 1.9.2
+version: 1.9.3
 ---
 
 Capture knowledge as an **OKF bundle**: a directory of markdown **concept** files, each carrying YAML **frontmatter** plus a free-form body. No SDK, no central authority — readable, diffable, portable. Spec: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
@@ -1234,7 +1234,7 @@ Capture knowledge as an **OKF bundle**: a directory of markdown **concept** file
 4. **Update reserved files.** If the bundle has an `index.md`, add the new concept to it. Append a dated line to `log.md` if one exists. If bootstrapping a new bundle, ensure the root `index.md` contains the frontmatter `okf_version: 0.2`. See **Reserved files**.
    - Done when `index.md` lists the concept and `log.md` records the change — for each reserved file the bundle actually uses.
 
-5. **Steering Notice (`AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.windsurfrules` / `.clinerules` / `GEMINI.md`).** If bootstrapping a new bundle or updating an existing root-level steering file (after user approval on existing committed steering files), generate/sync the canonical OKF steering block (`&lt;!-- okf-steering-version: 1.9.1 --&gt;`) via `node okf-maintain/scripts/maintain.js --sync-steering`:
+5. **Steering Notice (`AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.windsurfrules` / `.clinerules` / `GEMINI.md`).** If bootstrapping a new bundle or updating an existing root-level steering file (after user approval on existing committed steering files), generate/sync the canonical OKF steering block (`&lt;!-- okf-steering-version: 1.9.3 --&gt;`) via `node okf-maintain/scripts/maintain.js --sync-steering`:
    - **Target File Selection**:
      * **Claude Code**: `CLAUDE.md`
      * **Antigravity / Gemini CLI**: `AGENTS.md` (or `GEMINI.md`)
@@ -1243,8 +1243,8 @@ Capture knowledge as an **OKF bundle**: a directory of markdown **concept** file
    - **Required Directives** (rendered automatically by `buildSteeringDirectivesBlock` in `okf-maintain/scripts/lib/steering.js`):
      * **Knowledge Bundle / OKF**: bundle path, closest-parent `okf/` rule, and conditional `--drift` (skip on pure read-only Q&amp;A; run before planning or editing code).
      * **Pre-Work Grounding Gate**: search (`okf-query --search`), per-file context (`okf-query --file`), cite consulted concepts, and **Model-Tier Routing** (**High** for bootstrapping/discovery/planning, **Medium** for implementation/upkeep).
-     * **Pre-Completion Verification Gate**: Semantic Concept &amp; Source Binding Upkeep, `okf-maintain` (`--viz` to rebuild `viz.html`), and `okf-lint --drift` (0 errors/warnings).
-   - Done when the target steering file contains the up-to-date OKF directives and `&lt;!-- okf-steering-version: 1.9.1 --&gt;`.
+     * **Pre-Completion Verification Gate**: Semantic Concept &amp; Source Binding Upkeep, `okf-maintain` (`--viz` to rebuild `viz.html`), and `okf-lint --drift` (0 errors/warnings, except outdated steering notices awaiting user approval for `--sync-steering`).
+   - Done when the target steering file contains the up-to-date OKF directives and `&lt;!-- okf-steering-version: 1.9.3 --&gt;`.
 
 
 6. **Conformance gate.** Verify the bundle still conforms. See **Conformance**.
@@ -1387,7 +1387,7 @@ Everything else is soft guidance. When reading a bundle, degrade gracefully: tol
 ---
 name: okf-wayfinder
 description: Guide users in establishing and documenting new concepts in their OKF bundle through interactive, context-aware interviews.
-version: 1.9.2
+version: 1.9.3
 ---
 
 # `okf-wayfinder` Workflow
@@ -1540,9 +1540,9 @@ Before answering questions about the system, planning, or editing:
 Before reporting work complete after changing code:
 1. **Semantic Concept &amp; Source Binding Upkeep:** update affected concepts, or create one, when you change a schema, component, API, configuration or build/deploy step, or learn a durable constraint or pattern. Bind new or changed source files in the concept's `resource:`/`sources:` frontmatter, and add a dated line to `docs/okf/log.md`.
 2. **Maintain:** `node okf-maintain/scripts/maintain.js` (refreshes edited concept timestamps, the `## Not yet specified` frontier, and `log.md`; pass `--viz` to rebuild `viz.html`).
-3. **Lint:** `node okf-lint/scripts/lint.js --drift`. It must report 0 errors and 0 warnings (use `;` rather than `&amp;&amp;` when chaining commands in Windows PowerShell).
+3. **Lint:** `node okf-lint/scripts/lint.js --drift`. It must report 0 errors and 0 warnings, except outdated steering notices awaiting user approval for `--sync-steering` (use `;` rather than `&amp;&amp;` when chaining commands in Windows PowerShell).
 
-&lt;!-- okf-steering-version: 1.9.1 --&gt;</code></pre>
+&lt;!-- okf-steering-version: 1.9.3 --&gt;</code></pre>
             </div>
           </div>
         </div>
@@ -1581,7 +1581,7 @@ Before reporting work complete after changing code:
 ---
 name: okf-query
 description: Scan the OKF knowledge bundle to retrieve and inject relevant architectural and business context matching specific files or search queries.
-version: 1.9.2
+version: 1.9.3
 ---
 
 # `okf-query` Workflow
@@ -2847,7 +2847,7 @@ module.exports = {
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.2
+version: 1.9.3
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -2907,8 +2907,8 @@ Default sync behavior:
 4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the engineering changes, fix rationale, and newly captured knowledge (omit prose recaps of routine mechanical upkeep, since `maintain.js` already appends a single compact `` `okf-maintain`: `` summary line). If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
    - Done when `log.md` records the change and `index.md` lists any new concept and updates the undocumented frontier list — for each reserved file the bundle uses.
 
-5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain `&lt;!-- okf-steering-version: ... --&gt;` or mention OKF and are older than `1.9.1` (or missing `Pre-Work Grounding Gate`, `Model-Tier Routing`, or `Pre-Completion Verification Gate`), inform the user and obtain confirmation before updating committed steering files with `node okf-maintain/scripts/maintain.js --sync-steering` (default `maintain.js` reports outdated steering without modifying it).
-   - Done when outdated steering notices are either approved and updated to `&lt;!-- okf-steering-version: 1.9.1 --&gt;` or reported to the user.
+5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain `&lt;!-- okf-steering-version: ... --&gt;` or mention OKF and are older than `1.9.3` (or missing `Pre-Work Grounding Gate`, `Model-Tier Routing`, or `Pre-Completion Verification Gate`), inform the user and obtain confirmation before updating committed steering files with `node okf-maintain/scripts/maintain.js --sync-steering` (default `maintain.js` reports outdated steering without modifying it).
+   - Done when outdated steering notices are either approved and updated to `&lt;!-- okf-steering-version: 1.9.3 --&gt;` or reported to the user.
 
 6. **Conformance gate.** Verify the bundle still conforms, per the `okf` skill.
    - Done when every non-reserved `.md` has parseable frontmatter with a non-empty `type`.
@@ -2968,7 +2968,7 @@ Default sync behavior:
 ---
 name: okf-lint
 description: Statically analyze the OKF knowledge bundle to check conformance, link integrity, and concept drift.
-version: 1.9.2
+version: 1.9.3
 ---
 
 # `okf-lint` Workflow
@@ -3018,8 +3018,8 @@ node okf-lint/scripts/lint.js --help
 4. **Verify Attested Computations (§10)**
    - For concepts with `type: Attested Computation`, ensure `runtime` is present, verify that either a `computation` file path or an inline `# Computation` body section is provided (§10.3), and confirm that referenced local files (`computation`, `executor.resource`, `attester.resource`) exist on disk.
 
-5. **Audit Steering Notices (v1.9.1)**
-   - Audit all present agent steering files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `GEMINI.md`) in the workspace root for the current template version (`1.9.1`), confirming `Pre-Work Grounding Gate`, `Model-Tier Routing`, and `Pre-Completion Verification Gate` are present.
+5. **Audit Steering Notices (v1.9.3)**
+   - Audit all present agent steering files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `GEMINI.md`) in the workspace root for the current template version (`1.9.3`), confirming `Pre-Work Grounding Gate`, `Model-Tier Routing`, and `Pre-Completion Verification Gate` are present.
 </code></pre>
               </div>
 
@@ -3096,7 +3096,7 @@ if (gitTimeStr) {
 ---
 name: okf-visualize
 description: Generate and display an interactive Cytoscape.js HTML graph visualization for an OKF knowledge bundle. Use when the user asks to visualize, graph, view, or render an OKF bundle.
-version: 1.9.2
+version: 1.9.3
 ---
 
 # Visualizing OKF Bundles
@@ -4409,7 +4409,7 @@ hr { border: none; border-top: 1px solid #e2e8f0; margin: 14px 0; }
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.2
+version: 1.9.3
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -4469,8 +4469,8 @@ Default sync behavior:
 4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the engineering changes, fix rationale, and newly captured knowledge (omit prose recaps of routine mechanical upkeep, since `maintain.js` already appends a single compact `` `okf-maintain`: `` summary line). If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
    - Done when `log.md` records the change and `index.md` lists any new concept and updates the undocumented frontier list — for each reserved file the bundle uses.
 
-5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain `&lt;!-- okf-steering-version: ... --&gt;` or mention OKF and are older than `1.9.1` (or missing `Pre-Work Grounding Gate`, `Model-Tier Routing`, or `Pre-Completion Verification Gate`), inform the user and obtain confirmation before updating committed steering files with `node okf-maintain/scripts/maintain.js --sync-steering` (default `maintain.js` reports outdated steering without modifying it).
-   - Done when outdated steering notices are either approved and updated to `&lt;!-- okf-steering-version: 1.9.1 --&gt;` or reported to the user.
+5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain `&lt;!-- okf-steering-version: ... --&gt;` or mention OKF and are older than `1.9.3` (or missing `Pre-Work Grounding Gate`, `Model-Tier Routing`, or `Pre-Completion Verification Gate`), inform the user and obtain confirmation before updating committed steering files with `node okf-maintain/scripts/maintain.js --sync-steering` (default `maintain.js` reports outdated steering without modifying it).
+   - Done when outdated steering notices are either approved and updated to `&lt;!-- okf-steering-version: 1.9.3 --&gt;` or reported to the user.
 
 6. **Conformance gate.** Verify the bundle still conforms, per the `okf` skill.
    - Done when every non-reserved `.md` has parseable frontmatter with a non-empty `type`.
@@ -4572,7 +4572,7 @@ Default sync behavior:
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.2
+version: 1.9.3
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -4632,8 +4632,8 @@ Default sync behavior:
 4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the engineering changes, fix rationale, and newly captured knowledge (omit prose recaps of routine mechanical upkeep, since `maintain.js` already appends a single compact `` `okf-maintain`: `` summary line). If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
    - Done when `log.md` records the change and `index.md` lists any new concept and updates the undocumented frontier list — for each reserved file the bundle uses.
 
-5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain `&lt;!-- okf-steering-version: ... --&gt;` or mention OKF and are older than `1.9.1` (or missing `Pre-Work Grounding Gate`, `Model-Tier Routing`, or `Pre-Completion Verification Gate`), inform the user and obtain confirmation before updating committed steering files with `node okf-maintain/scripts/maintain.js --sync-steering` (default `maintain.js` reports outdated steering without modifying it).
-   - Done when outdated steering notices are either approved and updated to `&lt;!-- okf-steering-version: 1.9.1 --&gt;` or reported to the user.
+5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain `&lt;!-- okf-steering-version: ... --&gt;` or mention OKF and are older than `1.9.3` (or missing `Pre-Work Grounding Gate`, `Model-Tier Routing`, or `Pre-Completion Verification Gate`), inform the user and obtain confirmation before updating committed steering files with `node okf-maintain/scripts/maintain.js --sync-steering` (default `maintain.js` reports outdated steering without modifying it).
+   - Done when outdated steering notices are either approved and updated to `&lt;!-- okf-steering-version: 1.9.3 --&gt;` or reported to the user.
 
 6. **Conformance gate.** Verify the bundle still conforms, per the `okf` skill.
    - Done when every non-reserved `.md` has parseable frontmatter with a non-empty `type`.
@@ -4726,7 +4726,7 @@ Default sync behavior:
 ---
 name: okf-learn
 description: Use when evaluating agent or skill performance after a coding session, when the pre-completion maintain nudge reports session telemetry anomalies, or when the user asks to learn from a conversation, fix query misses, or improve OKF concepts and skills.
-version: 1.9.2
+version: 1.9.3
 ---
 
 # `okf-learn` Workflow

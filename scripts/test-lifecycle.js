@@ -160,6 +160,7 @@ Authentication uses JWT tokens...
   assert.ok(patchedClaudeContent.includes('Skip `--drift` on pure read-only Q&A'), 'maintain.js should scope --drift away from pure read-only Q&A in CLAUDE.md');
   assert.ok(!patchedClaudeContent.includes('At session start, run'), 'maintain.js should remove unconditional session-start --drift mandate in CLAUDE.md');
   assert.ok(patchedClaudeContent.includes('pass `--viz` to rebuild `viz.html`'), 'maintain.js should clarify --viz in CLAUDE.md');
+  assert.ok(patchedClaudeContent.includes('except outdated steering notices awaiting user approval for `--sync-steering`'), 'maintain.js steering template must exempt outdated steering notices awaiting approval from the 0-warning completion gate');
 
   const patchedCursorContent = fs.readFileSync(mockCursorFile, 'utf8');
   assert.ok(patchedCursorContent.includes(`<!-- okf-steering-version: ${STEERING_VERSION} -->`), `maintain.js should bump .cursorrules steering tag to ${STEERING_VERSION}`);
