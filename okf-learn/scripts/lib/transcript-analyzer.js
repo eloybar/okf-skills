@@ -911,6 +911,31 @@ function summarizeCandidateLines(rawLines, allRawLines = null) {
   };
 }
 
+function inferCandidateWorkspaceQuick(rawLines) {
+  if (!Array.isArray(rawLines) || rawLines.length === 0) return null;
+  const parsed = [];
+  const limit = Math.min(rawLines.length, 60);
+  for (let i = 0; i < limit; i++) {
+    try {
+      parsed.push(JSON.parse(rawLines[i]));
+    } catch (e) {}
+  }
+  return preInferWorkspaceFromRecords(parsed);
+}
+
+function normalizeWorkspaceForMatch(p) {
+  if (!p || typeof p !== 'string') return '';
+  return p.replace(/\\+/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+function matchesWorkspaceFilter(candidateWorkspace, targetWorkspace) {
+  const target = normalizeWorkspaceForMatch(targetWorkspace);
+  if (!target) return true;
+  const cand = normalizeWorkspaceForMatch(candidateWorkspace);
+  if (!cand) return false;
+  return cand === target || cand.startsWith(target + '/') || target.startsWith(cand + '/');
+}
+
 function scanTranscriptDirectory(rootDir, excludeConvId, seenPaths, candidates, resetAtMs = null) {
   if (!rootDir || !fs.existsSync(rootDir)) return;
   let entries;
@@ -934,11 +959,13 @@ function scanTranscriptDirectory(rootDir, excludeConvId, seenPaths, candidates, 
       if (summary.isSubagent || (resetAtMs && summary.stepCount === 0)) return;
       const isMeta = isMetaLearnTranscript(effectiveLines);
       const lastActivityMs = summary.lastConversationTsMs || summary.lastTimestampMs || mtimeMs;
+      const inferredWorkspace = inferCandidateWorkspaceQuick(effectiveLines) || inferCandidateWorkspaceQuick(rawLines);
       candidates.push({
         id,
         tPath: filePath,
         mtimeMs,
         lastActivityMs,
+        inferredWorkspace,
         stepCount: summary.stepCount,
         isMetaLearn: isMeta,
         isSubstantive: summary.stepCount >= summary.minSteps && summary.hasCompletedReply && !isMeta
@@ -1010,8 +1037,11 @@ function discoverTranscriptCandidates(options = {}) {
     }
   }
 
-  candidates.sort((a, b) => ((b.lastActivityMs || b.mtimeMs) - (a.lastActivityMs || a.mtimeMs)) || (b.mtimeMs - a.mtimeMs));
-  return candidates;
+  const filteredCandidates = options.workspaceFilter
+    ? candidates.filter(c => matchesWorkspaceFilter(c.inferredWorkspace, options.workspaceFilter))
+    : candidates;
+  filteredCandidates.sort((a, b) => ((b.lastActivityMs || b.mtimeMs) - (a.lastActivityMs || a.mtimeMs)) || (b.mtimeMs - a.mtimeMs));
+  return filteredCandidates;
 }
   return {
     fileUriToPath,
@@ -1022,6 +1052,7 @@ function discoverTranscriptCandidates(options = {}) {
     extractSearchQueryFromCommand,
     collectWorkspaceConceptHints,
     preInferWorkspaceFromRecords,
+    matchesWorkspaceFilter,
     hasConceptCitation,
     isOkfBundleReadPath,
     countCommandPreWorkQueries,

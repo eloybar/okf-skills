@@ -114,7 +114,7 @@ function auditSteeringNotices(workspaceRoot, targetVersion) {
           isOutdated = true;
         }
         if (isOutdated) {
-          warnings.push(`[${sName}] Warning: Steering notice appears to be outdated or missing the Pre-Work Gate / Pre-Completion Gate / version tag (expected version ${targetVersion}). Run okf-maintain to sync.`);
+          warnings.push(`[${sName}] Warning: Steering notice appears to be outdated or missing the Pre-Work Gate / Pre-Completion Gate / version tag (expected version ${targetVersion}). Run okf-maintain --sync-steering (after user approval) to sync.`);
         }
       }
     } catch (e) {}

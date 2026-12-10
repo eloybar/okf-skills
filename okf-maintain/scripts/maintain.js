@@ -497,7 +497,7 @@ OKF Maintain (v0.2) — Drift Sync, Concept Verification, Pruning & Skill Update
 Usage: node okf-maintain/scripts/maintain.js [options]
 
 Modes:
-  (default)                        Sync drifted concept timestamps, index.md frontier, steering files, and log.md.
+  (default)                        Sync drifted concept timestamps, index.md frontier, and log.md (warns on outdated steering unless --sync-steering).
   --check                          Audit mode: preview drift, unindexed concepts, and frontier without mutating files.
   --verify [<concept>...]          Stamp verified: [{ by, at }] on target concepts (or --all-stale / --all).
   --stale-after <days>d|YYYY-MM-DD Set or roll forward stale_after expiration (or 'none' / --clear-stale to remove).
@@ -507,10 +507,11 @@ Modes:
   --evaluate [<id> | --latest]     Audit session transcript and passive CLI telemetry.
 
 Options:
-  --by, --actor <actor>            Actor identifier for --verify or sync (e.g., human:alice, process:ci).
+  --by, --actor <actor>            Actor identifier for --verify (default: process:okf-maintain -> machine-confirmed; pass human:<id> only on explicit human sign-off).
   --all-stale                      Target all concepts whose stale_after deadline has expired (with --verify).
   --all                            Target all active concepts in the bundle (with --verify).
   --clear-stale                    Remove stale_after from target concept frontmatter.
+  --sync-steering                  Rewrite outdated OKF steering notices (AGENTS.md, CLAUDE.md, etc.) to current version.
   --viz                            Regenerate interactive viz.html graph after sync.
   --ack-no-doc-change              Explicitly acknowledge drifted concept(s) require no prose edit and refresh generated.at.
   --ack-reason "<text>"            Optional reason recorded in log.md alongside --ack-no-doc-change.
@@ -526,6 +527,7 @@ async function main() {
   const isCheckMode = args.includes('--check');
   const isJson = args.includes('--json');
   const withViz = args.includes('--viz');
+  const syncSteering = args.includes('--sync-steering');
   const ackNoDocChange = args.includes('--ack-no-doc-change');
   const ackReasonIdx = args.indexOf('--ack-reason');
   const ackReason = (ackReasonIdx !== -1 && args[ackReasonIdx + 1] && !args[ackReasonIdx + 1].startsWith('--'))
@@ -1001,17 +1003,19 @@ async function main() {
   const maintainParts = [];
   const updatedFiles = [];
 
-  // 3a. Auto-sync steering notice files first so any concept binding AGENTS.md gets a newer timestamp
+  // 3a. Sync steering notice files only when explicitly requested via --sync-steering
   const updatedSteering = [];
-  for (const sName of steeringFilesToCheck) {
-    const sPath = path.join(workspaceRoot, sName);
-    const res = inspectAndSyncSteeringFile(sPath, workspaceRoot, bundleRoot, TARGET_STEERING_VERSION, false);
-    if (res.updated) {
-      updatedSteering.push(sName);
+  if (syncSteering) {
+    for (const sName of steeringFilesToCheck) {
+      const sPath = path.join(workspaceRoot, sName);
+      const res = inspectAndSyncSteeringFile(sPath, workspaceRoot, bundleRoot, TARGET_STEERING_VERSION, false);
+      if (res.updated) {
+        updatedSteering.push(sName);
+      }
     }
-  }
-  if (updatedSteering.length > 0) {
-    maintainParts.push(`steering \`${updatedSteering.join(', ')}\` -> v${TARGET_STEERING_VERSION}`);
+    if (updatedSteering.length > 0) {
+      maintainParts.push(`steering \`${updatedSteering.join(', ')}\` -> v${TARGET_STEERING_VERSION}`);
+    }
   }
 
   const syncDate = new Date();
@@ -1147,6 +1151,7 @@ async function main() {
       indexFrontierUpdated: indexUpdated,
       frontierDelta,
       steeringUpdated: updatedSteering,
+      outdatedSteering: syncSteering ? [] : outdatedSteeringFiles,
       logUpdated,
       vizGenerated,
       lintPassed
@@ -1163,11 +1168,19 @@ async function main() {
     }
     console.log(`Concepts indexed:      ${conceptsIndexed ? unindexedConcepts.length : 'Up to date'}`);
     console.log(`Frontier updated:       ${frontierSummary}`);
-    console.log(`Steering updated:       ${updatedSteering.length > 0 ? updatedSteering.join(', ') : 'Up to date'}`);
+    const steeringStatusText = updatedSteering.length > 0
+      ? updatedSteering.join(', ')
+      : (!syncSteering && outdatedSteeringFiles.length > 0
+        ? `Skipped (${outdatedSteeringFiles.length} outdated: ${outdatedSteeringFiles.join(', ')})`
+        : 'Up to date');
+    console.log(`Steering updated:       ${steeringStatusText}`);
     console.log(`Log recorded:           ${logUpdated ? 'Yes' : 'Up to date'}`);
     if (withViz) console.log(`Visualization updated:  ${vizGenerated ? 'Yes' : 'N/A'}`);
     console.log(`Lint verification:      ${lintPassed ? 'Passed' : 'Failed'}`);
     console.log(`----------------------------------------`);
+    if (!syncSteering && outdatedSteeringFiles.length > 0) {
+      console.log(`ℹ️  Outdated steering file(s) not modified automatically (${outdatedSteeringFiles.join(', ')}). Re-run with --sync-steering after user approval to update them.`);
+    }
     if (skippedUneditedDrift.length > 0) {
       console.log(`⚠️  [OKF Drift Guard] Skipped timestamp sync for ${skippedUneditedDrift.length} drifted concept(s) whose content was not edited:`);
       for (const s of skippedUneditedDrift) {

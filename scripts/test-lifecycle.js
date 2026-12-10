@@ -142,8 +142,14 @@ Authentication uses JWT tokens...
   assert.ok(lintPre.warnings.some(w => w.includes('[.cursorrules] Warning: Steering notice')), 'Linter should warn on .cursorrules');
   console.log('✓ okf-lint correctly audited multiple steering files.');
 
-  // maintain --sync should auto-heal both files
-  execSync(`node "${scripts.maintain}"`, { cwd: tempDir, stdio: 'ignore' });
+  // Default maintain (without --sync-steering) must NOT overwrite committed steering files
+  const defaultSyncJson = JSON.parse(execSync(`node "${scripts.maintain}" --json`, { cwd: tempDir }).toString());
+  assert.ok(Array.isArray(defaultSyncJson.outdatedSteering) && defaultSyncJson.outdatedSteering.includes('CLAUDE.md'), 'Default maintain must report outdatedSteering without mutating');
+  assert.ok(fs.readFileSync(mockClaudeFile, 'utf8').includes('Old steering notice.'), 'Default maintain must leave CLAUDE.md untouched without --sync-steering');
+  assert.ok(fs.readFileSync(mockCursorFile, 'utf8').includes('Old cursor steering notice.'), 'Default maintain must leave .cursorrules untouched without --sync-steering');
+
+  // maintain --sync-steering should update both files when explicitly requested
+  execSync(`node "${scripts.maintain}" --sync-steering`, { cwd: tempDir, stdio: 'ignore' });
   const patchedClaudeContent = fs.readFileSync(mockClaudeFile, 'utf8');
   assert.ok(patchedClaudeContent.includes(`<!-- okf-steering-version: ${SUITE_VERSION} -->`), `maintain.js should bump CLAUDE.md steering tag to ${SUITE_VERSION}`);
   assert.ok(patchedClaudeContent.includes('Semantic Concept & Source Binding Upkeep'), 'maintain.js should inject Step 1 Semantic Concept & Source Binding Upkeep in CLAUDE.md');
@@ -945,7 +951,7 @@ Body.
   // 16d. CRLF preservation in inspectAndSyncSteeringFile and other-branch bundle hint
   const crlfClaude = path.join(tempDir, 'CLAUDE.md');
   fs.writeFileSync(crlfClaude, '# Project\r\n\r\n## Knowledge Bundle / OKF\r\nOld notice.\r\n\r\n<!-- okf-steering-version: 1.7.0 -->\r\n', 'utf8');
-  execSync(`node "${scripts.maintain}"`, { cwd: tempDir, stdio: 'ignore' });
+  execSync(`node "${scripts.maintain}" --sync-steering`, { cwd: tempDir, stdio: 'ignore' });
   const healedCrlfClaude = fs.readFileSync(crlfClaude, 'utf8');
   assert.ok(healedCrlfClaude.includes('\r\n'), 'inspectAndSyncSteeringFile must preserve CRLF line endings');
   assert.ok(!healedCrlfClaude.replace(/\r\n/g, '').includes('\n'), 'inspectAndSyncSteeringFile must not introduce bare LF into a CRLF file');
@@ -3985,7 +3991,7 @@ Body.
   );
 
   const noiseMaintainJson = JSON.parse(
-    execSync(`node "${scripts.maintain}" --json`, { cwd: noiseSandbox, env: learnEnv }).toString()
+    execSync(`node "${scripts.maintain}" --sync-steering --json`, { cwd: noiseSandbox, env: learnEnv }).toString()
   );
   assert.equal(noiseMaintainJson.indexFrontierUpdated, true, 'maintain must self-heal stale boilerplate bullets and add real_service.cs');
   const noiseIndexAfter = fs.readFileSync(path.join(noiseBundle, 'index.md'), 'utf8');
@@ -4092,6 +4098,89 @@ Body.
   const maintainConceptBody = fs.readFileSync(path.resolve(__dirname, '../docs/okf/concepts/okf-maintain-skill.md'), 'utf8')
     .replace(/^---[\s\S]*?---\r?\n?/, '');
   assert.ok(maintainConceptBody.length < 12000, `docs/okf/concepts/okf-maintain-skill.md body must stay under 12KB (got ${maintainConceptBody.length} chars)`);
+
+  // Step 27: --verify default actor trust-tier integrity, workspace-scoped okf-learn discovery, and --reset archive backup
+  console.log('Step 27: Testing --verify default actor, workspace-scoped okf-learn, and --reset archive...');
+  const verifySandbox = fs.mkdtempSync(path.join(tempDir, 'verify-trust-'));
+  execSync('git init', { cwd: verifySandbox, stdio: 'ignore' });
+  execSync('git config user.name "Test Developer"', { cwd: verifySandbox, stdio: 'ignore' });
+  execSync('git config user.email "bot@test.com"', { cwd: verifySandbox, stdio: 'ignore' });
+  const verifyBundle = path.join(verifySandbox, 'okf');
+  fs.mkdirSync(path.join(verifyBundle, 'concepts'), { recursive: true });
+  fs.mkdirSync(path.join(verifySandbox, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(verifySandbox, 'src', 'svc.js'), 'export const ok = true;\n', 'utf8');
+  fs.writeFileSync(path.join(verifyBundle, 'index.md'), '---\nokf_version: "0.2"\n---\n# Index\n- [Svc](/concepts/svc.md)\n', 'utf8');
+  fs.writeFileSync(path.join(verifyBundle, 'log.md'), '# Log\n', 'utf8');
+  fs.writeFileSync(
+    path.join(verifyBundle, 'concepts', 'svc.md'),
+    '---\ntype: Service\ntitle: Svc\ndescription: Service.\nresource: src/svc.js\ngenerated:\n  by: Claude/4.6\n  at: 2026-10-01T00:00:00Z\n---\n# Svc\nService.\n',
+    'utf8'
+  );
+  const defaultVerifyOut = JSON.parse(
+    execSync(`node "${scripts.maintain}" --verify concepts/svc.md --json`, { cwd: verifySandbox }).toString()
+  );
+  assert.equal(defaultVerifyOut.verifierActor, 'process:okf-maintain', '--verify without --by must default to process:okf-maintain');
+  assert.equal(defaultVerifyOut.results[0].trustTier, 'machine-confirmed', '--verify without --by must produce machine-confirmed, never human-reviewed');
+
+  const humanVerifyOut = JSON.parse(
+    execSync(`node "${scripts.maintain}" --verify concepts/svc.md --by human:alice --json`, { cwd: verifySandbox }).toString()
+  );
+  assert.equal(humanVerifyOut.results[0].trustTier, 'human-reviewed', 'Explicit --by human:<id> must produce human-reviewed');
+
+  // Workspace-scoped okf-learn discovery (--workspace vs --all-workspaces)
+  const scopedBrain = path.join(tempDir, 'scoped-learn-brain');
+  const alphaProjDir = path.join(scopedBrain, 'projects', 'workspace-alpha-app');
+  const betaProjDir = path.join(scopedBrain, 'projects', 'workspace-beta-app');
+  fs.mkdirSync(alphaProjDir, { recursive: true });
+  fs.mkdirSync(betaProjDir, { recursive: true });
+  const alphaId = '00000000-0000-4000-8000-0000000000a1';
+  const betaId = '00000000-0000-4000-8000-0000000000b2';
+  const makeSession = (sid, ws, baseIso) => [
+    { type: 'user', timestamp: `${baseIso}:00Z`, cwd: ws, sessionId: sid, message: { role: 'user', content: 'Inspect module' } },
+    { type: 'assistant', timestamp: `${baseIso}:02Z`, sessionId: sid, message: { id: `${sid}-1`, role: 'assistant', content: [{ type: 'text', text: 'Checking.' }] } },
+    { type: 'user', timestamp: `${baseIso}:10Z`, cwd: ws, sessionId: sid, message: { role: 'user', content: 'Check config' } },
+    { type: 'assistant', timestamp: `${baseIso}:12Z`, sessionId: sid, message: { id: `${sid}-2`, role: 'assistant', content: [{ type: 'text', text: 'Reviewed.' }] } },
+    { type: 'user', timestamp: `${baseIso}:20Z`, cwd: ws, sessionId: sid, message: { role: 'user', content: 'Done' } },
+    { type: 'assistant', timestamp: `${baseIso}:22Z`, sessionId: sid, message: { id: `${sid}-3`, role: 'assistant', content: [{ type: 'text', text: 'All set.' }] } }
+  ].map(r => JSON.stringify(r)).join('\n') + '\n';
+  const alphaWs = path.join(tempDir, 'alpha-app');
+  const betaWs = path.join(tempDir, 'beta-app');
+  fs.writeFileSync(path.join(alphaProjDir, `${alphaId}.jsonl`), makeSession(alphaId, alphaWs, '2026-11-10T10:00'), 'utf8');
+  fs.writeFileSync(path.join(betaProjDir, `${betaId}.jsonl`), makeSession(betaId, betaWs, '2026-11-12T10:00'), 'utf8');
+
+  const scopedAlphaEval = JSON.parse(
+    execSync(`node "${scripts.learn}" --latest --brain-dir "${scopedBrain}" --workspace "${alphaWs}" --json`, {
+      cwd: tempDir,
+      env: { ...learnEnv, OKF_TELEMETRY_PATH: path.join(tempDir, 'empty-scoped-tel.jsonl') }
+    }).toString()
+  );
+  assert.equal(scopedAlphaEval.conversation.conversationId, alphaId, 'okf-learn --workspace must select matching workspace transcript instead of newer unrelated session');
+
+  const allWsEval = JSON.parse(
+    execSync(`node "${scripts.learn}" --latest --brain-dir "${scopedBrain}" --all-workspaces --json`, {
+      cwd: tempDir,
+      env: { ...learnEnv, OKF_TELEMETRY_PATH: path.join(tempDir, 'empty-scoped-tel.jsonl') }
+    }).toString()
+  );
+  assert.equal(allWsEval.conversation.conversationId, betaId, 'okf-learn --all-workspaces must evaluate newest session across all workspaces');
+
+  // Non-destructive --reset archiving to *.prev.jsonl
+  const archiveDir = path.join(tempDir, 'reset-archive-test');
+  fs.mkdirSync(archiveDir, { recursive: true });
+  const arcTel = path.join(archiveDir, 'telemetry.jsonl');
+  const arcNotes = path.join(archiveDir, 'skill-learnings.jsonl');
+  const arcState = path.join(archiveDir, 'learn-state.json');
+  fs.writeFileSync(arcTel, '{"skill":"okf-query","anomalies":["query_miss"]}\n', 'utf8');
+  fs.writeFileSync(arcNotes, '{"skill":"okf-query","message":"keep me"}\n', 'utf8');
+  const arcResetJson = JSON.parse(
+    execSync(`node "${scripts.learn}" --reset --telemetry "${arcTel}" --learnings "${arcNotes}" --state "${arcState}" --json`, { cwd: tempDir }).toString()
+  );
+  assert.equal(fs.readFileSync(arcTel, 'utf8'), '', 'Active telemetry.jsonl must be cleared after --reset');
+  assert.equal(fs.readFileSync(arcNotes, 'utf8'), '', 'Active skill-learnings.jsonl must be cleared after --reset');
+  assert.ok(arcResetJson.archivedTelemetryPath && fs.existsSync(arcResetJson.archivedTelemetryPath), '--reset must archive telemetry to telemetry.prev.jsonl');
+  assert.ok(arcResetJson.archivedLearningsPath && fs.existsSync(arcResetJson.archivedLearningsPath), '--reset must archive learnings to skill-learnings.prev.jsonl');
+  assert.ok(fs.readFileSync(arcResetJson.archivedTelemetryPath, 'utf8').includes('query_miss'), 'Archived telemetry.prev.jsonl must retain prior events');
+  assert.ok(fs.readFileSync(arcResetJson.archivedLearningsPath, 'utf8').includes('keep me'), 'Archived skill-learnings.prev.jsonl must retain prior notes');
 
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');

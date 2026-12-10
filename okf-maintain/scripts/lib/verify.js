@@ -40,23 +40,8 @@ function updateConceptTimestamp(filePath, nowISO, actor, syncDate = null) {
   return true;
 }
 
-function resolveDefaultVerifierActor(workspaceRoot) {
-  try {
-    let osUser = '';
-    try {
-      osUser = (os.userInfo().username || '').toLowerCase();
-    } catch (e) {}
-    const gitName = execFileSync('git', ['config', 'user.name'], {
-      cwd: workspaceRoot || process.cwd(),
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore']
-    }).trim();
-    if (gitName) {
-      const slug = gitName.toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
-      if (slug && slug !== osUser) return `human:${slug}`;
-    }
-  } catch (e) {}
-  return 'human:reviewer';
+function resolveDefaultVerifierActor() {
+  return 'process:okf-maintain';
 }
 
 function parseStaleAfterSpec(staleAfterSpec, baseDate = new Date()) {
@@ -99,7 +84,7 @@ function parseStaleAfterSpec(staleAfterSpec, baseDate = new Date()) {
 function updateConceptVerification(filePath, options = {}) {
   const {
     verify = true,
-    verifierActor = 'human:reviewer',
+    verifierActor = 'process:okf-maintain',
     nowISO = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     staleAfterSpec = undefined,
     syncDate = new Date(nowISO)
