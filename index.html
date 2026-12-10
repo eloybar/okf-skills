@@ -1211,7 +1211,7 @@
 name: okf
 description: Author and maintain Open Knowledge Format (OKF) bundles — directories of typed markdown concept files.
 disable-model-invocation: true
-version: 1.9.1
+version: 1.9.2
 ---
 
 Capture knowledge as an **OKF bundle**: a directory of markdown **concept** files, each carrying YAML **frontmatter** plus a free-form body. No SDK, no central authority — readable, diffable, portable. Spec: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
@@ -1387,7 +1387,7 @@ Everything else is soft guidance. When reading a bundle, degrade gracefully: tol
 ---
 name: okf-wayfinder
 description: Guide users in establishing and documenting new concepts in their OKF bundle through interactive, context-aware interviews.
-version: 1.9.1
+version: 1.9.2
 ---
 
 # `okf-wayfinder` Workflow
@@ -1581,7 +1581,7 @@ Before reporting work complete after changing code:
 ---
 name: okf-query
 description: Scan the OKF knowledge bundle to retrieve and inject relevant architectural and business context matching specific files or search queries.
-version: 1.9.1
+version: 1.9.2
 ---
 
 # `okf-query` Workflow
@@ -2847,7 +2847,7 @@ module.exports = {
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.1
+version: 1.9.2
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -2921,7 +2921,7 @@ Default sync behavior:
 - **Lifecycle Pruning (`--prune`, `okf-maintain/scripts/prune.js`):**
   - Audits (`--check` / `--dry-run`), archives (default, moving to `archive/` with `status: deprecated`), or permanently deletes (`--delete`) concepts matching `--stale` (`now &gt;= stale_after`), `--deprecated` (`status: deprecated`), `--ghosts` (missing local `resource`/`sources`/`computation` files), or `--orphans` (0 inbound links, including transitive orphans).
 - **Bundle Migration &amp; Skill Sync (`--upgrade`, `okf-maintain/scripts/upgrade.js`):**
-  - Migrates legacy OKF v0.1 bundles (`timestamp` -&gt; `generated`, `# Citations` -&gt; `sources`, `index.md` `okf_version: "0.2"`, `agent:` actor prefix stripping, comma-separated `resource` splitting, `log.md` date heading normalization, bare link auto-fixing).
+  - Migrates legacy OKF v0.1 bundles (`timestamp` -&gt; `generated` defaulting `generated.by` to `process:okf-upgrade` unless `--user &lt;id&gt;` is passed, `# Citations` -&gt; `sources`, `index.md` `okf_version: "0.2"`, `agent:` actor prefix stripping, comma-separated `resource` splitting, `log.md` date heading normalization, bare link auto-fixing).
   - Running `--upgrade --skills` (or `--skills` / `--all`) synchronizes all 7 OKF skills (`okf`, `okf-maintain`, `okf-visualize`, `okf-wayfinder`, `okf-lint`, `okf-query`, `okf-learn`) across `~/.gemini/config/skills`, `~/.claude/skills`, `~/.claude-*/skills`, `$CLAUDE_CONFIG_DIR/skills`, `~/.codex/skills`, `~/.codex-*/skills`, `$CODEX_HOME/skills`, and `~/.agents/skills`, and automatically removes deprecated legacy skill folders (`okf-prune`, `okf-upgrade`).
 
 ## Reorganization &amp; Link Upkeep
@@ -2968,7 +2968,7 @@ Default sync behavior:
 ---
 name: okf-lint
 description: Statically analyze the OKF knowledge bundle to check conformance, link integrity, and concept drift.
-version: 1.9.1
+version: 1.9.2
 ---
 
 # `okf-lint` Workflow
@@ -3096,7 +3096,7 @@ if (gitTimeStr) {
 ---
 name: okf-visualize
 description: Generate and display an interactive Cytoscape.js HTML graph visualization for an OKF knowledge bundle. Use when the user asks to visualize, graph, view, or render an OKF bundle.
-version: 1.9.1
+version: 1.9.2
 ---
 
 # Visualizing OKF Bundles
@@ -4409,7 +4409,7 @@ hr { border: none; border-top: 1px solid #e2e8f0; margin: 14px 0; }
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.1
+version: 1.9.2
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -4483,7 +4483,7 @@ Default sync behavior:
 - **Lifecycle Pruning (`--prune`, `okf-maintain/scripts/prune.js`):**
   - Audits (`--check` / `--dry-run`), archives (default, moving to `archive/` with `status: deprecated`), or permanently deletes (`--delete`) concepts matching `--stale` (`now &gt;= stale_after`), `--deprecated` (`status: deprecated`), `--ghosts` (missing local `resource`/`sources`/`computation` files), or `--orphans` (0 inbound links, including transitive orphans).
 - **Bundle Migration &amp; Skill Sync (`--upgrade`, `okf-maintain/scripts/upgrade.js`):**
-  - Migrates legacy OKF v0.1 bundles (`timestamp` -&gt; `generated`, `# Citations` -&gt; `sources`, `index.md` `okf_version: "0.2"`, `agent:` actor prefix stripping, comma-separated `resource` splitting, `log.md` date heading normalization, bare link auto-fixing).
+  - Migrates legacy OKF v0.1 bundles (`timestamp` -&gt; `generated` defaulting `generated.by` to `process:okf-upgrade` unless `--user &lt;id&gt;` is passed, `# Citations` -&gt; `sources`, `index.md` `okf_version: "0.2"`, `agent:` actor prefix stripping, comma-separated `resource` splitting, `log.md` date heading normalization, bare link auto-fixing).
   - Running `--upgrade --skills` (or `--skills` / `--all`) synchronizes all 7 OKF skills (`okf`, `okf-maintain`, `okf-visualize`, `okf-wayfinder`, `okf-lint`, `okf-query`, `okf-learn`) across `~/.gemini/config/skills`, `~/.claude/skills`, `~/.claude-*/skills`, `$CLAUDE_CONFIG_DIR/skills`, `~/.codex/skills`, `~/.codex-*/skills`, `$CODEX_HOME/skills`, and `~/.agents/skills`, and automatically removes deprecated legacy skill folders (`okf-prune`, `okf-upgrade`).
 
 ## Reorganization &amp; Link Upkeep
@@ -4572,7 +4572,7 @@ Default sync behavior:
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.1
+version: 1.9.2
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -4646,7 +4646,7 @@ Default sync behavior:
 - **Lifecycle Pruning (`--prune`, `okf-maintain/scripts/prune.js`):**
   - Audits (`--check` / `--dry-run`), archives (default, moving to `archive/` with `status: deprecated`), or permanently deletes (`--delete`) concepts matching `--stale` (`now &gt;= stale_after`), `--deprecated` (`status: deprecated`), `--ghosts` (missing local `resource`/`sources`/`computation` files), or `--orphans` (0 inbound links, including transitive orphans).
 - **Bundle Migration &amp; Skill Sync (`--upgrade`, `okf-maintain/scripts/upgrade.js`):**
-  - Migrates legacy OKF v0.1 bundles (`timestamp` -&gt; `generated`, `# Citations` -&gt; `sources`, `index.md` `okf_version: "0.2"`, `agent:` actor prefix stripping, comma-separated `resource` splitting, `log.md` date heading normalization, bare link auto-fixing).
+  - Migrates legacy OKF v0.1 bundles (`timestamp` -&gt; `generated` defaulting `generated.by` to `process:okf-upgrade` unless `--user &lt;id&gt;` is passed, `# Citations` -&gt; `sources`, `index.md` `okf_version: "0.2"`, `agent:` actor prefix stripping, comma-separated `resource` splitting, `log.md` date heading normalization, bare link auto-fixing).
   - Running `--upgrade --skills` (or `--skills` / `--all`) synchronizes all 7 OKF skills (`okf`, `okf-maintain`, `okf-visualize`, `okf-wayfinder`, `okf-lint`, `okf-query`, `okf-learn`) across `~/.gemini/config/skills`, `~/.claude/skills`, `~/.claude-*/skills`, `$CLAUDE_CONFIG_DIR/skills`, `~/.codex/skills`, `~/.codex-*/skills`, `$CODEX_HOME/skills`, and `~/.agents/skills`, and automatically removes deprecated legacy skill folders (`okf-prune`, `okf-upgrade`).
 
 ## Reorganization &amp; Link Upkeep
@@ -4726,7 +4726,7 @@ Default sync behavior:
 ---
 name: okf-learn
 description: Use when evaluating agent or skill performance after a coding session, when the pre-completion maintain nudge reports session telemetry anomalies, or when the user asks to learn from a conversation, fix query misses, or improve OKF concepts and skills.
-version: 1.9.1
+version: 1.9.2
 ---
 
 # `okf-learn` Workflow

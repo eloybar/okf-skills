@@ -4,6 +4,7 @@ const os = require('os');
 const { execSync } = require('child_process');
 const assert = require('assert').strict;
 const SUITE_VERSION = require('../package.json').version;
+const STEERING_VERSION = require('../okf-maintain/scripts/lib/steering.js').TARGET_STEERING_VERSION;
 
 // 1. Setup temporary sandbox
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'okf-lifecycle-test-'));
@@ -151,7 +152,7 @@ Authentication uses JWT tokens...
   // maintain --sync-steering should update both files when explicitly requested
   execSync(`node "${scripts.maintain}" --sync-steering`, { cwd: tempDir, stdio: 'ignore' });
   const patchedClaudeContent = fs.readFileSync(mockClaudeFile, 'utf8');
-  assert.ok(patchedClaudeContent.includes(`<!-- okf-steering-version: ${SUITE_VERSION} -->`), `maintain.js should bump CLAUDE.md steering tag to ${SUITE_VERSION}`);
+  assert.ok(patchedClaudeContent.includes(`<!-- okf-steering-version: ${STEERING_VERSION} -->`), `maintain.js should bump CLAUDE.md steering tag to ${STEERING_VERSION}`);
   assert.ok(patchedClaudeContent.includes('Semantic Concept & Source Binding Upkeep'), 'maintain.js should inject Step 1 Semantic Concept & Source Binding Upkeep in CLAUDE.md');
   assert.ok(patchedClaudeContent.includes('Model-Tier Routing'), 'maintain.js should inject Model-Tier Routing in CLAUDE.md');
   assert.ok(patchedClaudeContent.includes('Pre-Work Grounding Gate'), 'maintain.js should inject Pre-Work Gate in CLAUDE.md');
@@ -161,7 +162,7 @@ Authentication uses JWT tokens...
   assert.ok(patchedClaudeContent.includes('pass `--viz` to rebuild `viz.html`'), 'maintain.js should clarify --viz in CLAUDE.md');
 
   const patchedCursorContent = fs.readFileSync(mockCursorFile, 'utf8');
-  assert.ok(patchedCursorContent.includes(`<!-- okf-steering-version: ${SUITE_VERSION} -->`), `maintain.js should bump .cursorrules steering tag to ${SUITE_VERSION}`);
+  assert.ok(patchedCursorContent.includes(`<!-- okf-steering-version: ${STEERING_VERSION} -->`), `maintain.js should bump .cursorrules steering tag to ${STEERING_VERSION}`);
   assert.ok(patchedCursorContent.includes('Semantic Concept & Source Binding Upkeep'), 'maintain.js should inject Step 1 Semantic Concept & Source Binding Upkeep in .cursorrules');
   assert.ok(patchedCursorContent.includes('Model-Tier Routing'), 'maintain.js should inject Model-Tier Routing in .cursorrules');
   assert.ok(patchedCursorContent.includes('Pre-Work Grounding Gate'), 'maintain.js should inject Pre-Work Gate in .cursorrules');
@@ -1313,14 +1314,14 @@ Body.
   fs.writeFileSync(
     winSteeringPath,
     `# Agent Steering\n\n` +
-      maintainMod.buildSteeringDirectivesBlock('okf', SUITE_VERSION, '~/.gemini/config/skills/') +
+      maintainMod.buildSteeringDirectivesBlock('okf', STEERING_VERSION, '~/.gemini/config/skills/') +
       `\n`
   );
   const winSteeringCheck = maintainMod.inspectAndSyncSteeringFile(
     winSteeringPath,
     externalWorkspace,
     path.join(externalWorkspace, 'okf'),
-    SUITE_VERSION,
+    STEERING_VERSION,
     true,
     { skillsRoot: simulatedSkillsRoot, homeDir: simulatedHome, platform: 'win32' }
   );
@@ -1330,7 +1331,7 @@ Body.
     winSteeringPath,
     externalWorkspace,
     path.join(externalWorkspace, 'okf'),
-    SUITE_VERSION,
+    STEERING_VERSION,
     false,
     { skillsRoot: simulatedSkillsRoot, homeDir: simulatedHome, platform: 'win32' }
   );
@@ -2027,7 +2028,7 @@ Body.
   execSync('git config user.email "bot@test.com"', { cwd: f5Sandbox, stdio: 'ignore' });
   const f5Bundle = path.join(f5Sandbox, 'okf');
   fs.mkdirSync(path.join(f5Bundle, 'concepts'), { recursive: true });
-  fs.writeFileSync(path.join(f5Sandbox, 'CLAUDE.md'), `# Steering\n\n## Knowledge Bundle / OKF\n<!-- okf-steering-version: ${SUITE_VERSION} -->\n`);
+  fs.writeFileSync(path.join(f5Sandbox, 'CLAUDE.md'), `# Steering\n\n## Knowledge Bundle / OKF\n<!-- okf-steering-version: ${STEERING_VERSION} -->\n`);
   fs.writeFileSync(path.join(f5Sandbox, 'app.py'), 'print("documented")\n');
   fs.writeFileSync(path.join(f5Sandbox, 'secret_helper.py'), 'print("secret")\n');
   fs.writeFileSync(path.join(f5Sandbox, 'legacy_tool.py'), 'print("legacy")\n');
@@ -4181,6 +4182,66 @@ Body.
   assert.ok(arcResetJson.archivedLearningsPath && fs.existsSync(arcResetJson.archivedLearningsPath), '--reset must archive learnings to skill-learnings.prev.jsonl');
   assert.ok(fs.readFileSync(arcResetJson.archivedTelemetryPath, 'utf8').includes('query_miss'), 'Archived telemetry.prev.jsonl must retain prior events');
   assert.ok(fs.readFileSync(arcResetJson.archivedLearningsPath, 'utf8').includes('keep me'), 'Archived skill-learnings.prev.jsonl must retain prior notes');
+
+  // Step 28: v1.9.2 regressions (--check --sync-steering hint, upgrade.js default process:okf-upgrade actor, decoupled STEERING_VERSION)
+  console.log('\nStep 28: Verifying v1.9.2 steering-version decoupling, maintain --check message, and upgrade.js default actor...');
+  const v192Sandbox = fs.mkdtempSync(path.join(tempDir, 'v192-sandbox-'));
+  const v192Bundle = path.join(v192Sandbox, 'docs', 'okf');
+  fs.mkdirSync(path.join(v192Bundle, 'concepts'), { recursive: true });
+  fs.writeFileSync(path.join(v192Sandbox, 'AGENTS.md'), '# Agents\n\n## Knowledge Bundle / OKF\nOld notice.\n\n<!-- okf-steering-version: 1.8.0 -->\n');
+  fs.writeFileSync(path.join(v192Sandbox, 'src.js'), 'module.exports = 1;\n');
+  fs.writeFileSync(path.join(v192Bundle, 'index.md'), '---\nokf_version: 0.2\n---\n\n# Index\n- [Core](concepts/core.md)\n');
+  fs.writeFileSync(
+    path.join(v192Bundle, 'concepts', 'core.md'),
+    `---\ntype: Subsystem\ntitle: Core\nresource: src.js\ngenerated:\n  by: process:okf-maintain\n  at: ${new Date().toISOString()}\n---\nCore subsystem.\n`
+  );
+  fs.writeFileSync(path.join(v192Bundle, 'log.md'), '# Change Log\n');
+
+  // 28a: maintain --check outdated steering message must point to --sync-steering (after user approval)
+  let checkOut = '';
+  let checkExitedNonZero = false;
+  try {
+    execSync(`node "${scripts.maintain}" --check`, { cwd: v192Sandbox, stdio: 'pipe' });
+  } catch (e) {
+    checkExitedNonZero = true;
+    checkOut = (e.stdout ? e.stdout.toString() : '') + (e.stderr ? e.stderr.toString() : '');
+  }
+  assert.equal(checkExitedNonZero, true, 'maintain --check must exit non-zero on outdated steering');
+  assert.ok(checkOut.includes('--sync-steering'), 'maintain --check outdated steering output must mention --sync-steering');
+  assert.ok(checkOut.includes('user approval'), 'maintain --check outdated steering output must mention user approval');
+
+  // 28c: decoupled STEERING_VERSION produces 0 lint warnings even when SUITE_VERSION is newer
+  fs.writeFileSync(
+    path.join(v192Sandbox, 'AGENTS.md'),
+    `# Agents\n\n${maintainMod.buildSteeringDirectivesBlock('docs/okf', STEERING_VERSION, '')}\n`
+  );
+  const decoupledLintOut = execSync(`node "${scripts.lint}" --json`, { cwd: v192Sandbox }).toString();
+  const decoupledLintJson = JSON.parse(decoupledLintOut);
+  assert.equal(decoupledLintJson.errors.length, 0, 'Decoupled STEERING_VERSION sandbox must have 0 lint errors');
+  assert.equal(decoupledLintJson.warnings.length, 0, `AGENTS.md at STEERING_VERSION (${STEERING_VERSION}) must produce 0 lint warnings even when SUITE_VERSION is ${SUITE_VERSION}`);
+
+  // 28b: upgrade.js legacy timestamp migration defaults generated.by to process:okf-upgrade, and respects explicit --user
+  const v192UpgradeSandbox = fs.mkdtempSync(path.join(tempDir, 'v192-upgrade-'));
+  const v192UpBundle = path.join(v192UpgradeSandbox, 'okf');
+  fs.mkdirSync(path.join(v192UpBundle, 'concepts'), { recursive: true });
+  fs.writeFileSync(path.join(v192UpBundle, 'index.md'), '# Legacy Index\n- [First](concepts/first.md)\n');
+  fs.writeFileSync(path.join(v192UpBundle, 'log.md'), '# Log\n');
+  fs.writeFileSync(
+    path.join(v192UpBundle, 'concepts', 'first.md'),
+    '---\ntype: Concept\ntitle: First Legacy Concept\ntimestamp: 2026-01-01T00:00:00Z\n---\nLegacy concept 1.\n'
+  );
+  execSync(`node "${scripts.upgrade}" --bundle okf`, { cwd: v192UpgradeSandbox, stdio: 'ignore' });
+  const firstUpgraded = fs.readFileSync(path.join(v192UpBundle, 'concepts', 'first.md'), 'utf8');
+  assert.ok(firstUpgraded.includes('by: process:okf-upgrade'), 'upgrade.js without --user must default generated.by to process:okf-upgrade');
+  assert.ok(!firstUpgraded.includes('by: human:'), 'upgrade.js without --user must NOT fabricate human: actor');
+
+  fs.writeFileSync(
+    path.join(v192UpBundle, 'concepts', 'second.md'),
+    '---\ntype: Concept\ntitle: Second Legacy Concept\ntimestamp: 2026-01-02T00:00:00Z\n---\nLegacy concept 2.\n'
+  );
+  execSync(`node "${scripts.upgrade}" --bundle okf --user alice`, { cwd: v192UpgradeSandbox, stdio: 'ignore' });
+  const secondUpgraded = fs.readFileSync(path.join(v192UpBundle, 'concepts', 'second.md'), 'utf8');
+  assert.ok(secondUpgraded.includes('by: human:alice'), 'upgrade.js with --user alice must stamp generated.by as human:alice');
 
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');

@@ -1,7 +1,7 @@
 ---
 name: okf-wayfinder
 description: Guide users in establishing and documenting new concepts in their OKF bundle through interactive, context-aware interviews.
-version: 1.9.1
+version: 1.9.2
 ---
 
 # `okf-wayfinder` Workflow

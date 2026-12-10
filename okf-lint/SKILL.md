@@ -1,7 +1,7 @@
 ---
 name: okf-lint
 description: Statically analyze the OKF knowledge bundle to check conformance, link integrity, and concept drift.
-version: 1.9.1
+version: 1.9.2
 ---
 
 # `okf-lint` Workflow
