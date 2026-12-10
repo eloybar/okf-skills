@@ -2,7 +2,7 @@
 name: okf
 description: Author and maintain Open Knowledge Format (OKF) bundles — directories of typed markdown concept files.
 disable-model-invocation: true
-version: 1.8.3
+version: 1.9.0
 ---
 
 Capture knowledge as an **OKF bundle**: a directory of markdown **concept** files, each carrying YAML **frontmatter** plus a free-form body. No SDK, no central authority — readable, diffable, portable. Spec: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
@@ -25,25 +25,17 @@ Capture knowledge as an **OKF bundle**: a directory of markdown **concept** file
 4. **Update reserved files.** If the bundle has an `index.md`, add the new concept to it. Append a dated line to `log.md` if one exists. If bootstrapping a new bundle, ensure the root `index.md` contains the frontmatter `okf_version: 0.2`. See **Reserved files**.
    - Done when `index.md` lists the concept and `log.md` records the change — for each reserved file the bundle actually uses.
 
-5. **Steering Notice (AGENTS.md / CLAUDE.md / .cursorrules / .windsurfrules / .clinerules / GEMINI.md).** If bootstrapping a new bundle or if repository root-level agent steering files do not mention the OKF bundle, create or update the appropriate agent configuration file depending on the active CLI/agent environment:
-   - **Detection**:
-     * If the executing agent environment is **Claude Code** (e.g., command is `claude`, or environment variables/tools like `AskUserQuestion` indicate Claude Code), target **`CLAUDE.md`**.
-     * If the executing agent environment is **Google Antigravity / Gemini CLI** (e.g., command is `agy`, or tools like `ask_permission`/`ask_question` indicate Antigravity), target **`AGENTS.md`** (or **`GEMINI.md`** if preferred).
-     * If the environment is **Cursor IDE**, target **`.cursorrules`** or **`AGENTS.md`**.
-     * If the environment is **Windsurf**, target **`.windsurfrules`** or **`AGENTS.md`**.
-     * If the environment is **Cline / Roo Code**, target **`.clinerules`** or **`AGENTS.md`**.
-     * Otherwise (e.g. Codex, OpenHands, general agents), default to creating **`AGENTS.md`**.
-   - **Content**: 
-     * Include a **Pre-Work Grounding Gate** instructing agents before inspecting code, planning architecture, answering system questions, or modifying files to: (1) query the bundle (`node okf-query/scripts/query.js --search <keywords>` or inspect `index.md`), (2) retrieve file/module contracts (`node okf-query/scripts/query.js --file <path>`), (3) explicitly cite consulted concepts, and (4) follow **Model-Tier Routing** (use the **High** reasoning setting of the active model during initial bundle bootstrapping, domain/architecture discovery, and implementation planning, then switch back to the **Medium** setting of that same model once the plan is laid out and approved before executing implementation tasks).
-     * Include a **Pre-Completion Verification Gate** instructing agents before completing any work (keeping the active model on its **Medium** setting for post-implementation upkeep) to: (1) perform **Semantic Concept & Source Binding Upkeep** (updating affected concept prose or creating a new concept, binding all newly created or modified source files in the concept's `resource:` or `sources:` frontmatter so they graduate out of `## Not yet specified` in `index.md`, and recording a summary in `log.md`), (2) run `okf-maintain` (or `node okf-maintain/scripts/maintain.js`), and (3) run `okf-lint --drift` (or `node okf-lint/scripts/lint.js --drift`).
-     * Create or update the selected steering file with a dedicated **Knowledge Bundle / OKF** section.
-     * Direct future agent sessions to skip `--drift` on pure read-only Q&A, and run `okf-lint --drift` before planning or editing code (and `okf-maintain` only if drift is reported).
-     * Instruct them to locate and use the **closest parent `okf/` directory** relative to the file they are editing (falling back to the root `okf/` if no local directory exists).
-     * Instruct them to ground any initial user questions about the codebase by searching the OKF bundle first (e.g., running `okf-query --search <keywords>` or checking `index.md`) before answering or planning.
-     * Instruct them to run `okf-query --file <file-path>` before analyzing/editing files to pull context.
-     * Instruct them to maintain the bundle post-edit by running `okf-maintain` followed by `okf-lint` to update or create concepts if they modify schemas/components/APIs, discover platform/sandbox-specific constraints (e.g., mobile WebView quirks, CORS limits, CDN blockages), improve developer utility/test pages, or learn new codebase behaviors/patterns that warrant a permanent guideline.
-     * Include the steering version tracking tag at the bottom of the section: `<!-- okf-steering-version: 1.8.3 -->`.
-   - Done when the target root-level agent steering file (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, etc.) exists and contains the tailored OKF steering directives with the version tag.
+5. **Steering Notice (`AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.windsurfrules` / `.clinerules` / `GEMINI.md`).** If bootstrapping a new bundle or updating an existing root-level steering file, generate/sync the canonical OKF steering block (`<!-- okf-steering-version: 1.9.0 -->`) via `node okf-maintain/scripts/maintain.js`:
+   - **Target File Selection**:
+     * **Claude Code**: `CLAUDE.md`
+     * **Antigravity / Gemini CLI**: `AGENTS.md` (or `GEMINI.md`)
+     * **Cursor / Windsurf / Cline**: `.cursorrules` / `.windsurfrules` / `.clinerules` (or `AGENTS.md`)
+     * **Codex / General Agents**: `AGENTS.md`
+   - **Required Directives** (rendered automatically by `buildSteeringDirectivesBlock` in `okf-maintain/scripts/lib/steering.js`):
+     * **Knowledge Bundle / OKF**: bundle path, closest-parent `okf/` rule, and conditional `--drift` (skip on pure read-only Q&A; run before planning or editing code).
+     * **Pre-Work Grounding Gate**: search (`okf-query --search`), per-file context (`okf-query --file`), cite consulted concepts, and **Model-Tier Routing** (**High** for bootstrapping/discovery/planning, **Medium** for implementation/upkeep).
+     * **Pre-Completion Verification Gate**: Semantic Concept & Source Binding Upkeep, `okf-maintain` (`--viz` to rebuild `viz.html`), and `okf-lint --drift` (0 errors/warnings).
+   - Done when the target steering file contains the up-to-date OKF directives and `<!-- okf-steering-version: 1.9.0 -->`.
 
 
 6. **Conformance gate.** Verify the bundle still conforms. See **Conformance**.

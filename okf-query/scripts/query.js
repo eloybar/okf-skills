@@ -2,6 +2,23 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const os = require('os');
+const {
+  SEARCH_STOPWORDS,
+  GENERIC_SUBTOKEN_STOPWORDS,
+  GENERIC_HEADER_RESCUE_STOPWORDS,
+  extractCasePreservedTerms,
+  tokenizeSearchQuery,
+  expandCompoundSubTokens,
+  stemToken,
+  extractStemCounts,
+  normalizeAliases,
+  rankSearchMatches
+} = require('./lib/search-ranker.js');
+const {
+  parseLogSections,
+  formatRecentLogBlock,
+  searchLogSections
+} = require('./lib/log-query.js');
 
 // === BEGIN OKF SHARED TELEMETRY CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function resolveTelemetryPath(args = []) {
@@ -428,7 +445,6 @@ function resolveWorkspaceAndBundle(args) {
   return { workspaceRoot: cwd, bundleRoot };
 }
 
-const SEARCH_STOPWORDS = new Set(['a', 'an', 'the', 'to', 'in', 'on', 'of', 'or', 'and', 'for', 'by', 'is', 'at', 'with', 'from']);
 const ROOT_HYGIENE_FILES = new Set([
   '.gitignore', '.gitattributes', '.gitmodules', '.editorconfig',
   '.nvmrc', '.node-version', '.npmrc', '.yarnrc', '.yarnrc.yml',
@@ -448,436 +464,19 @@ function isRootHygieneFile(filePath) {
   const base = path.basename(cleaned).toLowerCase();
   return ROOT_HYGIENE_FILES.has(base);
 }
-const GENERIC_SUBTOKEN_STOPWORDS = new Set([
-  'api', 'src', 'lib', 'app', 'pkg', 'bin', 'cmd', 'cli', 'get', 'set', 'use', 'has', 'can',
-  'new', 'old', 'all', 'one', 'two', 'ids', 'idx', 'val', 'res', 'req', 'err', 'msg', 'str',
-  'num', 'obj', 'arr', 'cfg', 'opt', 'btn', 'handler'
-]);
-const GENERIC_HEADER_RESCUE_STOPWORDS = new Set([
-  'concept', 'concepts', 'skill', 'skills', 'playbook', 'playbooks', 'subsystem', 'subsystems',
-  'decision', 'decisions', 'utility', 'system', 'service', 'services', 'module', 'specification',
-  'architecture', 'guide', 'overview', 'config', 'configuration'
-]);
-
-function extractCasePreservedTerms(rawQuery) {
-  if (!rawQuery || typeof rawQuery !== 'string') return [];
-  const rawTerms = rawQuery
-    // Agents often mirror --file syntax and pass comma/semicolon-separated keywords.
-    .split(/[\s,;]+/)
-    .map(t => t.replace(/^[^a-zA-Z0-9_./-]+|[^a-zA-Z0-9_./-]+$/g, ''))
-    .filter(Boolean);
-  const meaningful = rawTerms.filter(t => t.length > 2 || !SEARCH_STOPWORDS.has(t.toLowerCase()));
-  return meaningful.length > 0 ? meaningful : rawTerms;
-}
-
-function tokenizeSearchQuery(rawQuery) {
-  return extractCasePreservedTerms(rawQuery).map(t => t.toLowerCase());
-}
-
-function expandCompoundSubTokens(rawTerm) {
-  if (!rawTerm || typeof rawTerm !== 'string') return [];
-  const tokLower = rawTerm.toLowerCase();
-  const splitCamel = rawTerm
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
-  const parts = splitCamel
-    .split(/[\s/\\._:-]+/)
-    .map(p => p.toLowerCase().trim())
-    .filter(p => p.length >= 3 && p !== tokLower && !SEARCH_STOPWORDS.has(p) && !GENERIC_SUBTOKEN_STOPWORDS.has(p));
-  return Array.from(new Set(parts));
-}
-
-function stemToken(rawWord) {
-  if (!rawWord || typeof rawWord !== 'string') return '';
-  let w = rawWord.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (w.length < 4 || /^\d+$/.test(w)) return w;
-
-  // Ordered conservative English morphological suffix rules (Porter-lite)
-  const rules = [
-    [/ization$/, 'iz'],
-    [/isation$/, 'is'],
-    [/ational$/, ''],
-    [/fulness$/, ''],
-    [/ousness$/, ''],
-    [/iveness$/, ''],
-    [/ations$/, ''],
-    [/ation$/, ''],
-    [/ating$/, ''],
-    [/ated$/, ''],
-    [/ments$/, ''],
-    [/ment$/, ''],
-    [/tions$/, 't'],
-    [/tion$/, 't'],
-    [/sions$/, 's'],
-    [/sion$/, 's'],
-    [/ings$/, ''],
-    [/ing$/, ''],
-    [/ies$/, 'y'],
-    [/ied$/, 'y'],
-    [/ers$/, ''],
-    [/er$/, ''],
-    [/ed$/, ''],
-    [/ly$/, ''],
-    [/ate$/, ''],
-    [/es$/, ''],
-    [/s$/, '']
-  ];
-
-  for (const [re, rep] of rules) {
-    if (re.test(w)) {
-      // Avoid stripping trailing 's' from words ending in 'ss', 'us', or 'is'
-      if (re.source === 's$' && /(?:ss|us|is)$/.test(w)) continue;
-      const next = w.replace(re, rep);
-      if (next.length >= 3) {
-        w = next;
-        break;
-      }
-    }
-  }
-  // Collapse doubled trailing consonant produced by -ing/-ed (e.g., running -> run, throttled -> throttl)
-  if (w.length >= 4 && /([bcdfghjklmnpqrstvwxz])\1$/.test(w) && !/(?:ss|ll)$/.test(w)) {
-    w = w.slice(0, -1);
-  }
-  // Strip silent trailing 'e' on 4+ char roots so cache/caching/cached and throttle/throttling align
-  if (w.length >= 4 && w.endsWith('e') && !/(?:ee|ie|oe|ye)$/.test(w)) {
-    w = w.slice(0, -1);
-  }
-  return w;
-}
-
-function extractStemCounts(text) {
-  const counts = new Map();
-  let total = 0;
-  if (!text || typeof text !== 'string') return { counts, total };
-  const words = text.toLowerCase().match(/[a-z0-9]{2,}/g);
-  if (!words) return { counts, total };
-  for (const raw of words) {
-    if (SEARCH_STOPWORDS.has(raw)) continue;
-    const st = stemToken(raw);
-    if (!st || st.length < 3) continue;
-    counts.set(st, (counts.get(st) || 0) + 1);
-    total++;
-  }
-  return { counts, total };
-}
-
-function normalizeAliases(rawAliases) {
-  if (!rawAliases) return [];
-  if (Array.isArray(rawAliases)) {
-    return rawAliases.map(a => String(a || '').trim().toLowerCase()).filter(Boolean);
-  }
-  if (typeof rawAliases === 'string') {
-    return rawAliases.split(',').map(a => a.trim().toLowerCase()).filter(Boolean);
-  }
-  return [];
-}
-
-function rankSearchMatches(allConcepts, rawSearchString) {
-  if (!rawSearchString || typeof rawSearchString !== 'string' || !Array.isArray(allConcepts) || allConcepts.length === 0) {
-    return [];
-  }
-  const searchKeyword = rawSearchString.toLowerCase().trim();
-  if (!searchKeyword) return [];
-
-  const caseTerms = extractCasePreservedTerms(rawSearchString);
-  const termGroups = caseTerms.map(rawTerm => {
-    const tok = rawTerm.toLowerCase();
-    const strippedSlash = tok.replace(/^\/+|\/+$/g, '');
-    const stem = stemToken(strippedSlash || tok);
-    return {
-      rawTerm,
-      tok,
-      stem,
-      strippedSlash: strippedSlash && strippedSlash !== tok ? strippedSlash : null,
-      subTokens: expandCompoundSubTokens(rawTerm)
-    };
-  });
-  const searchTokens = termGroups.map(g => g.tok);
-  const queryStems = Array.from(new Set(termGroups.map(g => g.stem).filter(s => s && s.length >= 3)));
-  const hasAnySubTokens = termGroups.some(g => g.subTokens.length > 0);
-
-  const exactAndFullMatches = [];
-  const partialMatches = [];
-  const preparedConcepts = [];
-  const stemDf = new Map();
-  let totalDocLen = 0;
-
-  for (const c of allConcepts) {
-    const fm = c.frontmatter || {};
-    const title = (fm.title || '').toLowerCase();
-    const desc = (fm.description || '').toLowerCase();
-    const type = (fm.type || '').toLowerCase();
-    const runtime = (fm.runtime || '').toLowerCase();
-    const tags = (fm.tags || []).map(t => String(t).toLowerCase());
-    const aliases = normalizeAliases(fm.aliases);
-    const relPath = (c.relativePath || c.file || '').toLowerCase();
-    const body = (c.body || '').toLowerCase();
-    let sourcesText = '';
-    for (const uri of collectConceptResourceUris(fm)) {
-      sourcesText += ' ' + String(uri).toLowerCase();
-    }
-    if (Array.isArray(fm.sources)) {
-      for (const src of fm.sources) {
-        if (src && typeof src === 'object') {
-          if (src.title) sourcesText += ' ' + String(src.title).toLowerCase();
-          if (src.description) sourcesText += ' ' + String(src.description).toLowerCase();
-          if (src.author) sourcesText += ' ' + String(src.author).toLowerCase();
-          if (src.id) sourcesText += ' ' + String(src.id).toLowerCase();
-        }
-      }
-    }
-
-    const identityHeaderBlob = [title, aliases.join(' '), tags.join(' '), relPath, sourcesText].join(' ');
-    const headerBlob = [title, aliases.join(' '), desc, type, runtime, tags.join(' '), relPath, sourcesText].join(' ');
-    const fullBlob = headerBlob + '\n' + body;
-
-    const headerStems = extractStemCounts(headerBlob);
-    const bodyStems = extractStemCounts(body);
-    const docStemCounts = new Map(bodyStems.counts);
-    for (const [st, cnt] of headerStems.counts.entries()) {
-      docStemCounts.set(st, (docStemCounts.get(st) || 0) + cnt * 3);
-    }
-    const docLen = Math.max(1, bodyStems.total + headerStems.total * 3);
-    totalDocLen += docLen;
-    for (const st of queryStems) {
-      if (docStemCounts.has(st)) {
-        stemDf.set(st, (stemDf.get(st) || 0) + 1);
-      }
-    }
-
-    const isHeaderExactPhrase =
-      title.includes(searchKeyword) ||
-      aliases.some(a => a.includes(searchKeyword)) ||
-      desc.includes(searchKeyword) ||
-      type.includes(searchKeyword) ||
-      runtime.includes(searchKeyword) ||
-      tags.some(t => t.includes(searchKeyword)) ||
-      sourcesText.includes(searchKeyword);
-    const isExactPhrase = isHeaderExactPhrase || body.includes(searchKeyword);
-
-    let tokenHitCount = 0;
-    let headerTokenHits = 0;
-    let weightedScore = (isExactPhrase ? 100 : 0) + (isHeaderExactPhrase ? 50 : 0);
-    for (const group of termGroups) {
-      const tok = group.tok;
-      const alt = group.strippedSlash;
-      const matchedFull = fullBlob.includes(tok) || (alt && fullBlob.includes(alt));
-      if (matchedFull) {
-        tokenHitCount++;
-        let inHeader = false;
-        if (title.includes(tok) || (alt && title.includes(alt))) {
-          weightedScore += 10;
-          inHeader = true;
-        }
-        if (aliases.some(a => a.includes(tok) || (alt && a.includes(alt)))) {
-          weightedScore += 10;
-          inHeader = true;
-        }
-        if (tags.some(t => t.includes(tok) || (alt && t.includes(alt))) || relPath.includes(tok) || (alt && relPath.includes(alt))) {
-          weightedScore += 8;
-          inHeader = true;
-        }
-        if (desc.includes(tok) || (alt && desc.includes(alt))) {
-          weightedScore += 6;
-          inHeader = true;
-        }
-        if (sourcesText.includes(tok) || (alt && sourcesText.includes(alt))) {
-          weightedScore += 4;
-          inHeader = true;
-        }
-        if (inHeader) {
-          headerTokenHits++;
-        } else {
-          weightedScore += 1;
-        }
-      }
-    }
-    weightedScore += headerTokenHits * 5;
-
-    preparedConcepts.push({
-      concept: c,
-      title,
-      aliases,
-      desc,
-      tags,
-      relPath,
-      sourcesText,
-      identityHeaderBlob,
-      headerBlob,
-      fullBlob,
-      docStemCounts,
-      headerStemCounts: headerStems.counts,
-      docLen,
-      isExactPhrase,
-      tokenHitCount,
-      headerTokenHits,
-      weightedScore,
-      bm25Score: 0,
-      stemHitCount: 0
-    });
-  }
-
-  // Compute Okapi BM25 scores (k1 = 1.5, b = 0.75) across the corpus for IDF-weighted tie-breaking & morphological rescue
-  const docCount = preparedConcepts.length;
-  const avgDocLen = docCount > 0 ? Math.max(1, totalDocLen / docCount) : 1;
-  const k1 = 1.5;
-  const b = 0.75;
-
-  for (const item of preparedConcepts) {
-    let bm25 = 0;
-    let stemHits = 0;
-    for (const st of queryStems) {
-      const tf = item.docStemCounts.get(st) || 0;
-      if (tf <= 0) continue;
-      stemHits++;
-      const df = stemDf.get(st) || 1;
-      const idf = Math.log(1 + (docCount - df + 0.5) / (df + 0.5));
-      bm25 += idf * ((tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (item.docLen / avgDocLen))));
-    }
-    item.bm25Score = bm25;
-    item.stemHitCount = stemHits;
-    item.weightedScore += Math.round(bm25 * 4 * 100) / 100;
-
-    if (item.isExactPhrase || (searchTokens.length > 1 && item.tokenHitCount === searchTokens.length)) {
-      exactAndFullMatches.push({ concept: item.concept, tokenHitCount: item.tokenHitCount, weightedScore: item.weightedScore });
-    } else if (searchTokens.length >= 2 && item.tokenHitCount >= Math.max(2, Math.ceil(searchTokens.length * 0.5))) {
-      partialMatches.push({ concept: item.concept, tokenHitCount: item.tokenHitCount, weightedScore: item.weightedScore });
-    }
-  }
-
-  let chosen = exactAndFullMatches.length > 0 ? exactAndFullMatches : partialMatches;
-
-  // Stemmed BM25 rescue when raw substring matching finds 0 matches (e.g. "caching throttling" -> "cache" & "throttle")
-  if (chosen.length === 0 && queryStems.length > 0) {
-    const minStemHits = queryStems.length === 1 ? 1 : Math.max(2, Math.ceil(queryStems.length * 0.5));
-    const stemmedRescue = [];
-    for (const item of preparedConcepts) {
-      if (item.stemHitCount >= minStemHits && item.bm25Score > 0) {
-        let headerStemHits = 0;
-        for (const st of queryStems) {
-          if (item.headerStemCounts.has(st)) headerStemHits++;
-        }
-        stemmedRescue.push({
-          concept: item.concept,
-          tokenHitCount: item.stemHitCount,
-          weightedScore: Math.round((item.bm25Score * 10 + headerStemHits * 6) * 100) / 100
-        });
-      }
-    }
-    if (stemmedRescue.length > 0) {
-      chosen = stemmedRescue;
-    }
-  }
-
-  // Fallback rescues when multi-keyword queries have 0 raw-token matches (e.g. camelCase identifiers or /api/... routes)
-  if (chosen.length === 0 && termGroups.length >= 2) {
-    if (hasAnySubTokens) {
-      const compoundRescue = [];
-      const minCovered = Math.max(2, Math.ceil(termGroups.length * 0.5));
-      for (const item of preparedConcepts) {
-        let coveredTerms = 0;
-        let compoundHeaderHits = 0;
-        let subScore = item.weightedScore;
-        for (const group of termGroups) {
-          const fullMatched =
-            item.fullBlob.includes(group.tok) ||
-            (group.strippedSlash && item.fullBlob.includes(group.strippedSlash));
-          if (fullMatched) {
-            coveredTerms++;
-            if (
-              item.headerBlob.includes(group.tok) ||
-              (group.strippedSlash && item.headerBlob.includes(group.strippedSlash))
-            ) {
-              compoundHeaderHits++;
-            }
-            continue;
-          }
-          if (group.subTokens.length > 0) {
-            let anySubHit = false;
-            let anySubHeader = false;
-            for (const st of group.subTokens) {
-              if (item.fullBlob.includes(st)) {
-                anySubHit = true;
-                if (item.headerBlob.includes(st)) {
-                  anySubHeader = true;
-                  subScore += 3;
-                } else {
-                  subScore += 1;
-                }
-              }
-            }
-            if (anySubHit) {
-              coveredTerms++;
-              if (anySubHeader) compoundHeaderHits++;
-            }
-          }
-        }
-        if (coveredTerms >= minCovered && (item.tokenHitCount >= 1 || compoundHeaderHits >= 2)) {
-          compoundRescue.push({
-            concept: item.concept,
-            tokenHitCount: coveredTerms * 10 + item.tokenHitCount,
-            weightedScore: subScore
-          });
-        }
-      }
-      if (compoundRescue.length > 0) {
-        chosen = compoundRescue;
-      }
-    }
-
-    if (chosen.length === 0) {
-      // Selective structural-header rescue when one specific identifier/file token matches title/tags/relPath/sources
-      const maxAllowedDf = Math.max(3, Math.ceil(allConcepts.length * 0.25));
-      const selectiveTokens = [];
-      for (const group of termGroups) {
-        const tok = group.tok;
-        if (tok.length < 4 || GENERIC_HEADER_RESCUE_STOPWORDS.has(tok) || SEARCH_STOPWORDS.has(tok)) continue;
-        let df = 0;
-        for (const item of preparedConcepts) {
-          if (item.identityHeaderBlob.includes(tok) || (group.strippedSlash && item.identityHeaderBlob.includes(group.strippedSlash))) {
-            df++;
-          }
-        }
-        if (df > 0 && df <= maxAllowedDf && (allConcepts.length < 2 || df < allConcepts.length)) {
-          selectiveTokens.push(group);
-        }
-      }
-      if (selectiveTokens.length > 0) {
-        const headerRescue = [];
-        for (const item of preparedConcepts) {
-          let rescueHits = 0;
-          for (const group of selectiveTokens) {
-            if (item.identityHeaderBlob.includes(group.tok) || (group.strippedSlash && item.identityHeaderBlob.includes(group.strippedSlash))) {
-              rescueHits++;
-            }
-          }
-          if (rescueHits > 0) {
-            headerRescue.push({
-              concept: item.concept,
-              tokenHitCount: rescueHits,
-              weightedScore: item.weightedScore
-            });
-          }
-        }
-        chosen = headerRescue;
-      }
-    }
-  }
-
-  chosen.sort((a, b) => (b.tokenHitCount - a.tokenHitCount) || (b.weightedScore - a.weightedScore));
-  return chosen;
-}
 
 function printHelp() {
   console.log(`
 OKF Query (v0.2) — Context Retrieval & Prompt Injection Engine
-Usage: node okf-query/scripts/query.js (--file <path[,path2,...]> | --search <query>) [options]
+Usage: node okf-query/scripts/query.js (--file <path[,path2,...]> | --search <query> | --log [N]) [options]
 
 Modes:
   --file <path[,...]>    Retrieve concepts matching one or more file paths (comma/space-separated or repeated).
   --search <query>       Search active concepts by title, tags, description, resources, runtime, or body text.
+  --log [N]              Retrieve the most recent N dated sections from log.md (default: 5, newest first).
 
 Options:
+  --include-log          Also search log.md entries when running --search <query>.
   --full                 Print full concept bodies without per-concept or secondary-source compaction.
   --budget <bytes>       Custom default total output budget in UTF-8 bytes (default: 9200, min: 2000).
   --bundle <path>        Custom OKF bundle path (default: 'docs/okf' or 'okf').
@@ -894,9 +493,11 @@ function main() {
   }
   const fileIndex = args.indexOf('--file');
   const searchIndex = args.indexOf('--search');
+  const logIndex = args.indexOf('--log');
+  const includeLog = args.includes('--include-log');
 
-  if (fileIndex === -1 && searchIndex === -1) {
-    console.error('Usage: node okf-query/scripts/query.js --file <path> OR --search <keyword>');
+  if (fileIndex === -1 && searchIndex === -1 && logIndex === -1) {
+    console.error('Usage: node okf-query/scripts/query.js (--file <path> | --search <keyword> | --log [N])');
     process.exit(1);
   }
 
@@ -905,6 +506,43 @@ function main() {
   if (!fs.existsSync(bundleRoot)) {
     console.error(`Error: OKF bundle not found.`);
     process.exit(1);
+  }
+
+  const forceFull = args.includes('--full');
+  const budgetIdx = args.indexOf('--budget');
+  const rawBudgetArg = (budgetIdx !== -1 && args[budgetIdx + 1]) ? args[budgetIdx + 1] : process.env.OKF_QUERY_MAX_BYTES;
+  const parsedBudget = rawBudgetArg ? parseInt(rawBudgetArg, 10) : NaN;
+  const DEFAULT_MAX_OUTPUT_BYTES = Number.isFinite(parsedBudget) && parsedBudget >= 2000 ? parsedBudget : 9200;
+
+  if (logIndex !== -1 && fileIndex === -1 && searchIndex === -1) {
+    const rawLimit = args[logIndex + 1] && !String(args[logIndex + 1]).startsWith('--')
+      ? parseInt(args[logIndex + 1], 10)
+      : NaN;
+    const logLimit = Number.isFinite(rawLimit) && rawLimit >= 1 ? rawLimit : 5;
+    const logPath = path.join(bundleRoot, 'log.md');
+    const logRes = formatRecentLogBlock(logPath, logLimit, forceFull ? 64000 : DEFAULT_MAX_OUTPUT_BYTES);
+    if (logRes.found) {
+      console.log(logRes.text);
+    } else {
+      console.log('No log.md entries found in bundle.');
+    }
+    const durationMs = Date.now() - startTime;
+    const outputBytes = logRes.found ? Buffer.byteLength(logRes.text + '\n', 'utf8') : 0;
+    const anomalies = [];
+    if (outputBytes > 40000) anomalies.push('context_bloat');
+    if (durationMs > 2000) anomalies.push('slow_exec');
+    recordTelemetry({
+      skill: 'okf-query',
+      workspaceRoot,
+      mode: 'log',
+      query: `--log ${logLimit}`,
+      matchCount: logRes.entryCount,
+      matchTiers: logRes.found ? ['log'] : [],
+      outputBytes,
+      durationMs,
+      anomalies
+    }, args);
+    return;
   }
 
   const allConcepts = scanConcepts(bundleRoot, bundleRoot, workspaceRoot);
@@ -1144,14 +782,41 @@ function main() {
     const others = deduped.filter(e => e.matchTier !== 'primary');
     matchedEntries.push(...primaries, ...others);
   } else if (searchIndex !== -1 && searchKeyword) {
-    const chosen = rankSearchMatches(allConcepts, rawSearchString);
+    const chosen = rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceUris);
     for (const item of chosen) {
       matchedEntries.push({ concept: item.concept, matchTier: 'search' });
     }
   }
 
+  const logSearch = (includeLog && rawSearchString)
+    ? searchLogSections(
+      path.join(bundleRoot, 'log.md'),
+      rawSearchString,
+      8,
+      forceFull ? 16000 : Math.min(2500, Math.floor(DEFAULT_MAX_OUTPUT_BYTES * 0.3))
+    )
+    : null;
+
   const effectiveQueryLabel = fileIndex !== -1 ? rawFileArgs.join(',') : rawSearchString;
   if (matchedEntries.length === 0) {
+    if (logSearch && logSearch.found) {
+      console.log(logSearch.text);
+      const durationMs = Date.now() - startTime;
+      const outputBytes = Buffer.byteLength(logSearch.text + '\n', 'utf8');
+      const anomalies = durationMs > 2000 ? ['slow_exec'] : [];
+      recordTelemetry({
+        skill: 'okf-query',
+        workspaceRoot,
+        mode: 'search',
+        query: effectiveQueryLabel,
+        matchCount: logSearch.matches.length,
+        matchTiers: ['log'],
+        outputBytes,
+        durationMs,
+        anomalies
+      }, args);
+      return;
+    }
     const isAllRootHygiene = fileIndex !== -1 && rawFileArgs.length > 0 && rawFileArgs.every(isRootHygieneFile);
     if (fileIndex !== -1) {
       const relTarget = path.relative(workspaceRoot, path.resolve(workspaceRoot, rawFileArgs[0] || args[fileIndex + 1] || '')).replace(/\\/g, '/');
@@ -1184,11 +849,6 @@ function main() {
     return;
   }
 
-  const forceFull = args.includes('--full');
-  const budgetIdx = args.indexOf('--budget');
-  const rawBudgetArg = (budgetIdx !== -1 && args[budgetIdx + 1]) ? args[budgetIdx + 1] : process.env.OKF_QUERY_MAX_BYTES;
-  const parsedBudget = rawBudgetArg ? parseInt(rawBudgetArg, 10) : NaN;
-  const DEFAULT_MAX_OUTPUT_BYTES = Number.isFinite(parsedBudget) && parsedBudget >= 2000 ? parsedBudget : 9200;
   const MAX_CONCEPT_CHARS = 12000;
   const MAX_FULL_SEARCH_BODY_CHARS = 32000;
   const MAX_FILE_FULL_CONCEPTS = 3;
@@ -1407,7 +1067,8 @@ function main() {
     const extraTail = remainingEntries.length > 15 ? `\n  ... and ${remainingEntries.length - 15} more.` : '';
     omittedFooterText = `Additional matches omitted for context budget (${remainingEntries.length} more):\n${previewRemaining.join('\n')}${extraTail}\n\n========================================\n`;
   }
-  const omittedFooterBytes = omittedFooterText ? Buffer.byteLength(omittedFooterText + '\n', 'utf8') : 0;
+  const logSearchBytes = (logSearch && logSearch.found) ? Buffer.byteLength(logSearch.text + '\n', 'utf8') : 0;
+  const omittedFooterBytes = (omittedFooterText ? Buffer.byteLength(omittedFooterText + '\n', 'utf8') : 0) + logSearchBytes;
   const compactEntryBytesList = [];
   for (let i = 0; i < displayedCount; i++) {
     compactEntryBytesList.push(estimateCompactEntryBytes(matchedEntries[i], i, matchedEntries.length));
@@ -1476,6 +1137,9 @@ function main() {
   if (omittedFooterText) {
     console.log(omittedFooterText);
   }
+  if (logSearch && logSearch.found) {
+    console.log(logSearch.text);
+  }
   console.log = origConsoleLog;
 
   const durationMs = Date.now() - startTime;
@@ -1515,5 +1179,8 @@ module.exports = {
   rankSearchMatches,
   ROOT_HYGIENE_FILES,
   isRootHygieneFile,
-  recordTelemetry
+  recordTelemetry,
+  parseLogSections,
+  formatRecentLogBlock,
+  searchLogSections
 };

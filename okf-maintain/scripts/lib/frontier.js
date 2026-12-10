@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-function createFrontier({ parseFrontmatter, resolveResourceLocalPath }) {
+// === BEGIN OKF SHARED FRONTIER FILTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 const IGNORED_FRONTIER_EXTENSIONS = new Set([
   '.pyc', '.pyo', '.pyd', '.dll', '.exe', '.so', '.dylib',
   '.class', '.o', '.obj', '.a', '.lib', '.pdb',
@@ -15,6 +15,23 @@ const IGNORED_FRONTIER_EXTENSIONS = new Set([
   '.csproj', '.vbproj', '.fsproj', '.vcxproj', '.vdproj', '.sln', '.suo', '.user', '.resx', '.filters'
 ]);
 
+const IGNORED_FRONTIER_FILES = new Set([
+  'skills-lock.json', '.gitignore', 'license', 'readme.md',
+  'agents.md', 'claude.md', 'gemini.md',
+  '.cursorrules', '.windsurfrules', '.clinerules',
+  'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb',
+  'cargo.lock', 'poetry.lock', 'composer.lock', 'gemfile.lock',
+  'assemblyinfo.cs', 'assemblyinfo.vb', 'globalassemblyinfo.cs'
+]);
+
+const IGNORED_FRONTIER_DIRS = new Set([
+  '.git', 'node_modules', '.agents', '.claude', '.gemini', 'agent', 'docs',
+  'tmp', 'temp', 'scratch', '.scratch', '.idea', '.vscode', '.superpowers', '__pycache__',
+  '.pytest_cache', '.mypy_cache', '.ruff_cache', '.venv', 'venv',
+  'dist', 'build', 'coverage', '.next', 'target', 'bin', 'obj',
+  'Debug', 'Release', '.nuget', 'conductor', '.conductor', '.cursor', '.windsurf', '.cline'
+]);
+
 function isBoilerplateFrontierFile(relPath) {
   const norm = String(relPath || '').replace(/\\/g, '/');
   return (
@@ -25,65 +42,12 @@ function isBoilerplateFrontierFile(relPath) {
 
 function isHashedBuildAsset(relPath) {
   const norm = String(relPath || '').replace(/\\/g, '/');
+  if (/\.bundle\.(?:js|css)$/i.test(norm) || /\.min\.(?:js|css)$/i.test(norm)) return true;
   const m = norm.match(/(?:^|\/)assets\/([a-zA-Z0-9_.-]+?)-([a-zA-Z0-9_-]{8,})(\.(?:js|mjs|cjs|css))$/i);
   if (!m) return false;
   const hash = m[2];
   return /\d/.test(hash) || (/[a-z]/.test(hash) && /[A-Z]/.test(hash));
 }
-
-function healStaleHashedAssetBindings(conceptFiles, workspaceRoot, bundleRoot) {
-  const healed = [];
-  for (const cFile of conceptFiles) {
-    let content;
-    try { content = fs.readFileSync(cFile, 'utf8'); } catch (e) { continue; }
-    const fm = parseFrontmatter(content);
-    if (!fm || !Array.isArray(fm.sources)) continue;
-    let modified = false;
-    let updatedContent = content;
-    for (const src of fm.sources) {
-      const rawResource = typeof src === 'string' ? src : (src && src.resource);
-      if (!rawResource || /^https?:\/\//i.test(rawResource)) continue;
-      if (!isHashedBuildAsset(rawResource)) continue;
-      const local = resolveResourceLocalPath(rawResource, workspaceRoot, bundleRoot);
-      if (!local || fs.existsSync(local)) continue;
-      const assetDir = path.dirname(local);
-      if (!fs.existsSync(assetDir)) continue;
-      const base = path.basename(local);
-      const m = base.match(/^([a-zA-Z0-9_.-]+?)-([a-zA-Z0-9_-]{8,})(\.(?:js|mjs|cjs|css))$/i);
-      if (!m) continue;
-      const [, stem, , ext] = m;
-      const candidates = fs.readdirSync(assetDir).filter(f => {
-        if (!f.startsWith(stem + '-') || !f.endsWith(ext)) return false;
-        return isHashedBuildAsset('assets/' + f);
-      });
-      if (candidates.length === 1) {
-        const newRawResource = rawResource.slice(0, rawResource.length - base.length) + candidates[0];
-        if (updatedContent.includes(rawResource)) {
-          updatedContent = updatedContent.split(rawResource).join(newRawResource);
-          modified = true;
-        }
-      }
-    }
-    if (modified) {
-      fs.writeFileSync(cFile, updatedContent, 'utf8');
-      healed.push({
-        file: path.relative(bundleRoot, cFile).replace(/\\/g, '/'),
-        fullPath: cFile,
-        resource: 'hashed-asset'
-      });
-    }
-  }
-  return healed;
-}
-
-const IGNORED_FRONTIER_FILES = new Set([
-  'skills-lock.json', '.gitignore', 'license', 'readme.md',
-  'agents.md', 'claude.md', 'gemini.md',
-  '.cursorrules', '.windsurfrules', '.clinerules',
-  'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb',
-  'cargo.lock', 'poetry.lock', 'composer.lock', 'gemfile.lock',
-  'assemblyinfo.cs', 'assemblyinfo.vb', 'globalassemblyinfo.cs'
-]);
 
 function compileGitignorePattern(rawLine) {
   const line = String(rawLine || '').trim();
@@ -195,16 +159,68 @@ function isOkfBundleDir(dirPath) {
   }
 }
 
-// A file is covered when it, or any ancestor directory, is bound as a resource.
-// This lets a concept bind a whole module directory (e.g. `file:///.../sql-fixes/`).
 function isCoveredByResource(relPath, fullPath, documentedResources) {
   const normRel = relPath.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-  if (documentedResources.has(normRel) || documentedResources.has(path.resolve(fullPath).toLowerCase())) return true;
+  if (
+    documentedResources.has(path.normalize(fullPath)) ||
+    documentedResources.has(normRel) ||
+    documentedResources.has(path.resolve(fullPath).toLowerCase())
+  ) {
+    return true;
+  }
   const parts = normRel.split('/');
   for (let i = 1; i < parts.length; i++) {
     if (documentedResources.has(parts.slice(0, i).join('/'))) return true;
   }
   return false;
+}
+// === END OKF SHARED FRONTIER FILTER CORE ===
+
+function createFrontier({ parseFrontmatter, resolveResourceLocalPath }) {
+
+function healStaleHashedAssetBindings(conceptFiles, workspaceRoot, bundleRoot) {
+  const healed = [];
+  for (const cFile of conceptFiles) {
+    let content;
+    try { content = fs.readFileSync(cFile, 'utf8'); } catch (e) { continue; }
+    const fm = parseFrontmatter(content);
+    if (!fm || !Array.isArray(fm.sources)) continue;
+    let modified = false;
+    let updatedContent = content;
+    for (const src of fm.sources) {
+      const rawResource = typeof src === 'string' ? src : (src && src.resource);
+      if (!rawResource || /^https?:\/\//i.test(rawResource)) continue;
+      if (!isHashedBuildAsset(rawResource)) continue;
+      const local = resolveResourceLocalPath(rawResource, workspaceRoot, bundleRoot);
+      if (!local || fs.existsSync(local)) continue;
+      const assetDir = path.dirname(local);
+      if (!fs.existsSync(assetDir)) continue;
+      const base = path.basename(local);
+      const m = base.match(/^([a-zA-Z0-9_.-]+?)-([a-zA-Z0-9_-]{8,})(\.(?:js|mjs|cjs|css))$/i);
+      if (!m) continue;
+      const [, stem, , ext] = m;
+      const candidates = fs.readdirSync(assetDir).filter(f => {
+        if (!f.startsWith(stem + '-') || !f.endsWith(ext)) return false;
+        return isHashedBuildAsset('assets/' + f);
+      });
+      if (candidates.length === 1) {
+        const newRawResource = rawResource.slice(0, rawResource.length - base.length) + candidates[0];
+        if (updatedContent.includes(rawResource)) {
+          updatedContent = updatedContent.split(rawResource).join(newRawResource);
+          modified = true;
+        }
+      }
+    }
+    if (modified) {
+      fs.writeFileSync(cFile, updatedContent, 'utf8');
+      healed.push({
+        file: path.relative(bundleRoot, cFile).replace(/\\/g, '/'),
+        fullPath: cFile,
+        resource: 'hashed-asset'
+      });
+    }
+  }
+  return healed;
 }
 
 function scanWorkspaceFiles(dir, workspaceRoot, documentedResources, results = [], gitignorePatterns = null, bundleRoot = null) {
@@ -213,17 +229,10 @@ function scanWorkspaceFiles(dir, workspaceRoot, documentedResources, results = [
     gitignorePatterns = loadGitignorePatterns(workspaceRoot);
   }
   const files = fs.readdirSync(dir);
-  const ignores = [
-    '.git', 'node_modules', '.agents', '.claude', '.gemini', 'agent', 'docs',
-    'tmp', 'temp', 'scratch', '.scratch', '.idea', '.vscode', '.superpowers', '__pycache__',
-    '.pytest_cache', '.mypy_cache', '.ruff_cache', '.venv', 'venv',
-    'dist', 'build', 'coverage', '.next', 'target', 'bin', 'obj',
-    'Debug', 'Release', '.nuget', 'conductor', '.conductor', '.cursor', '.windsurf', '.cline'
-  ];
   const normBundleRoot = bundleRoot ? path.resolve(bundleRoot).toLowerCase() : null;
   
   for (const file of files) {
-    if (ignores.includes(file)) continue;
+    if (IGNORED_FRONTIER_DIRS.has(file)) continue;
     const fullPath = path.join(dir, file);
     const relPath = path.relative(workspaceRoot, fullPath).replace(/\\/g, '/');
     

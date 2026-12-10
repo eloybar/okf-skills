@@ -195,7 +195,13 @@ function countCommandPreWorkQueries(cmd) {
   if (
     count === 0 &&
     !/\bsed\s+-i\b|\bcat\s*>>?/.test(cmd) &&
-    /\b(?:cat|head|sed|grep)\b[^\r\n]*?(?:^|[\s"'\/\\])(?:docs\/)?okf\/(?!log\.md\b|SKILL\.md\b)[a-z0-9_./-]+\.md\b/i.test(cmd)
+    (
+      /\b(?:cat|head|sed|grep|Get-Content)\b[^\r\n]*?(?:^|[\s"'\/\\])(?:docs\/)?okf\/(?!log\.md\b|SKILL\.md\b)[a-z0-9_./-]+\.md\b/i.test(cmd) ||
+      (
+        /\bcd\b[^\r\n]*?(?:^|[\s"'\/\\])(?:docs\/)?okf(?:["'\/\s;]|$)/i.test(cmd) &&
+        /\b(?:cat|head|sed|grep|Get-Content)\b[^\r\n]*?\b(?!log\.md\b|SKILL\.md\b)[a-z0-9_.-]+\.md\b/i.test(cmd)
+      )
+    )
   ) {
     count += 1;
   }
@@ -757,6 +763,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
 
   if (conversation.stepCount > 0 && !hasFileModifications) {
     conversation.gateCompliance.preCompletionMaintain = true;
+    conversation.gateCompliance.sessionStartLint = true;
   }
 
   // If resetAtMs cut through a continued session, carry forward pre-reset grounding queries

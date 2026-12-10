@@ -1,36 +1,41 @@
 ---
 name: okf-visualize
 description: Generate and display an interactive Cytoscape.js HTML graph visualization for an OKF knowledge bundle. Use when the user asks to visualize, graph, view, or render an OKF bundle.
-version: 1.8.3
+version: 1.9.0
 ---
 
 # Visualizing OKF Bundles
 
-Generate a self-contained interactive Cytoscape.js HTML visualization of an Open Knowledge Format (OKF) v0.2 bundle, and copy it to the active conversation's artifact directory so the user can open the interactive graph.
+Generate a self-contained interactive Cytoscape.js HTML visualization of an Open Knowledge Format (OKF) v0.2 bundle and share a clickable link to the rendered graph.
 
 ## Workflow
 
-1. **Locate the OKF bundle.** Find the directory containing the OKF concepts. Look for a directory containing `index.md`, `log.md`, or markdown files with `type:` frontmatter.
-   * **Done when**: You have the absolute path to the bundle directory (e.g., `file:///<artifact-directory-path>/knowledge-catalog/okf/bundles/ga4`).
+1. **Locate the OKF bundle.** Find the directory containing the OKF concepts (`index.md`, `log.md`, or markdown files with `type:` frontmatter).
+   * **Done when**: You have the absolute path to the bundle directory.
 
-2. **Run the visualization command.** Generate the `viz.html` file using the custom Node.js visualization script.
+2. **Run the visualization command.** Generate `viz.html` using the visualization script:
    * Run the command (resolving the path to this skill's folder):
-     ```powershell
+     ```bash
      node <path-to-skill-directory>/scripts/visualize.js --bundle <absolute-path-to-bundle> --out <absolute-path-to-bundle>/viz.html [--no-open] [--help]
      ```
      *(If the user invokes `/okf-visualize --help`, run `visualize.js --help` and summarize the workflow without generating or copying files.)*
    * **Done when**: The command finishes successfully and `viz.html` exists inside the bundle directory.
 
-3. **Copy to the active artifact directory.** Copy the generated `viz.html` file to the active conversation's artifact directory so it can be previewed/rendered in the chat UI.
-   * Locate the conversation's artifact directory (usually matching `<appDataDir>\brain\<conversation-id>`).
-   * Copy the file (e.g., using `Copy-Item` in PowerShell):
+3. **Copy to artifact directory (optional — artifact-based agent UIs only).**
+   * If your host agent exposes a conversation artifact directory (e.g., `<appDataDir>/brain/<conversation-id>`), copy `viz.html` there so it previews cleanly in the UI:
+     ```bash
+     # POSIX / Bash:
+     cp "<absolute-path-to-bundle>/viz.html" "<artifact-directory-path>/viz.html"
+     ```
      ```powershell
+     # Windows PowerShell:
      Copy-Item -Path "<absolute-path-to-bundle>/viz.html" -Destination "<artifact-directory-path>/viz.html"
      ```
-   * **Done when**: `viz.html` is successfully copied to the artifact directory.
+   * Terminal/CLI environments without an artifact directory can skip directly to Step 4.
+   * **Done when**: `viz.html` is copied to the artifact directory (when applicable).
 
-4. **Share the interactive visualization.** Inform the user that the visualization has been compiled and copy-pasted to the artifacts folder. Provide a clickable absolute file link using the `file://` scheme to let them open it directly in their browser.
-   * **Done when**: You output the clickable markdown link, e.g. `[Interactive Visualization](file:///<artifact-directory-path>/viz.html)`.
+4. **Share the interactive visualization.** Provide a clickable `file://` link to the artifact copy (if created) or directly to `<absolute-path-to-bundle>/viz.html`:
+   * **Done when**: You output a clickable markdown link, e.g. `[Interactive Visualization](file:///<path-to-viz>/viz.html)`.
 
 ## OKF v0.2 Visualization Capabilities
 

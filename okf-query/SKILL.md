@@ -1,7 +1,7 @@
 ---
 name: okf-query
 description: Scan the OKF knowledge bundle to retrieve and inject relevant architectural and business context matching specific files or search queries.
-version: 1.8.3
+version: 1.9.0
 ---
 
 # `okf-query` Workflow
@@ -16,8 +16,11 @@ Retrieve matching OKF v0.2 concepts to inject architectural contracts, provenanc
 node okf-query/scripts/query.js --file install.ps1 [--bundle <path>]
 node okf-query/scripts/query.js --file admin.html,api.js,src/routes/items.js [--bundle <path>]
 
-# Search all concepts by tags, provenance metadata, runtime, or text keywords
-node okf-query/scripts/query.js --search "maintenance" [--bundle <path>] [--budget <bytes>] [--full]
+# Search all concepts by tags, provenance metadata, runtime, or text keywords (add --include-log to also search log.md)
+node okf-query/scripts/query.js --search "maintenance" [--include-log] [--bundle <path>] [--budget <bytes>] [--full]
+
+# Show the most recent N dated entries from log.md (newest first, default: 5)
+node okf-query/scripts/query.js --log [N] [--bundle <path>] [--budget <bytes>] [--full]
 
 # Show CLI usage and options (or when invoked as /okf-query --help)
 node okf-query/scripts/query.js --help
@@ -35,8 +38,9 @@ node okf-query/scripts/query.js --help
    - **Tier 2 (Subsystem / Directory Match):** If no Tier 1 match exists, select concepts that document sibling files in the same module/directory.
    - If no concept is found, output actionable guidance suggesting search keywords or the catalog index.
 
-3. **Match by Text Search (`--search <query>`)**
+3. **Match by Text Search (`--search <query> [--include-log]`) & Recent Log (`--log [N]`)**
    - Scan concept `title`, `aliases`, `description`, `type`, `runtime`, `tags`, `resource`, `sources` (`id`, `resource`, `title`, `author`), `computation`, `executor.resource`, `attester.resource`, and markdown body text, combining exact/header boosts with Okapi BM25 IDF-weighted ranking and Porter-lite morphological stemming (`stemToken`) for large-bundle recall.
+   - Pass `--include-log` to also search `log.md` entries, or run `--log [N]` to retrieve the newest `N` dated sections from `log.md` (default: `5`) within the same UTF-8 output budget.
 
 4. **Consolidated Output**
    - Output selected concepts formatted as an `=== OKF CONTEXT BLOCK ===` including `Type`, `Description`, `Resource`, `Runtime`/`Computation` (for `Attested Computation`), `Tags`, `Status`, `Stale After`, derived `Trust Tier` (`unverified`, `machine-confirmed`, or `human-reviewed` per §5.3), and body content.

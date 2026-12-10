@@ -1,0 +1,130 @@
+const fs = require('fs');
+const path = require('path');
+const https = require('https');
+const os = require('os');
+
+function compareVersions(v1, v2) {
+  const parts1 = v1.split('.').map(Number);
+  const parts2 = v2.split('.').map(Number);
+  for (let i = 0; i < Math.max(parts1.length, parts2.length); i++) {
+    const p1 = parts1[i] || 0;
+    const p2 = parts2[i] || 0;
+    if (p1 > p2) return 1;
+    if (p1 < p2) return -1;
+  }
+  return 0;
+}
+
+function printVersionWarning(latestVersion, installedVersion) {
+  console.warn(`\n[okf-lint] ⚠️ Warning: Your installed OKF skills (v${installedVersion}) are out of date.`);
+  console.warn(`Latest version on GitHub is v${latestVersion}.`);
+  console.warn(`To update, please run the installer script:`);
+  console.warn(`  Windows (PowerShell): powershell -ExecutionPolicy Bypass -File .\\install.ps1 -Agent All`);
+  console.warn(`  macOS/Linux (Bash):   bash ./install.sh`);
+  console.warn(`----------------------------------------\n`);
+}
+
+function checkSkillsVersion(installedVersion) {
+  return new Promise((resolve) => {
+    const cachePath = path.join(os.homedir(), '.okf-skills-version-cache.json');
+    let cache = { lastChecked: 0, latestVersion: installedVersion };
+
+    try {
+      if (fs.existsSync(cachePath)) {
+        cache = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+      }
+    } catch (e) {}
+
+    const oneDayMs = 24 * 60 * 60 * 1000;
+    if (Date.now() - cache.lastChecked < oneDayMs) {
+      if (compareVersions(cache.latestVersion, installedVersion) > 0) {
+        printVersionWarning(cache.latestVersion, installedVersion);
+      }
+      return resolve();
+    }
+
+    const url = 'https://raw.githubusercontent.com/eloybar/okf-skills/main/package.json';
+    const req = https.get(url, { timeout: 1500 }, (res) => {
+      if (res.statusCode !== 200) {
+        return resolve();
+      }
+      let data = '';
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => {
+        let latestVersion = null;
+        try {
+          const pkg = JSON.parse(data);
+          if (pkg && pkg.version) latestVersion = pkg.version;
+        } catch (e) {
+          const match = data.match(/"version":\s*"([0-9.]+)"/) || data.match(/version:\s*([0-9.]+)/);
+          if (match) latestVersion = match[1].trim();
+        }
+        cache.lastChecked = Date.now();
+        if (latestVersion) {
+          cache.latestVersion = latestVersion;
+          if (compareVersions(latestVersion, installedVersion) > 0) {
+            printVersionWarning(latestVersion, installedVersion);
+          }
+        }
+        try {
+          fs.writeFileSync(cachePath, JSON.stringify(cache), 'utf8');
+        } catch (e) {}
+        resolve();
+      });
+    });
+
+    req.on('error', () => resolve());
+    req.on('timeout', () => {
+      req.destroy();
+      resolve();
+    });
+  });
+}
+
+function auditSteeringNotices(workspaceRoot, targetVersion) {
+  const warnings = [];
+  const steeringFilesToCheck = ['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.windsurfrules', '.clinerules', 'GEMINI.md'];
+  for (const sName of steeringFilesToCheck) {
+    const sPath = path.join(workspaceRoot, sName);
+    if (!fs.existsSync(sPath)) continue;
+    try {
+      const steeringContent = fs.readFileSync(sPath, 'utf8');
+      if (
+        steeringContent.includes('Knowledge Bundle') ||
+        steeringContent.includes('okf-maintain') ||
+        steeringContent.includes('okf-steering-version') ||
+        steeringContent.includes('Open Knowledge Format') ||
+        steeringContent.includes('Steering Notice')
+      ) {
+        const versionMatch = steeringContent.match(/<!-- okf-steering-version:\s*([0-9.]+)\s*-->/);
+        let isOutdated = false;
+        if (versionMatch) {
+          const steeringVersion = versionMatch[1].trim();
+          if (compareVersions(steeringVersion, targetVersion) < 0) {
+            isOutdated = true;
+          }
+        } else {
+          isOutdated = true;
+        }
+        if (
+          !steeringContent.includes('Pre-Completion Verification Gate') ||
+          !steeringContent.includes('Pre-Work Grounding Gate') ||
+          !steeringContent.includes('Model-Tier Routing')
+        ) {
+          isOutdated = true;
+        }
+        if (isOutdated) {
+          warnings.push(`[${sName}] Warning: Steering notice appears to be outdated or missing the Pre-Work Gate / Pre-Completion Gate / version tag (expected version ${targetVersion}). Run okf-maintain to sync.`);
+        }
+      }
+    } catch (e) {}
+  }
+  return warnings;
+}
+
+module.exports = {
+  compareVersions,
+  printVersionWarning,
+  checkSkillsVersion,
+  auditSteeringNotices
+};

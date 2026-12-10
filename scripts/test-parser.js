@@ -357,7 +357,15 @@ const syncedSample = buildSyncedCoreFile(
   fmBlockDef.endMarker
 );
 assert.ok(syncedSample && syncedSample.includes('// canonical') && !syncedSample.includes('// stale'), 'buildSyncedCoreFile must replace marked shared core block');
-assert.ok(SHARED_CORE_BLOCKS.some(b => b.name === 'resource-path') && SHARED_CORE_BLOCKS.some(b => b.name === 'git-drift'), 'SHARED_CORE_BLOCKS must register resource-path and git-drift sync blocks');
+assert.ok(
+  SHARED_CORE_BLOCKS.some(b => b.name === 'resource-path') &&
+  SHARED_CORE_BLOCKS.some(b => b.name === 'git-drift') &&
+  SHARED_CORE_BLOCKS.some(b => b.name === 'frontier-filter'),
+  'SHARED_CORE_BLOCKS must register resource-path, git-drift, and frontier-filter sync blocks'
+);
+assert.strictEqual(okfCore.isBoilerplateFrontierFile('App/Main.Designer.cs'), true);
+assert.strictEqual(okfCore.isBoilerplateFrontierFile('src/app.cs'), false);
+assert.strictEqual(okfCore.IGNORED_FRONTIER_DIRS.has('conductor'), true);
 assert.ok(/^\d+\.\d+\.\d+$/.test(getSuiteVersion()), 'getSuiteVersion must read valid semver from package.json');
 
 // Verify okf-query BM25 ranking, Porter-lite stemming, and aliases: support
@@ -404,6 +412,11 @@ assert.strictEqual(stemHits[0].concept.relativePath, 'concepts/rate-limit.md');
 const migrationStemHits = queryMod.rankSearchMatches(bm25Fixtures, 'migrating');
 assert.strictEqual(migrationStemHits.length, 1, 'rankSearchMatches must rescue single-term morphological variant');
 assert.strictEqual(migrationStemHits[0].concept.relativePath, 'concepts/db-migrations.md');
+
+const parsedLog = queryMod.parseLogSections('# Log\n\n## 2026-08-01\n- Older entry\n\n## 2026-10-15\n- Newer entry\n  continued detail\n');
+assert.strictEqual(parsedLog.length, 2, 'parseLogSections must extract dated log sections');
+assert.strictEqual(parsedLog[0].date, '2026-10-15', 'parseLogSections must return newest date first');
+assert.ok(parsedLog[0].entries[0].includes('continued detail'), 'parseLogSections must preserve indented continuation lines');
 
 console.log('✓ install.sh, hook templates (LF + JSON), shared-core/version sync, and BM25/stemming/aliases verified.');
 

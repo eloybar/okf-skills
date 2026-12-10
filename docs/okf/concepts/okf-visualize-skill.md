@@ -6,7 +6,7 @@ resource: okf-visualize/SKILL.md
 tags: [visualization, graph, network]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-10T13:13:07.173Z
+  at: 2026-12-10T13:32:54.074Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -27,4 +27,4 @@ The `okf-visualize` skill parses the active concepts in the OKF bundle, extracts
   2. Extracts YAML frontmatter (including OKF v0.2 `generated`, `verified`, `sources` strings & objects, `usage_window`, and `Attested Computation` fields `runtime`, `parameters`, `computation`, `executor`, `attester`) and internal links across Markdown body, `sources`, `computation`, `executor.resource`, and `attester.resource`.
   3. Builds Cytoscape.js nodes (colored by `type` across standard and architectural taxonomy types) and edges (`links` and `derived-from`).
   4. Injects CSS, JS, and bundle JSON into the HTML template, rendering rich provenance, credibility signals (`usage_count`, `last_modified`), and Attested Computation metadata in the interactive sidebar.
-  5. Outputs `viz.html` to the bundle root and copies it to the active conversation's artifact directory for easy rendering in the agent chat interface.
+  5. Outputs `viz.html` to the bundle root and optionally copies it to the active conversation's artifact directory when running inside an artifact-based agent UI.

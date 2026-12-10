@@ -1,7 +1,7 @@
 ---
 name: okf-learn
 description: Use when evaluating agent or skill performance after a coding session, when the pre-completion maintain nudge reports session telemetry anomalies, or when the user asks to learn from a conversation, fix query misses, or improve OKF concepts and skills.
-version: 1.8.3
+version: 1.9.0
 ---
 
 # `okf-learn` Workflow
@@ -80,5 +80,5 @@ node okf-learn/scripts/learn.js --help
 
 4. **Verify, Commit via Git PR Workflow, Deploy & Always Reset (MANDATORY)**
    - If you edited files in the current workspace, run `node okf-maintain/scripts/maintain.js` and `node okf-lint/scripts/lint.js --drift` (must report 0 errors and 0 warnings).
-   - When modifying `okf-skills`, run `npm test`, follow the Git PR workflow (`git checkout -b feat/...`, commit, `git push -u origin HEAD`, `gh pr create`, `gh pr merge --rebase --delete-branch`, `git checkout main && git pull --ff-only && git fetch --prune`), and deploy updated skills to all local agent directories via `node okf-maintain/scripts/maintain.js --upgrade --skills`.
+   - When modifying `okf-skills`, run `npm test`, follow the Git PR workflow (`git checkout -b feat/...`, commit, `git push -u origin HEAD`, `gh pr create`, `gh pr merge --rebase --delete-branch`, `git checkout main; git pull --ff-only; git fetch --prune` — use `;` in Windows PowerShell or `&&` on POSIX), and deploy updated skills to all local agent directories via `node okf-maintain/scripts/maintain.js --upgrade --skills`.
    - **Always Reset on Completion (Unconditional):** At the end of **every** `/okf-learn` invocation—whether running in a project workspace, inside `okf-skills`, or when zero issues were found—always execute `node okf-learn/scripts/learn.js --reset` so processed telemetry (`~/.okf/telemetry.jsonl`), skill notes (`~/.okf/skill-learnings.jsonl`), and the session history watermark (`~/.okf/learn-state.json`) are automatically advanced for the next session.
