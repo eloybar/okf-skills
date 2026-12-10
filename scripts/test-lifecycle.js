@@ -3871,8 +3871,11 @@ Body.
   execSync('git commit -m "chore: commit gamma"', { cwd: headInvalidationRepo, stdio: 'ignore' });
   invSpyDrift.getRepoCommitTimeMap(headInvalidationRepo, true);
   const refreshedHeadSet = invSpyDrift.getRepoHeadTreeSet(headInvalidationRepo);
+  const canonicalGammaPath = (typeof fs.realpathSync.native === 'function'
+    ? fs.realpathSync.native(gammaConceptPath)
+    : fs.realpathSync(gammaConceptPath)).toLowerCase();
   assert.ok(
-    refreshedHeadSet && refreshedHeadSet.has(path.resolve(gammaConceptPath).toLowerCase()),
+    refreshedHeadSet && refreshedHeadSet.has(canonicalGammaPath),
     'HEAD SHA advancement must automatically invalidate cached getRepoHeadTreeSet'
   );
   assert.equal(invGitCalls.filter(a => a.includes('ls-tree')).length, 3);
