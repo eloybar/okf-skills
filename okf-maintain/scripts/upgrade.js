@@ -774,7 +774,7 @@ Modes & Options:
   --skills, --self       Pull latest OKF skills from Git and update all agent skill directories.
   --all                  Upgrade both installed OKF skills and the current workspace's OKF bundle.
   --bundle <path>        Custom OKF bundle path to upgrade.
-  --user <id>            Actor ID used when converting legacy timestamps (default: current OS user).
+  --user <id>            Actor ID used when converting legacy timestamps (default: process:okf-upgrade; bare IDs are prefixed with human:).
   --agent <name>         Filter target agent for --skills (Antigravity, Claude, Codex, Universal, or All).
   --home <path>          Override home directory for --skills installation discovery.
   --source <path|url>    Override source repository directory or Git URL for --skills.
@@ -805,10 +805,11 @@ function main() {
     }
   }
 
-  let user = process.env.USER || process.env.USERNAME || 'unknown';
+  let targetActor = 'process:okf-upgrade';
   const userIdx = args.indexOf('--user');
   if (userIdx !== -1 && args[userIdx + 1]) {
-    user = args[userIdx + 1];
+    const rawUser = args[userIdx + 1].trim();
+    targetActor = rawUser.includes(':') ? rawUser : `human:${rawUser}`;
   }
 
   const cwd = process.cwd();
@@ -858,7 +859,7 @@ function main() {
     : cwd;
 
   console.log(`Starting OKF upgrade to Version 0.2 in: ${bundleRoot}`);
-  console.log(`Target User Actor: human:${user}`);
+  console.log(`Target Generated Actor: ${targetActor}`);
   console.log(`----------------------------------------`);
 
   const mdFiles = walkConcepts(bundleRoot);
@@ -900,7 +901,7 @@ function main() {
     // 1. Upgrade timestamp -> generated
     if (fm.timestamp && !fm.generated) {
       fm.generated = {
-        by: `human:${user}`,
+        by: targetActor,
         at: fm.timestamp
       };
       delete fm.timestamp;

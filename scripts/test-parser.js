@@ -348,7 +348,7 @@ for (const hookJsonRel of ['templates/hooks/claude-settings.hooks.json', 'templa
   const parsedHook = JSON.parse(fsMod.readFileSync(path.resolve(__dirname, '..', hookJsonRel), 'utf8'));
   assert.ok(parsedHook && parsedHook.hooks && parsedHook.hooks.PreToolUse && parsedHook.hooks.Stop, `${hookJsonRel} must define PreToolUse and Stop hooks`);
 }
-const { buildSyncedCoreFile, SHARED_CORE_BLOCKS, getSuiteVersion } = require('./sync-skills.js');
+const { buildSyncedCoreFile, SHARED_CORE_BLOCKS, getSuiteVersion, getSteeringTemplateVersion } = require('./sync-skills.js');
 const fmBlockDef = SHARED_CORE_BLOCKS.find(b => b.name === 'frontmatter');
 const syncedSample = buildSyncedCoreFile(
   `${fmBlockDef.beginMarker}\n// stale\n${fmBlockDef.endMarker}\n`,
@@ -367,6 +367,12 @@ assert.strictEqual(okfCore.isBoilerplateFrontierFile('App/Main.Designer.cs'), tr
 assert.strictEqual(okfCore.isBoilerplateFrontierFile('src/app.cs'), false);
 assert.strictEqual(okfCore.IGNORED_FRONTIER_DIRS.has('conductor'), true);
 assert.ok(/^\d+\.\d+\.\d+$/.test(getSuiteVersion()), 'getSuiteVersion must read valid semver from package.json');
+assert.ok(/^\d+\.\d+\.\d+$/.test(getSteeringTemplateVersion()), 'getSteeringTemplateVersion must read valid semver from steering.js');
+const steeringMod = require('../okf-maintain/scripts/lib/steering.js');
+assert.strictEqual(getSteeringTemplateVersion(), steeringMod.TARGET_STEERING_VERSION, 'getSteeringTemplateVersion must match TARGET_STEERING_VERSION in steering.js');
+const lintSourceText = fsMod.readFileSync(path.resolve(__dirname, '../okf-lint/scripts/lint.js'), 'utf8');
+assert.ok(lintSourceText.includes(`TARGET_STEERING_VERSION = '${getSteeringTemplateVersion()}'`), 'lint.js TARGET_STEERING_VERSION must match getSteeringTemplateVersion()');
+assert.ok(lintSourceText.includes(`INSTALLED_VERSION = '${getSuiteVersion()}'`), 'lint.js INSTALLED_VERSION must match getSuiteVersion()');
 
 // Verify okf-query BM25 ranking, Porter-lite stemming, and aliases: support
 const queryMod = require('../okf-query/scripts/query.js');

@@ -2,6 +2,8 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
+// Canonical steering template version — bumped manually only when buildSteeringDirectivesBlock
+// template text changes, independent of package.json suite patch/minor releases.
 const TARGET_STEERING_VERSION = '1.9.1';
 
 function compareVersions(v1, v2) {

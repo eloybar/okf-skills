@@ -15,16 +15,22 @@ function getSuiteVersion(rootDir = workspaceRoot) {
   return String(pkg.version).trim();
 }
 
+function getSteeringTemplateVersion(rootDir = workspaceRoot) {
+  const steeringPath = path.join(rootDir, 'okf-maintain', 'scripts', 'lib', 'steering.js');
+  const raw = fs.readFileSync(steeringPath, 'utf8').replace(/\r\n/g, '\n');
+  const match = raw.match(/^const TARGET_STEERING_VERSION\s*=\s*'([0-9.]+)';$/m);
+  if (!match) {
+    throw new Error(`Missing TARGET_STEERING_VERSION in ${steeringPath}`);
+  }
+  return match[1];
+}
+
 function syncSuiteVersions(rootDir = workspaceRoot, checkOnly = isCheck, driftItems = []) {
   const ver = getSuiteVersion(rootDir);
+  const steeringVer = getSteeringTemplateVersion(rootDir);
   const errors = [];
 
   const regexSyncTargets = [
-    {
-      rel: 'okf-maintain/scripts/lib/steering.js',
-      pattern: /^(const TARGET_STEERING_VERSION\s*=\s*')([0-9.]+)(';)$/m,
-      replacement: `$1${ver}$3`
-    },
     {
       rel: 'okf-lint/scripts/lint.js',
       pattern: /^(const INSTALLED_VERSION\s*=\s*')([0-9.]+)(';)$/m,
@@ -33,7 +39,7 @@ function syncSuiteVersions(rootDir = workspaceRoot, checkOnly = isCheck, driftIt
     {
       rel: 'okf-lint/scripts/lint.js',
       pattern: /^(\s*const TARGET_STEERING_VERSION\s*=\s*')([0-9.]+)(';)$/m,
-      replacement: `$1${ver}$3`
+      replacement: `$1${steeringVer}$3`
     },
     ...SKILLS.map(skill => ({
       rel: `${skill}/SKILL.md`,
@@ -196,7 +202,7 @@ function syncSharedCoreBlocks(rootDir = workspaceRoot, checkOnly = isCheck, drif
 const PANEL_MAPPINGS = [
   { panelId: 'details-panel-2', header: '# ~/.agent/skills/okf/SKILL.md', relFile: 'okf/SKILL.md' },
   { panelId: 's3-panel-1', header: '# okf-wayfinder/SKILL.md', relFile: 'okf-wayfinder/SKILL.md' },
-  { panelId: 'details-panel-4', header: '# AGENTS.md / CLAUDE.md Content', getRawContent: () => require('../okf-maintain/scripts/maintain.js').buildSteeringDirectivesBlock('docs/okf', getSuiteVersion(), '') },
+  { panelId: 'details-panel-4', header: '# AGENTS.md / CLAUDE.md Content', getRawContent: () => require('../okf-maintain/scripts/maintain.js').buildSteeringDirectivesBlock('docs/okf', getSteeringTemplateVersion(), '') },
   { panelId: 's5q-panel-1', header: '# okf-query/SKILL.md', relFile: 'okf-query/SKILL.md' },
   { panelId: 's5q-panel-2', header: null, relFile: 'okf-query/scripts/query.js' },
   { panelId: 'details-panel-6', header: '# ~/.agent/skills/okf-maintain/SKILL.md', relFile: 'okf-maintain/SKILL.md' },
@@ -568,6 +574,7 @@ module.exports = {
   SHARED_CORE_BLOCKS,
   PANEL_MAPPINGS,
   getSuiteVersion,
+  getSteeringTemplateVersion,
   syncSuiteVersions,
   extractMarkedBlock,
   buildSyncedCoreFile,

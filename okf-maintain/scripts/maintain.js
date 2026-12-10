@@ -992,7 +992,7 @@ async function main() {
       }
       if (outdatedSteeringFiles.length > 0) {
         console.log(`Outdated steering files:`);
-        outdatedSteeringFiles.forEach(s => console.log(`  - ${s} (outdated or missing Pre-Work / Pre-Completion Gate; run okf-maintain to sync)`));
+        outdatedSteeringFiles.forEach(s => console.log(`  - ${s} (outdated or missing Pre-Work / Pre-Completion Gate; run okf-maintain --sync-steering (after user approval) to sync)`));
       }
     }
     process.exit(clean ? 0 : 1);

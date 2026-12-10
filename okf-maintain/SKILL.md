@@ -1,7 +1,7 @@
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.1
+version: 1.9.2
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` & `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -75,7 +75,7 @@ Default sync behavior:
 - **Lifecycle Pruning (`--prune`, `okf-maintain/scripts/prune.js`):**
   - Audits (`--check` / `--dry-run`), archives (default, moving to `archive/` with `status: deprecated`), or permanently deletes (`--delete`) concepts matching `--stale` (`now >= stale_after`), `--deprecated` (`status: deprecated`), `--ghosts` (missing local `resource`/`sources`/`computation` files), or `--orphans` (0 inbound links, including transitive orphans).
 - **Bundle Migration & Skill Sync (`--upgrade`, `okf-maintain/scripts/upgrade.js`):**
-  - Migrates legacy OKF v0.1 bundles (`timestamp` -> `generated`, `# Citations` -> `sources`, `index.md` `okf_version: "0.2"`, `agent:` actor prefix stripping, comma-separated `resource` splitting, `log.md` date heading normalization, bare link auto-fixing).
+  - Migrates legacy OKF v0.1 bundles (`timestamp` -> `generated` defaulting `generated.by` to `process:okf-upgrade` unless `--user <id>` is passed, `# Citations` -> `sources`, `index.md` `okf_version: "0.2"`, `agent:` actor prefix stripping, comma-separated `resource` splitting, `log.md` date heading normalization, bare link auto-fixing).
   - Running `--upgrade --skills` (or `--skills` / `--all`) synchronizes all 7 OKF skills (`okf`, `okf-maintain`, `okf-visualize`, `okf-wayfinder`, `okf-lint`, `okf-query`, `okf-learn`) across `~/.gemini/config/skills`, `~/.claude/skills`, `~/.claude-*/skills`, `$CLAUDE_CONFIG_DIR/skills`, `~/.codex/skills`, `~/.codex-*/skills`, `$CODEX_HOME/skills`, and `~/.agents/skills`, and automatically removes deprecated legacy skill folders (`okf-prune`, `okf-upgrade`).
 
 ## Reorganization & Link Upkeep

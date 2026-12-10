@@ -6,7 +6,7 @@ resource: okf-visualize/SKILL.md
 tags: [visualization, graph, network]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-10T13:52:11.661Z
+  at: 2026-12-10T14:03:09.608Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z

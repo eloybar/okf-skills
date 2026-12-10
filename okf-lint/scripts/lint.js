@@ -1172,7 +1172,7 @@ function scanAndLint(dir, bundleRoot, workspaceRoot, checkDrift, strictLinks = f
   return results;
 }
 
-const INSTALLED_VERSION = '1.9.1';
+const INSTALLED_VERSION = '1.9.2';
 
 function printHelp() {
   console.log(`
