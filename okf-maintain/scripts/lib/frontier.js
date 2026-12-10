@@ -10,8 +10,18 @@ const IGNORED_FRONTIER_EXTENSIONS = new Set([
   '.mp4', '.webm', '.mov', '.avi', '.mkv', '.mp3', '.wav', '.ogg',
   '.woff', '.woff2', '.ttf', '.otf', '.eot',
   '.pdf', '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx',
-  '.zip', '.tar', '.gz', '.tgz', '.7z', '.rar', '.pkpass'
+  '.zip', '.tar', '.gz', '.tgz', '.7z', '.rar', '.pkpass',
+  '.msi', '.msp', '.msu', '.dmg', '.pkg', '.deb', '.rpm', '.apk', '.ipa', '.nupkg', '.snupkg', '.whl', '.jar', '.war', '.ear',
+  '.csproj', '.vbproj', '.fsproj', '.vcxproj', '.vdproj', '.sln', '.suo', '.user', '.resx', '.filters'
 ]);
+
+function isBoilerplateFrontierFile(relPath) {
+  const norm = String(relPath || '').replace(/\\/g, '/');
+  return (
+    /\.(?:designer\.(?:cs|vb)|g(?:\.i)?\.cs|generated\.(?:cs|ts|js|dart)|pb\.go)$/i.test(norm) ||
+    /_pb2\.py$/i.test(norm)
+  );
+}
 
 function isHashedBuildAsset(relPath) {
   const norm = String(relPath || '').replace(/\\/g, '/');
@@ -69,7 +79,10 @@ function healStaleHashedAssetBindings(conceptFiles, workspaceRoot, bundleRoot) {
 const IGNORED_FRONTIER_FILES = new Set([
   'skills-lock.json', '.gitignore', 'license', 'readme.md',
   'agents.md', 'claude.md', 'gemini.md',
-  '.cursorrules', '.windsurfrules', '.clinerules'
+  '.cursorrules', '.windsurfrules', '.clinerules',
+  'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb',
+  'cargo.lock', 'poetry.lock', 'composer.lock', 'gemfile.lock',
+  'assemblyinfo.cs', 'assemblyinfo.vb', 'globalassemblyinfo.cs'
 ]);
 
 function compileGitignorePattern(rawLine) {
@@ -204,7 +217,8 @@ function scanWorkspaceFiles(dir, workspaceRoot, documentedResources, results = [
     '.git', 'node_modules', '.agents', '.claude', '.gemini', 'agent', 'docs',
     'tmp', 'temp', 'scratch', '.scratch', '.idea', '.vscode', '.superpowers', '__pycache__',
     '.pytest_cache', '.mypy_cache', '.ruff_cache', '.venv', 'venv',
-    'dist', 'build', 'coverage', '.next', 'target', 'bin', 'obj'
+    'dist', 'build', 'coverage', '.next', 'target', 'bin', 'obj',
+    'Debug', 'Release', '.nuget', 'conductor', '.conductor', '.cursor', '.windsurf', '.cline'
   ];
   const normBundleRoot = bundleRoot ? path.resolve(bundleRoot).toLowerCase() : null;
   
@@ -250,6 +264,7 @@ function scanWorkspaceFiles(dir, workspaceRoot, documentedResources, results = [
       const ext = path.extname(file).toLowerCase();
       if (IGNORED_FRONTIER_EXTENSIONS.has(ext)) continue;
       if (isHashedBuildAsset(relPath)) continue;
+      if (isBoilerplateFrontierFile(relPath)) continue;
       if (!IGNORED_FRONTIER_FILES.has(file.toLowerCase())) {
         if (!isCoveredByResource(relPath, fullPath, documentedResources)) {
           results.push({ path: relPath, absolutePath: fullPath });
@@ -586,6 +601,7 @@ function updateIndexConcepts(indexPath, unindexedRecords) {
 }
   return {
     IGNORED_FRONTIER_EXTENSIONS,
+    isBoilerplateFrontierFile,
     isHashedBuildAsset,
     healStaleHashedAssetBindings,
     IGNORED_FRONTIER_FILES,

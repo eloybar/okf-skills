@@ -387,6 +387,7 @@ const {
 
 const {
   IGNORED_FRONTIER_EXTENSIONS,
+  isBoilerplateFrontierFile,
   isHashedBuildAsset,
   healStaleHashedAssetBindings,
   IGNORED_FRONTIER_FILES,
@@ -997,6 +998,7 @@ async function main() {
 
   // 3. Execution / Sync Mode
   const logEntries = [];
+  const maintainParts = [];
   const updatedFiles = [];
 
   // 3a. Auto-sync steering notice files first so any concept binding AGENTS.md gets a newer timestamp
@@ -1009,7 +1011,7 @@ async function main() {
     }
   }
   if (updatedSteering.length > 0) {
-    logEntries.push(`Synchronized steering notice in \`${updatedSteering.join(', ')}\` to v${TARGET_STEERING_VERSION}.`);
+    maintainParts.push(`steering \`${updatedSteering.join(', ')}\` -> v${TARGET_STEERING_VERSION}`);
   }
 
   const syncDate = new Date();
@@ -1051,9 +1053,9 @@ async function main() {
   if (updatedFiles.length > 0) {
     if (ackNoDocChange) {
       const reasonSuffix = ackReason ? `: ${ackReason}` : '';
-      logEntries.push(`Synchronized timestamp for ${updatedFiles.length} drifted concept(s) (--ack-no-doc-change${reasonSuffix}): ${updatedFiles.join(', ')}.`);
+      maintainParts.push(`timestamps (${updatedFiles.length}, --ack-no-doc-change${reasonSuffix}): ${updatedFiles.join(', ')}`);
     } else {
-      logEntries.push(`Synchronized timestamp for ${updatedFiles.length} drifted concept(s): ${updatedFiles.join(', ')}.`);
+      maintainParts.push(`timestamps (${updatedFiles.length}): ${updatedFiles.join(', ')}`);
     }
   }
 
@@ -1064,18 +1066,21 @@ async function main() {
   if (fs.existsSync(indexPath)) {
     conceptsIndexed = updateIndexConcepts(indexPath, unindexedRecords);
     if (conceptsIndexed) {
-      logEntries.push(`Indexed ${unindexedRecords.length} active concept(s) in \`index.md\`: ${unindexedConcepts.join(', ')}.`);
+      maintainParts.push(`indexed (${unindexedRecords.length}): ${unindexedConcepts.join(', ')}`);
     }
     frontierDelta = updateIndexFrontier(indexPath, frontierList, documentedResources, workspaceRoot);
     indexUpdated = Boolean(frontierDelta && frontierDelta.updated);
     if (indexUpdated) {
-      logEntries.push(
-        `Synchronized workspace frontier mapping in \`index.md\` (+${frontierDelta.added} new, -${frontierDelta.removed} removed, ${frontierDelta.alreadyListed} already listed; ${frontierList.length} undocumented files mapped).`
+      maintainParts.push(
+        `frontier (+${frontierDelta.added} new, -${frontierDelta.removed} removed, ${frontierDelta.alreadyListed} already listed)`
       );
     }
   }
 
   // 3d. Record in log.md
+  if (maintainParts.length > 0) {
+    logEntries.push(`\`okf-maintain\`: ${maintainParts.join('; ')}.`);
+  }
   const logPath = path.join(bundleRoot, 'log.md');
   let logUpdated = false;
   if (logEntries.length > 0 && fs.existsSync(logPath)) {
@@ -1205,5 +1210,6 @@ module.exports = {
   updateConceptVerification,
   verifyConcepts,
   loadGitignorePatterns,
-  isAcknowledgedInBundle
+  isAcknowledgedInBundle,
+  isBoilerplateFrontierFile
 };
