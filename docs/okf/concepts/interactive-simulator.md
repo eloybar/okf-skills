@@ -6,7 +6,7 @@ resource: index.html
 tags: [simulation, onboarding, visual-brief, playground]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-03T19:08:06.324Z
+  at: 2026-12-10T13:13:07.173Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z

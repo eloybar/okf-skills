@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const TARGET_STEERING_VERSION = '1.8.2';
+const TARGET_STEERING_VERSION = '1.8.3';
 
 function compareVersions(v1, v2) {
   const parts1 = v1.split('.').map(Number);
@@ -50,7 +50,7 @@ function buildSteeringDirectivesBlock(bundleRelPath, targetVersion, skillsBase =
   const b = bundleRelPath;
   const s = skillsBase;
   return `## 📂 Knowledge Bundle / OKF
-Architecture, contracts and procedures for this repository are documented in the OKF bundle at \`${b}/\` (start at \`${b}/index.md\`). Run OKF tools from the repo root. If nested bundles exist, use the closest parent \`okf/\` of the file you are working on. At session start, run \`node ${s}okf-lint/scripts/lint.js --drift\`; if it reports drift, run \`node ${s}okf-maintain/scripts/maintain.js\`.
+Architecture, contracts and procedures for this repository are documented in the OKF bundle at \`${b}/\` (start at \`${b}/index.md\`). Run OKF tools from the repo root. If nested bundles exist, use the closest parent \`okf/\` of the file you are working on. Skip \`--drift\` on pure read-only Q&A; before planning or editing code, run \`node ${s}okf-lint/scripts/lint.js --drift\` (and \`node ${s}okf-maintain/scripts/maintain.js\` only if drift is reported).
 
 ## ⚡ Pre-Work Grounding Gate (MANDATORY)
 Before answering questions about the system, planning, or editing:
@@ -62,7 +62,7 @@ Before answering questions about the system, planning, or editing:
 ## ⚡ Pre-Completion Verification Gate (MANDATORY)
 Before reporting work complete after changing code:
 1. **Semantic Concept & Source Binding Upkeep:** update affected concepts, or create one, when you change a schema, component, API, configuration or build/deploy step, or learn a durable constraint or pattern. Bind new or changed source files in the concept's \`resource:\`/\`sources:\` frontmatter, and add a dated line to \`${b}/log.md\`.
-2. **Maintain:** \`node ${s}okf-maintain/scripts/maintain.js\` (refreshes timestamps, the \`## Not yet specified\` frontier, \`log.md\` and \`viz.html\`).
+2. **Maintain:** \`node ${s}okf-maintain/scripts/maintain.js\` (refreshes edited concept timestamps, the \`## Not yet specified\` frontier, and \`log.md\`; pass \`--viz\` to rebuild \`viz.html\`).
 3. **Lint:** \`node ${s}okf-lint/scripts/lint.js --drift\`. It must report 0 errors and 0 warnings (use \`;\` rather than \`&&\` when chaining commands in Windows PowerShell).
 
 <!-- okf-steering-version: ${targetVersion} -->`;

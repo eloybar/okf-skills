@@ -3,6 +3,7 @@ const path = require('path');
 const os = require('os');
 const { execSync } = require('child_process');
 const assert = require('assert').strict;
+const SUITE_VERSION = require('../package.json').version;
 
 // 1. Setup temporary sandbox
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'okf-lifecycle-test-'));
@@ -144,18 +145,22 @@ Authentication uses JWT tokens...
   // maintain --sync should auto-heal both files
   execSync(`node "${scripts.maintain}"`, { cwd: tempDir, stdio: 'ignore' });
   const patchedClaudeContent = fs.readFileSync(mockClaudeFile, 'utf8');
-  assert.ok(patchedClaudeContent.includes('<!-- okf-steering-version: 1.8.2 -->'), 'maintain.js should bump CLAUDE.md steering tag to 1.8.2');
+  assert.ok(patchedClaudeContent.includes(`<!-- okf-steering-version: ${SUITE_VERSION} -->`), `maintain.js should bump CLAUDE.md steering tag to ${SUITE_VERSION}`);
   assert.ok(patchedClaudeContent.includes('Semantic Concept & Source Binding Upkeep'), 'maintain.js should inject Step 1 Semantic Concept & Source Binding Upkeep in CLAUDE.md');
   assert.ok(patchedClaudeContent.includes('Model-Tier Routing'), 'maintain.js should inject Model-Tier Routing in CLAUDE.md');
   assert.ok(patchedClaudeContent.includes('Pre-Work Grounding Gate'), 'maintain.js should inject Pre-Work Gate in CLAUDE.md');
   assert.ok(patchedClaudeContent.includes('Pre-Completion Verification Gate'), 'maintain.js should inject Pre-Completion Gate in CLAUDE.md');
+  assert.ok(patchedClaudeContent.includes('Skip `--drift` on pure read-only Q&A'), 'maintain.js should scope --drift away from pure read-only Q&A in CLAUDE.md');
+  assert.ok(!patchedClaudeContent.includes('At session start, run'), 'maintain.js should remove unconditional session-start --drift mandate in CLAUDE.md');
+  assert.ok(patchedClaudeContent.includes('pass `--viz` to rebuild `viz.html`'), 'maintain.js should clarify --viz in CLAUDE.md');
 
   const patchedCursorContent = fs.readFileSync(mockCursorFile, 'utf8');
-  assert.ok(patchedCursorContent.includes('<!-- okf-steering-version: 1.8.2 -->'), 'maintain.js should bump .cursorrules steering tag to 1.8.2');
+  assert.ok(patchedCursorContent.includes(`<!-- okf-steering-version: ${SUITE_VERSION} -->`), `maintain.js should bump .cursorrules steering tag to ${SUITE_VERSION}`);
   assert.ok(patchedCursorContent.includes('Semantic Concept & Source Binding Upkeep'), 'maintain.js should inject Step 1 Semantic Concept & Source Binding Upkeep in .cursorrules');
   assert.ok(patchedCursorContent.includes('Model-Tier Routing'), 'maintain.js should inject Model-Tier Routing in .cursorrules');
   assert.ok(patchedCursorContent.includes('Pre-Work Grounding Gate'), 'maintain.js should inject Pre-Work Gate in .cursorrules');
   assert.ok(patchedCursorContent.includes('Pre-Completion Verification Gate'), 'maintain.js should inject Pre-Completion Gate in .cursorrules');
+  assert.ok(patchedCursorContent.includes('Skip `--drift` on pure read-only Q&A'), 'maintain.js should scope --drift away from pure read-only Q&A in .cursorrules');
 
   const windsurfContent = fs.readFileSync(mockWindsurfFile, 'utf8');
   assert.strictEqual(windsurfContent, '# Windsurf Rules\nNon-OKF rules content here.\n', 'Non-OKF steering file should remain untouched');
@@ -1302,14 +1307,14 @@ Body.
   fs.writeFileSync(
     winSteeringPath,
     `# Agent Steering\n\n` +
-      maintainMod.buildSteeringDirectivesBlock('okf', '1.8.2', '~/.gemini/config/skills/') +
+      maintainMod.buildSteeringDirectivesBlock('okf', SUITE_VERSION, '~/.gemini/config/skills/') +
       `\n`
   );
   const winSteeringCheck = maintainMod.inspectAndSyncSteeringFile(
     winSteeringPath,
     externalWorkspace,
     path.join(externalWorkspace, 'okf'),
-    '1.8.2',
+    SUITE_VERSION,
     true,
     { skillsRoot: simulatedSkillsRoot, homeDir: simulatedHome, platform: 'win32' }
   );
@@ -1319,7 +1324,7 @@ Body.
     winSteeringPath,
     externalWorkspace,
     path.join(externalWorkspace, 'okf'),
-    '1.8.2',
+    SUITE_VERSION,
     false,
     { skillsRoot: simulatedSkillsRoot, homeDir: simulatedHome, platform: 'win32' }
   );
@@ -2016,7 +2021,7 @@ Body.
   execSync('git config user.email "bot@test.com"', { cwd: f5Sandbox, stdio: 'ignore' });
   const f5Bundle = path.join(f5Sandbox, 'okf');
   fs.mkdirSync(path.join(f5Bundle, 'concepts'), { recursive: true });
-  fs.writeFileSync(path.join(f5Sandbox, 'CLAUDE.md'), '# Steering\n\n## Knowledge Bundle / OKF\n<!-- okf-steering-version: 1.8.2 -->\n');
+  fs.writeFileSync(path.join(f5Sandbox, 'CLAUDE.md'), `# Steering\n\n## Knowledge Bundle / OKF\n<!-- okf-steering-version: ${SUITE_VERSION} -->\n`);
   fs.writeFileSync(path.join(f5Sandbox, 'app.py'), 'print("documented")\n');
   fs.writeFileSync(path.join(f5Sandbox, 'secret_helper.py'), 'print("secret")\n');
   fs.writeFileSync(path.join(f5Sandbox, 'legacy_tool.py'), 'print("legacy")\n');
@@ -2110,7 +2115,7 @@ Body.
   execSync(`node "${scripts.maintain}"`, { cwd: f5Sandbox, env: learnEnv, stdio: 'ignore' });
   const chronoLogAfter = fs.readFileSync(chronoLogPath, 'utf8');
   const manualIdx = chronoLogAfter.indexOf('- Manual entry added earlier today.');
-  const syncIdx = chronoLogAfter.indexOf('- Synchronized workspace frontier mapping');
+  const syncIdx = chronoLogAfter.indexOf('- `okf-maintain`:');
   assert.ok(
     manualIdx !== -1 && syncIdx > manualIdx,
     'Chronological log.md must append new maintain entries at the bottom of today\'s section after earlier entries'
@@ -2644,7 +2649,7 @@ Body.
     fs.copyFileSync(path.join(repoRoot, 'install.sh'), path.join(simOriginRepo, 'install.sh'));
     for (const sk of ['okf', 'okf-maintain', 'okf-visualize', 'okf-wayfinder', 'okf-lint', 'okf-query', 'okf-learn']) {
       fs.mkdirSync(path.join(simOriginRepo, sk), { recursive: true });
-      fs.writeFileSync(path.join(simOriginRepo, sk, 'SKILL.md'), `---\nname: ${sk}\nversion: 1.8.2\n---\nFresh origin skill\n`, 'utf8');
+      fs.writeFileSync(path.join(simOriginRepo, sk, 'SKILL.md'), `---\nname: ${sk}\nversion: ${SUITE_VERSION}\n---\nFresh origin skill\n`, 'utf8');
     }
     execFileSync('git', ['add', '.'], { cwd: simOriginRepo, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'initial main'], { cwd: simOriginRepo, stdio: 'ignore' });
@@ -2657,7 +2662,7 @@ Body.
     execFileSync('git', ['add', '.'], { cwd: simLocalClone, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'local diverged commit'], { cwd: simLocalClone, stdio: 'ignore' });
 
-    fs.writeFileSync(path.join(simOriginRepo, 'okf', 'SKILL.md'), '---\nname: okf\nversion: 1.8.2\n---\nRewritten upstream commit\n', 'utf8');
+    fs.writeFileSync(path.join(simOriginRepo, 'okf', 'SKILL.md'), `---\nname: okf\nversion: ${SUITE_VERSION}\n---\nRewritten upstream commit\n`, 'utf8');
     execFileSync('git', ['add', '.'], { cwd: simOriginRepo, stdio: 'ignore' });
     execFileSync('git', ['commit', '--amend', '-m', 'rewritten upstream main'], { cwd: simOriginRepo, stdio: 'ignore' });
 
@@ -3871,6 +3876,135 @@ Body.
     'HEAD SHA advancement must automatically invalidate cached getRepoHeadTreeSet'
   );
   assert.equal(invGitCalls.filter(a => a.includes('ls-tree')).length, 3);
+
+  // Step 25: Frontier boilerplate/installer/IDE noise filtering, non-ignored directory acknowledgment,
+  // and coalesced single-line okf-maintain log.md entries
+  console.log('Step 25: Testing frontier boilerplate filtering and coalesced maintain log entries...');
+  assert.equal(maintainMod.isBoilerplateFrontierFile('App/MainForm.Designer.cs'), true);
+  assert.equal(maintainMod.isBoilerplateFrontierFile('App/Model.g.cs'), true);
+  assert.equal(maintainMod.isBoilerplateFrontierFile('api/proto.pb.go'), true);
+  assert.equal(maintainMod.isBoilerplateFrontierFile('api/schema_pb2.py'), true);
+  assert.equal(maintainMod.isBoilerplateFrontierFile('src/real_service.cs'), false);
+  assert.equal(wayfinderMod.isBoilerplateFrontierFile('App/MainForm.Designer.cs'), true);
+  assert.equal(wayfinderMod.isBoilerplateFrontierFile('src/real_service.cs'), false);
+
+  const noiseSandbox = fs.mkdtempSync(path.join(tempDir, 'frontier-noise-'));
+  execSync('git init', { cwd: noiseSandbox, stdio: 'ignore' });
+  execSync('git config user.name "Test Bot"', { cwd: noiseSandbox, stdio: 'ignore' });
+  execSync('git config user.email "bot@test.com"', { cwd: noiseSandbox, stdio: 'ignore' });
+  for (const rel of [
+    'Setup/Debug/app.msi',
+    'Setup/Release/app.msi',
+    'App/App.csproj',
+    'App/App.vdproj',
+    'App/MainForm.Designer.cs',
+    'App/Model.g.cs',
+    'App/Properties/AssemblyInfo.cs',
+    'conductor/tracks/t1/plan.md',
+    '.nuget/NuGet.targets',
+    'package-lock.json',
+    'tools/helper.ps1',
+    'src/legacy.cs',
+    'src/core_engine.cs',
+    'src/real_service.cs'
+  ]) {
+    const abs = path.join(noiseSandbox, rel);
+    fs.mkdirSync(path.dirname(abs), { recursive: true });
+    fs.writeFileSync(abs, `// fixture ${rel}\n`, 'utf8');
+  }
+  const noiseBundle = path.join(noiseSandbox, 'okf');
+  fs.mkdirSync(path.join(noiseBundle, 'concepts'), { recursive: true });
+  fs.writeFileSync(
+    path.join(noiseSandbox, 'CLAUDE.md'),
+    '# Project\n\n## Knowledge Bundle / OKF\nOld steering.\n\n<!-- okf-steering-version: 1.8.0 -->\n',
+    'utf8'
+  );
+  const pastIso = '2026-09-01T00:00:00Z';
+  const noiseConceptPath = path.join(noiseBundle, 'concepts', 'core.md');
+  fs.writeFileSync(
+    noiseConceptPath,
+    `---\ntype: Subsystem\ntitle: Core Engine\ndescription: Core engine.\nresource: src/core_engine.cs\ngenerated:\n  by: Claude/4.6\n  at: ${pastIso}\n---\n# Core\nSee \`tools/\` for helper scripts.\n`,
+    'utf8'
+  );
+  fs.writeFileSync(
+    path.join(noiseBundle, 'index.md'),
+    [
+      '---',
+      'okf_version: "0.2"',
+      '---',
+      '',
+      '# Index',
+      '',
+      '## Concepts',
+      '- [Core Engine](/concepts/core.md)',
+      '',
+      '## Not yet specified',
+      '- `Setup/Debug/app.msi` — Undocumented codebase file.',
+      '- `App/MainForm.Designer.cs` — Undocumented codebase file.',
+      '- `src/legacy.cs` — Hand-written warning.'
+    ].join('\n') + '\n',
+    'utf8'
+  );
+  fs.writeFileSync(path.join(noiseBundle, 'log.md'), '# Log\n', 'utf8');
+  execSync('git add .', { cwd: noiseSandbox, stdio: 'ignore' });
+  execSync('git commit -m "init noise sandbox"', { cwd: noiseSandbox, stdio: 'ignore' });
+
+  // Edit core_engine.cs and core.md so maintain updates steering + concept timestamp + frontier in one run
+  const noiseFutureTime = new Date(Date.now() + 5000);
+  fs.appendFileSync(path.join(noiseSandbox, 'src', 'core_engine.cs'), '// updated\n', 'utf8');
+  fs.utimesSync(path.join(noiseSandbox, 'src', 'core_engine.cs'), noiseFutureTime, noiseFutureTime);
+  fs.appendFileSync(noiseConceptPath, '\nUpdated engine notes.\n', 'utf8');
+
+  const wfNoiseOut = JSON.parse(
+    execSync(`node "${scripts.taxonomy}"`, { cwd: noiseSandbox }).toString()
+  );
+  const wfNoisePaths = wfNoiseOut.frontier.map(f => f.path);
+  assert.ok(wfNoisePaths.includes('src/real_service.cs'), 'wayfinder frontier must retain real_service.cs');
+  for (const excludedRel of [
+    'Setup/Debug/app.msi',
+    'Setup/Release/app.msi',
+    'App/App.csproj',
+    'App/App.vdproj',
+    'App/MainForm.Designer.cs',
+    'App/Model.g.cs',
+    'App/Properties/AssemblyInfo.cs',
+    'conductor/tracks/t1/plan.md',
+    '.nuget/NuGet.targets',
+    'package-lock.json'
+  ]) {
+    assert.ok(!wfNoisePaths.includes(excludedRel), `wayfinder frontier must exclude noisy file ${excludedRel}`);
+  }
+
+  assert.equal(
+    maintainMod.isAcknowledgedInBundle('tools/helper.ps1', 'See `tools/` for helper scripts.'),
+    true,
+    'isAcknowledgedInBundle must match non-ignored tools/ directory'
+  );
+
+  const noiseMaintainJson = JSON.parse(
+    execSync(`node "${scripts.maintain}" --json`, { cwd: noiseSandbox, env: learnEnv }).toString()
+  );
+  assert.equal(noiseMaintainJson.indexFrontierUpdated, true, 'maintain must self-heal stale boilerplate bullets and add real_service.cs');
+  const noiseIndexAfter = fs.readFileSync(path.join(noiseBundle, 'index.md'), 'utf8');
+  assert.ok(!noiseIndexAfter.includes('Setup/Debug/app.msi'), 'maintain must remove stale .msi bullet');
+  assert.ok(!noiseIndexAfter.includes('App/MainForm.Designer.cs'), 'maintain must remove stale Designer.cs bullet');
+  assert.ok(!noiseIndexAfter.includes('tools/helper.ps1'), 'maintain must exclude tools/helper.ps1 acknowledged via tools/');
+  assert.ok(!noiseIndexAfter.includes('package-lock.json'), 'maintain must exclude package-lock.json');
+  assert.ok(!noiseIndexAfter.includes('conductor/tracks/t1/plan.md'), 'maintain must exclude conductor/ files');
+  assert.ok(noiseIndexAfter.includes('- `src/real_service.cs` — Undocumented codebase file.'), 'maintain must keep real_service.cs in frontier');
+  assert.ok(noiseIndexAfter.includes('- `src/legacy.cs` — Hand-written warning.'), 'maintain must preserve hand-written frontier notes byte-for-byte');
+
+  const noiseLogLines = fs.readFileSync(path.join(noiseBundle, 'log.md'), 'utf8')
+    .split(/\r?\n/)
+    .filter(l => l.startsWith('- '));
+  assert.equal(noiseLogLines.length, 1, `maintain.js must coalesce steering + timestamps + frontier into 1 log line, got: ${JSON.stringify(noiseLogLines)}`);
+  assert.ok(
+    noiseLogLines[0].startsWith('- `okf-maintain`:') &&
+    noiseLogLines[0].includes('steering `CLAUDE.md`') &&
+    noiseLogLines[0].includes('timestamps (1)') &&
+    noiseLogLines[0].includes('frontier (+1 new, -2 removed,'),
+    `Coalesced log line missing expected segments: ${noiseLogLines[0]}`
+  );
 
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');

@@ -1,7 +1,7 @@
 ---
 name: okf-wayfinder
 description: Guide users in establishing and documenting new concepts in their OKF bundle through interactive, context-aware interviews.
-version: 1.8.2
+version: 1.8.3
 ---
 
 # `okf-wayfinder` Workflow
@@ -38,7 +38,7 @@ Guide the developer through creating a brand new, fully conforming OKF v0.2 conc
      - Suggested failover/review owners from `git.primaryAuthors`.
 
 4. **Conduct the Focus Interview (Type-Aware & Complexity-Scaled: 1–3 Default, Max 7)**
-   - Scale the number of targeted questions to the complexity of the concept and prompt (using structured question tools like `ask_question` / `AskUserQuestion` where appropriate) to extract tribal knowledge that static code analysis cannot infer:
+   - Scale the number of targeted questions to the complexity of the concept and prompt (using structured question tools like `ask_question` / `AskUserQuestion` where appropriate) to extract tribal knowledge that static code analysis cannot infer. Prioritize non-obvious traps, invariants, cross-system contracts, build/test quirks, and field observations — avoid padding concepts with summaries that merely restate the source code:
      - **Default / Code-Backed Concepts (1–3 questions):** Use when `--inspect` already inferred exports, imports, and lineage for a single file, utility, or straightforward module.
      - **Moderate Multi-File Subsystems, ADRs & Playbooks (4–5 questions):** Use when documenting multi-file `frontierGroups`, architectural decisions, or operational runbooks that span domain invariants, failure/retry semantics, auth boundaries, downstream consumers, and `stale_after` review cadences.
      - **High-Complexity / Greenfield / `Attested Computation` Specs (6–7 questions max, only when needed):** Use up to a hard cap of **7 questions** (grouped cleanly into 1–2 concise structured batches) only when bootstrapping greenfield architecture with no existing code or specifying a full `Attested Computation` contract (`runtime`, `parameters`, `computation`, `executor`, `attester`, data lineage, and SLA thresholds).

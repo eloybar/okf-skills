@@ -2,7 +2,7 @@
 name: okf
 description: Author and maintain Open Knowledge Format (OKF) bundles — directories of typed markdown concept files.
 disable-model-invocation: true
-version: 1.8.2
+version: 1.8.3
 ---
 
 Capture knowledge as an **OKF bundle**: a directory of markdown **concept** files, each carrying YAML **frontmatter** plus a free-form body. No SDK, no central authority — readable, diffable, portable. Spec: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
@@ -37,12 +37,12 @@ Capture knowledge as an **OKF bundle**: a directory of markdown **concept** file
      * Include a **Pre-Work Grounding Gate** instructing agents before inspecting code, planning architecture, answering system questions, or modifying files to: (1) query the bundle (`node okf-query/scripts/query.js --search <keywords>` or inspect `index.md`), (2) retrieve file/module contracts (`node okf-query/scripts/query.js --file <path>`), (3) explicitly cite consulted concepts, and (4) follow **Model-Tier Routing** (use the **High** reasoning setting of the active model during initial bundle bootstrapping, domain/architecture discovery, and implementation planning, then switch back to the **Medium** setting of that same model once the plan is laid out and approved before executing implementation tasks).
      * Include a **Pre-Completion Verification Gate** instructing agents before completing any work (keeping the active model on its **Medium** setting for post-implementation upkeep) to: (1) perform **Semantic Concept & Source Binding Upkeep** (updating affected concept prose or creating a new concept, binding all newly created or modified source files in the concept's `resource:` or `sources:` frontmatter so they graduate out of `## Not yet specified` in `index.md`, and recording a summary in `log.md`), (2) run `okf-maintain` (or `node okf-maintain/scripts/maintain.js`), and (3) run `okf-lint --drift` (or `node okf-lint/scripts/lint.js --drift`).
      * Create or update the selected steering file with a dedicated **Knowledge Bundle / OKF** section.
-     * Direct future agent sessions to first verify workspace synchronization on startup (running `okf-lint --drift` to detect drift, and `okf-maintain` to fix/sync any drift).
+     * Direct future agent sessions to skip `--drift` on pure read-only Q&A, and run `okf-lint --drift` before planning or editing code (and `okf-maintain` only if drift is reported).
      * Instruct them to locate and use the **closest parent `okf/` directory** relative to the file they are editing (falling back to the root `okf/` if no local directory exists).
      * Instruct them to ground any initial user questions about the codebase by searching the OKF bundle first (e.g., running `okf-query --search <keywords>` or checking `index.md`) before answering or planning.
      * Instruct them to run `okf-query --file <file-path>` before analyzing/editing files to pull context.
      * Instruct them to maintain the bundle post-edit by running `okf-maintain` followed by `okf-lint` to update or create concepts if they modify schemas/components/APIs, discover platform/sandbox-specific constraints (e.g., mobile WebView quirks, CORS limits, CDN blockages), improve developer utility/test pages, or learn new codebase behaviors/patterns that warrant a permanent guideline.
-     * Include the steering version tracking tag at the bottom of the section: `<!-- okf-steering-version: 1.8.2 -->`.
+     * Include the steering version tracking tag at the bottom of the section: `<!-- okf-steering-version: 1.8.3 -->`.
    - Done when the target root-level agent steering file (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, etc.) exists and contains the tailored OKF steering directives with the version tag.
 
 
@@ -117,6 +117,8 @@ Free-form markdown. Use these conventional headings when they fit, so consumers 
 - `# Computation` — the sanctioned computation block of an `Attested Computation` (when not using external `computation: <file>`)
 - `# Guardrails & Anti-Regression Checklist` — durable invariants and lessons learned from past bugs, embedded directly in the `Playbook` or `Subsystem` concept bound to those source files so `okf-query --file` surfaces them before future edits
 
+> **Signal over Summary:** Write concepts about **non-obvious, durable facts** — traps, invariants, cross-system contracts, build/test quirks, active vs. dead entry points, and field observations that cannot be inferred from a quick read of the source. Avoid authoring concepts that merely restate function signatures or line-by-line summaries of what the code already shows.
+
 ## Directory Organization & Scaling
 
 To prevent catalog clutter as the number of concepts increases, adhere to the following organization guidelines:
@@ -132,7 +134,7 @@ To prevent catalog clutter as the number of concepts increases, adhere to the fo
 Two reserved filenames, both optional — but if present, keep them current (step 4):
 
 - `index.md` — a listing of the directory's concepts, enabling progressive disclosure of a large bundle. For OKF v0.2, the root `index.md` may include `okf_version: "0.2"` in its frontmatter (no other `index.md` may contain frontmatter).
-- `log.md` — an update history, newest changes recorded chronologically. Date headings MUST use ISO 8601 `YYYY-MM-DD` form (e.g. `## 2026-08-24`).
+- `log.md` — an update history, newest changes recorded chronologically. Date headings MUST use ISO 8601 `YYYY-MM-DD` form (e.g. `## 2026-08-24`). Focus entries on engineering changes, fix rationale, and newly captured knowledge; omit prose recaps of routine mechanical upkeep (`okf-upgrade`, steering syncs, timestamp re-stamping).
 
 ## Conformance
 

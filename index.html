@@ -1211,7 +1211,7 @@
 name: okf
 description: Author and maintain Open Knowledge Format (OKF) bundles — directories of typed markdown concept files.
 disable-model-invocation: true
-version: 1.8.2
+version: 1.8.3
 ---
 
 Capture knowledge as an **OKF bundle**: a directory of markdown **concept** files, each carrying YAML **frontmatter** plus a free-form body. No SDK, no central authority — readable, diffable, portable. Spec: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
@@ -1246,12 +1246,12 @@ Capture knowledge as an **OKF bundle**: a directory of markdown **concept** file
      * Include a **Pre-Work Grounding Gate** instructing agents before inspecting code, planning architecture, answering system questions, or modifying files to: (1) query the bundle (`node okf-query/scripts/query.js --search &lt;keywords&gt;` or inspect `index.md`), (2) retrieve file/module contracts (`node okf-query/scripts/query.js --file &lt;path&gt;`), (3) explicitly cite consulted concepts, and (4) follow **Model-Tier Routing** (use the **High** reasoning setting of the active model during initial bundle bootstrapping, domain/architecture discovery, and implementation planning, then switch back to the **Medium** setting of that same model once the plan is laid out and approved before executing implementation tasks).
      * Include a **Pre-Completion Verification Gate** instructing agents before completing any work (keeping the active model on its **Medium** setting for post-implementation upkeep) to: (1) perform **Semantic Concept &amp; Source Binding Upkeep** (updating affected concept prose or creating a new concept, binding all newly created or modified source files in the concept's `resource:` or `sources:` frontmatter so they graduate out of `## Not yet specified` in `index.md`, and recording a summary in `log.md`), (2) run `okf-maintain` (or `node okf-maintain/scripts/maintain.js`), and (3) run `okf-lint --drift` (or `node okf-lint/scripts/lint.js --drift`).
      * Create or update the selected steering file with a dedicated **Knowledge Bundle / OKF** section.
-     * Direct future agent sessions to first verify workspace synchronization on startup (running `okf-lint --drift` to detect drift, and `okf-maintain` to fix/sync any drift).
+     * Direct future agent sessions to skip `--drift` on pure read-only Q&amp;A, and run `okf-lint --drift` before planning or editing code (and `okf-maintain` only if drift is reported).
      * Instruct them to locate and use the **closest parent `okf/` directory** relative to the file they are editing (falling back to the root `okf/` if no local directory exists).
      * Instruct them to ground any initial user questions about the codebase by searching the OKF bundle first (e.g., running `okf-query --search &lt;keywords&gt;` or checking `index.md`) before answering or planning.
      * Instruct them to run `okf-query --file &lt;file-path&gt;` before analyzing/editing files to pull context.
      * Instruct them to maintain the bundle post-edit by running `okf-maintain` followed by `okf-lint` to update or create concepts if they modify schemas/components/APIs, discover platform/sandbox-specific constraints (e.g., mobile WebView quirks, CORS limits, CDN blockages), improve developer utility/test pages, or learn new codebase behaviors/patterns that warrant a permanent guideline.
-     * Include the steering version tracking tag at the bottom of the section: `&lt;!-- okf-steering-version: 1.8.2 --&gt;`.
+     * Include the steering version tracking tag at the bottom of the section: `&lt;!-- okf-steering-version: 1.8.3 --&gt;`.
    - Done when the target root-level agent steering file (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, etc.) exists and contains the tailored OKF steering directives with the version tag.
 
 
@@ -1326,6 +1326,8 @@ Free-form markdown. Use these conventional headings when they fit, so consumers 
 - `# Computation` — the sanctioned computation block of an `Attested Computation` (when not using external `computation: &lt;file&gt;`)
 - `# Guardrails &amp; Anti-Regression Checklist` — durable invariants and lessons learned from past bugs, embedded directly in the `Playbook` or `Subsystem` concept bound to those source files so `okf-query --file` surfaces them before future edits
 
+&gt; **Signal over Summary:** Write concepts about **non-obvious, durable facts** — traps, invariants, cross-system contracts, build/test quirks, active vs. dead entry points, and field observations that cannot be inferred from a quick read of the source. Avoid authoring concepts that merely restate function signatures or line-by-line summaries of what the code already shows.
+
 ## Directory Organization &amp; Scaling
 
 To prevent catalog clutter as the number of concepts increases, adhere to the following organization guidelines:
@@ -1341,7 +1343,7 @@ To prevent catalog clutter as the number of concepts increases, adhere to the fo
 Two reserved filenames, both optional — but if present, keep them current (step 4):
 
 - `index.md` — a listing of the directory's concepts, enabling progressive disclosure of a large bundle. For OKF v0.2, the root `index.md` may include `okf_version: "0.2"` in its frontmatter (no other `index.md` may contain frontmatter).
-- `log.md` — an update history, newest changes recorded chronologically. Date headings MUST use ISO 8601 `YYYY-MM-DD` form (e.g. `## 2026-08-24`).
+- `log.md` — an update history, newest changes recorded chronologically. Date headings MUST use ISO 8601 `YYYY-MM-DD` form (e.g. `## 2026-08-24`). Focus entries on engineering changes, fix rationale, and newly captured knowledge; omit prose recaps of routine mechanical upkeep (`okf-upgrade`, steering syncs, timestamp re-stamping).
 
 ## Conformance
 
@@ -1393,7 +1395,7 @@ Everything else is soft guidance. When reading a bundle, degrade gracefully: tol
 ---
 name: okf-wayfinder
 description: Guide users in establishing and documenting new concepts in their OKF bundle through interactive, context-aware interviews.
-version: 1.8.2
+version: 1.8.3
 ---
 
 # `okf-wayfinder` Workflow
@@ -1430,7 +1432,7 @@ Guide the developer through creating a brand new, fully conforming OKF v0.2 conc
      - Suggested failover/review owners from `git.primaryAuthors`.
 
 4. **Conduct the Focus Interview (Type-Aware &amp; Complexity-Scaled: 1–3 Default, Max 7)**
-   - Scale the number of targeted questions to the complexity of the concept and prompt (using structured question tools like `ask_question` / `AskUserQuestion` where appropriate) to extract tribal knowledge that static code analysis cannot infer:
+   - Scale the number of targeted questions to the complexity of the concept and prompt (using structured question tools like `ask_question` / `AskUserQuestion` where appropriate) to extract tribal knowledge that static code analysis cannot infer. Prioritize non-obvious traps, invariants, cross-system contracts, build/test quirks, and field observations — avoid padding concepts with summaries that merely restate the source code:
      - **Default / Code-Backed Concepts (1–3 questions):** Use when `--inspect` already inferred exports, imports, and lineage for a single file, utility, or straightforward module.
      - **Moderate Multi-File Subsystems, ADRs &amp; Playbooks (4–5 questions):** Use when documenting multi-file `frontierGroups`, architectural decisions, or operational runbooks that span domain invariants, failure/retry semantics, auth boundaries, downstream consumers, and `stale_after` review cadences.
      - **High-Complexity / Greenfield / `Attested Computation` Specs (6–7 questions max, only when needed):** Use up to a hard cap of **7 questions** (grouped cleanly into 1–2 concise structured batches) only when bootstrapping greenfield architecture with no existing code or specifying a full `Attested Computation` contract (`runtime`, `parameters`, `computation`, `executor`, `attester`, data lineage, and SLA thresholds).
@@ -1533,7 +1535,7 @@ function scanBundleTaxonomy(dir, bundleRoot, workspaceRoot, taxonomy) {
               </div>
               <pre><code><span class="code-comment"># AGENTS.md / CLAUDE.md Content</span>
 ## 📂 Knowledge Bundle / OKF
-Architecture, contracts and procedures for this repository are documented in the OKF bundle at `docs/okf/` (start at `docs/okf/index.md`). Run OKF tools from the repo root. If nested bundles exist, use the closest parent `okf/` of the file you are working on. At session start, run `node okf-lint/scripts/lint.js --drift`; if it reports drift, run `node okf-maintain/scripts/maintain.js`.
+Architecture, contracts and procedures for this repository are documented in the OKF bundle at `docs/okf/` (start at `docs/okf/index.md`). Run OKF tools from the repo root. If nested bundles exist, use the closest parent `okf/` of the file you are working on. Skip `--drift` on pure read-only Q&amp;A; before planning or editing code, run `node okf-lint/scripts/lint.js --drift` (and `node okf-maintain/scripts/maintain.js` only if drift is reported).
 
 ## ⚡ Pre-Work Grounding Gate (MANDATORY)
 Before answering questions about the system, planning, or editing:
@@ -1545,10 +1547,10 @@ Before answering questions about the system, planning, or editing:
 ## ⚡ Pre-Completion Verification Gate (MANDATORY)
 Before reporting work complete after changing code:
 1. **Semantic Concept &amp; Source Binding Upkeep:** update affected concepts, or create one, when you change a schema, component, API, configuration or build/deploy step, or learn a durable constraint or pattern. Bind new or changed source files in the concept's `resource:`/`sources:` frontmatter, and add a dated line to `docs/okf/log.md`.
-2. **Maintain:** `node okf-maintain/scripts/maintain.js` (refreshes timestamps, the `## Not yet specified` frontier, `log.md` and `viz.html`).
+2. **Maintain:** `node okf-maintain/scripts/maintain.js` (refreshes edited concept timestamps, the `## Not yet specified` frontier, and `log.md`; pass `--viz` to rebuild `viz.html`).
 3. **Lint:** `node okf-lint/scripts/lint.js --drift`. It must report 0 errors and 0 warnings (use `;` rather than `&amp;&amp;` when chaining commands in Windows PowerShell).
 
-&lt;!-- okf-steering-version: 1.8.2 --&gt;</code></pre>
+&lt;!-- okf-steering-version: 1.8.3 --&gt;</code></pre>
             </div>
           </div>
         </div>
@@ -1587,7 +1589,7 @@ Before reporting work complete after changing code:
 ---
 name: okf-query
 description: Scan the OKF knowledge bundle to retrieve and inject relevant architectural and business context matching specific files or search queries.
-version: 1.8.2
+version: 1.8.3
 ---
 
 # `okf-query` Workflow
@@ -3182,7 +3184,7 @@ module.exports = {
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.8.2
+version: 1.8.3
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -3219,7 +3221,7 @@ node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
 ```
-The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
+The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), appends a single compact `` `okf-maintain`: `` summary line to `log.md` (recording steering, timestamp, concept-index, and frontier deltas), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
 
 &gt; **Conditional `okf-learn` Agent Trigger:** If `maintain.js` outputs a `💡 [OKF Self-Improvement]` anomaly nudge at the end of its run (e.g., reporting `query_miss`, `context_bloat`, or `slow_exec`), immediately invoke the `okf-learn` skill: bind missed workspace files into the relevant concept via `node okf-learn/scripts/learn.js --bind &lt;file&gt; --concept &lt;concept&gt;` or queue a cross-repo skill improvement note via `node okf-learn/scripts/learn.js --note "&lt;finding&gt;" --skill &lt;skill-name&gt;`.
 
@@ -3234,11 +3236,11 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 3. **Update and/or create concepts.** Edit existing affected concepts to match reality. If you identified missing concepts in Step 2, you can invoke the `okf-wayfinder` skill to guide the authoring of new concept files by interviewing the developer. In both cases: set or refresh the `generated` frontmatter block (updating `at` with the current UTC ISO timestamp using `date -u +%Y-%m-%dT%H:%M:%SZ` and setting/preserving `by` with standard actor format `&lt;producer&gt;/&lt;version&gt;`, `human:&lt;id&gt;`, or `process:&lt;id&gt;`), update `sources` if references changed, cross-link related concepts, and follow the `okf` skill guidelines for frontmatter and structure.
    - Done when every affected concept reflects the change and all new concepts are authored.
 
-4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the changes and additions. If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
+4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the engineering changes, fix rationale, and newly captured knowledge (omit prose recaps of routine mechanical upkeep, since `maintain.js` already appends a single compact `` `okf-maintain`: `` summary line). If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
    - Done when `log.md` records the change and `index.md` lists any new concept and updates the undocumented frontier list — for each reserved file the bundle uses.
 
-5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.8.2 --&gt;` or mention OKF, verify they are at version `1.8.2` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.8.2`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
-   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.8.2 --&gt;` comment.
+5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.8.3 --&gt;` or mention OKF, verify they are at version `1.8.3` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.8.3`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
+   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.8.3 --&gt;` comment.
 
 6. **Conformance gate.** Verify the bundle still conforms, per the `okf` skill.
    - Done when every non-reserved `.md` has parseable frontmatter with a non-empty `type`.
@@ -3298,7 +3300,7 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 ---
 name: okf-lint
 description: Statically analyze the OKF knowledge bundle to check conformance, link integrity, and concept drift.
-version: 1.8.2
+version: 1.8.3
 ---
 
 # `okf-lint` Workflow
@@ -3348,8 +3350,8 @@ node okf-lint/scripts/lint.js --help
 4. **Verify Attested Computations (§10)**
    - For concepts with `type: Attested Computation`, ensure `runtime` is present, verify that either a `computation` file path or an inline `# Computation` body section is provided (§10.3), and confirm that referenced local files (`computation`, `executor.resource`, `attester.resource`) exist on disk.
 
-5. **Audit Steering Notices (v1.8.2)**
-   - Audit all present agent steering files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `GEMINI.md`) in the workspace root for the current template version (`1.8.2`), confirming `Pre-Work Grounding Gate`, `Model-Tier Routing`, and `Pre-Completion Verification Gate` are present.
+5. **Audit Steering Notices (v1.8.3)**
+   - Audit all present agent steering files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `GEMINI.md`) in the workspace root for the current template version (`1.8.3`), confirming `Pre-Work Grounding Gate`, `Model-Tier Routing`, and `Pre-Completion Verification Gate` are present.
 </code></pre>
               </div>
 
@@ -3426,7 +3428,7 @@ if (gitTimeStr) {
 ---
 name: okf-visualize
 description: Generate and display an interactive Cytoscape.js HTML graph visualization for an OKF knowledge bundle. Use when the user asks to visualize, graph, view, or render an OKF bundle.
-version: 1.8.2
+version: 1.8.3
 ---
 
 # Visualizing OKF Bundles
@@ -4734,7 +4736,7 @@ hr { border: none; border-top: 1px solid #e2e8f0; margin: 14px 0; }
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.8.2
+version: 1.8.3
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -4771,7 +4773,7 @@ node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
 ```
-The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
+The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), appends a single compact `` `okf-maintain`: `` summary line to `log.md` (recording steering, timestamp, concept-index, and frontier deltas), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
 
 &gt; **Conditional `okf-learn` Agent Trigger:** If `maintain.js` outputs a `💡 [OKF Self-Improvement]` anomaly nudge at the end of its run (e.g., reporting `query_miss`, `context_bloat`, or `slow_exec`), immediately invoke the `okf-learn` skill: bind missed workspace files into the relevant concept via `node okf-learn/scripts/learn.js --bind &lt;file&gt; --concept &lt;concept&gt;` or queue a cross-repo skill improvement note via `node okf-learn/scripts/learn.js --note "&lt;finding&gt;" --skill &lt;skill-name&gt;`.
 
@@ -4786,11 +4788,11 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 3. **Update and/or create concepts.** Edit existing affected concepts to match reality. If you identified missing concepts in Step 2, you can invoke the `okf-wayfinder` skill to guide the authoring of new concept files by interviewing the developer. In both cases: set or refresh the `generated` frontmatter block (updating `at` with the current UTC ISO timestamp using `date -u +%Y-%m-%dT%H:%M:%SZ` and setting/preserving `by` with standard actor format `&lt;producer&gt;/&lt;version&gt;`, `human:&lt;id&gt;`, or `process:&lt;id&gt;`), update `sources` if references changed, cross-link related concepts, and follow the `okf` skill guidelines for frontmatter and structure.
    - Done when every affected concept reflects the change and all new concepts are authored.
 
-4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the changes and additions. If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
+4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the engineering changes, fix rationale, and newly captured knowledge (omit prose recaps of routine mechanical upkeep, since `maintain.js` already appends a single compact `` `okf-maintain`: `` summary line). If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
    - Done when `log.md` records the change and `index.md` lists any new concept and updates the undocumented frontier list — for each reserved file the bundle uses.
 
-5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.8.2 --&gt;` or mention OKF, verify they are at version `1.8.2` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.8.2`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
-   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.8.2 --&gt;` comment.
+5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.8.3 --&gt;` or mention OKF, verify they are at version `1.8.3` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.8.3`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
+   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.8.3 --&gt;` comment.
 
 6. **Conformance gate.** Verify the bundle still conforms, per the `okf` skill.
    - Done when every non-reserved `.md` has parseable frontmatter with a non-empty `type`.
@@ -4892,7 +4894,7 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.8.2
+version: 1.8.3
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -4929,7 +4931,7 @@ node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
 ```
-The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
+The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), appends a single compact `` `okf-maintain`: `` summary line to `log.md` (recording steering, timestamp, concept-index, and frontier deltas), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
 
 &gt; **Conditional `okf-learn` Agent Trigger:** If `maintain.js` outputs a `💡 [OKF Self-Improvement]` anomaly nudge at the end of its run (e.g., reporting `query_miss`, `context_bloat`, or `slow_exec`), immediately invoke the `okf-learn` skill: bind missed workspace files into the relevant concept via `node okf-learn/scripts/learn.js --bind &lt;file&gt; --concept &lt;concept&gt;` or queue a cross-repo skill improvement note via `node okf-learn/scripts/learn.js --note "&lt;finding&gt;" --skill &lt;skill-name&gt;`.
 
@@ -4944,11 +4946,11 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 3. **Update and/or create concepts.** Edit existing affected concepts to match reality. If you identified missing concepts in Step 2, you can invoke the `okf-wayfinder` skill to guide the authoring of new concept files by interviewing the developer. In both cases: set or refresh the `generated` frontmatter block (updating `at` with the current UTC ISO timestamp using `date -u +%Y-%m-%dT%H:%M:%SZ` and setting/preserving `by` with standard actor format `&lt;producer&gt;/&lt;version&gt;`, `human:&lt;id&gt;`, or `process:&lt;id&gt;`), update `sources` if references changed, cross-link related concepts, and follow the `okf` skill guidelines for frontmatter and structure.
    - Done when every affected concept reflects the change and all new concepts are authored.
 
-4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the changes and additions. If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
+4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the engineering changes, fix rationale, and newly captured knowledge (omit prose recaps of routine mechanical upkeep, since `maintain.js` already appends a single compact `` `okf-maintain`: `` summary line). If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
    - Done when `log.md` records the change and `index.md` lists any new concept and updates the undocumented frontier list — for each reserved file the bundle uses.
 
-5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.8.2 --&gt;` or mention OKF, verify they are at version `1.8.2` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.8.2`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
-   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.8.2 --&gt;` comment.
+5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.8.3 --&gt;` or mention OKF, verify they are at version `1.8.3` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.8.3`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
+   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.8.3 --&gt;` comment.
 
 6. **Conformance gate.** Verify the bundle still conforms, per the `okf` skill.
    - Done when every non-reserved `.md` has parseable frontmatter with a non-empty `type`.
@@ -5041,7 +5043,7 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 ---
 name: okf-learn
 description: Use when evaluating agent or skill performance after a coding session, when the pre-completion maintain nudge reports session telemetry anomalies, or when the user asks to learn from a conversation, fix query misses, or improve OKF concepts and skills.
-version: 1.8.2
+version: 1.8.3
 ---
 
 # `okf-learn` Workflow

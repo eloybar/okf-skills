@@ -7,7 +7,7 @@ status: stable
 tags: [synchronization, documentation, skills, simulator, readme, invariants]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-08T15:22:15.736Z
+  at: 2026-12-10T13:13:07.173Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
