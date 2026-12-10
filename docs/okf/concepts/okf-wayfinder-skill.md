@@ -7,7 +7,7 @@ tags: [wizard, onboarding, creation, documentation]
 status: stable
 generated:
   by: Antigravity/4.0
-  at: 2026-12-10T13:32:54.074Z
+  at: 2026-12-10T13:52:11.661Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z

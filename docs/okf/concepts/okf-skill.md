@@ -6,7 +6,7 @@ resource: okf/SKILL.md
 tags: [core, okf, documentation]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-10T13:33:07.553Z
+  at: 2026-12-10T13:51:56.662Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -22,4 +22,4 @@ The `okf` skill defines the Open Knowledge Format (OKF) rules for writing self-d
 - **Bundle Directory**: In this repository, it is located at `/docs/okf`.
 - **Cross-linking & Anti-Regression Checklists**: Uses bundle-relative absolute paths to form an untyped concept dependency graph, defines conventional body headings (`# Schema`, `# Examples`, `# Computation`, and `# Guardrails & Anti-Regression Checklist` for embedding lessons learned directly inside source-bound `Playbook`/`Subsystem` concepts), emphasizes **Signal over Summary** (capturing non-obvious traps, invariants, and contracts rather than restating code), and keeps `log.md` focused on engineering changes and rationale rather than routine mechanical upkeep.
 - **Directory Organization**: Outlines how to transition from a flat layout to a nested directory structure as the concept count scales (>= 10 concepts).
-- **Steering Notice (v1.9.0)**: Sets up agent steering files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `GEMINI.md`) by delegating generation/sync to `okf-maintain` (`buildSteeringDirectivesBlock` in [OKF Maintain Skill](/concepts/okf-maintain-skill.md)): conditional `--drift` (skip on pure read-only Q&A; run before planning or editing code), Pre-Work Grounding Gate (with Model-Tier Routing), and 3-step Pre-Completion Verification Gate.
+- **Steering Notice (v1.9.1)**: Sets up agent steering files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `GEMINI.md`) via `okf-maintain --sync-steering` (after user approval on existing committed files; rendered by `buildSteeringDirectivesBlock` in [OKF Maintain Skill](/concepts/okf-maintain-skill.md)): conditional `--drift` (skip on pure read-only Q&A; run before planning or editing code), Pre-Work Grounding Gate (with Model-Tier Routing), and 3-step Pre-Completion Verification Gate.

@@ -1,7 +1,7 @@
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.0
+version: 1.9.1
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` & `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -13,13 +13,14 @@ Whenever code modifications touch existing resources or introduce untracked work
 ```bash
 # 1. Standard Drift & Frontier Sync
 node okf-maintain/scripts/maintain.js --check # Audit mode: previews drift, unindexed concepts, and frontier without mutating files
-node okf-maintain/scripts/maintain.js        # Auto-syncs edited drifted concepts, frontier, steering, and log (add --viz to rebuild viz.html)
+node okf-maintain/scripts/maintain.js        # Syncs edited drifted concepts, frontier, and log (warns on outdated steering unless --sync-steering; add --viz for viz.html)
+node okf-maintain/scripts/maintain.js --sync-steering # Explicitly update outdated AGENTS.md/CLAUDE.md steering notices (after user approval)
 node okf-maintain/scripts/maintain.js --ack-no-doc-change [--ack-reason "<why>"] # Explicitly clear drift when code changes require no concept prose edit
 
-# 2. Concept Verification & Stale-After Renewal (Elevates Trust Tier to human-reviewed or machine-confirmed)
-node okf-maintain/scripts/maintain.js --verify concepts/auth.md [--by human:alice] [--stale-after 90d|2027-01-01|none]
-node okf-maintain/scripts/maintain.js --verify --all-stale [--stale-after 90d] # Re-verify all expired stale_after concepts
-node okf-maintain/scripts/maintain.js --verify --all [--by human:alice]        # Stamp verified: across all active concepts
+# 2. Concept Verification & Stale-After Renewal (default --by: process:okf-maintain -> machine-confirmed; use --by human:<id> only on explicit human sign-off)
+node okf-maintain/scripts/maintain.js --verify concepts/auth.md [--by claude-code/1.0|human:alice] [--stale-after 90d|2027-01-01|none]
+node okf-maintain/scripts/maintain.js --verify --all-stale [--by <actor>] [--stale-after 90d] # Re-verify all expired stale_after concepts
+node okf-maintain/scripts/maintain.js --verify --all [--by <actor>]        # Stamp verified: across all active concepts
 
 # 3. Lifecycle Pruning & Garbage Collection (Archives or deletes stale, deprecated, ghost, or orphaned concepts)
 node okf-maintain/scripts/maintain.js --prune --check [--stale|--deprecated|--ghosts|--orphans]
@@ -60,8 +61,8 @@ Default sync behavior:
 4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the engineering changes, fix rationale, and newly captured knowledge (omit prose recaps of routine mechanical upkeep, since `maintain.js` already appends a single compact `` `okf-maintain`: `` summary line). If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
    - Done when `log.md` records the change and `index.md` lists any new concept and updates the undocumented frontier list — for each reserved file the bundle uses.
 
-5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `<!-- okf-steering-version: 1.9.0 -->` or mention OKF, verify they are at version `1.9.0` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept & Source Binding Upkeep). If the comment is missing or references a version older than `1.9.0`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
-   - Done when all present OKF steering notices contain the correct up-to-date directives and the `<!-- okf-steering-version: 1.9.0 -->` comment.
+5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain `<!-- okf-steering-version: ... -->` or mention OKF and are older than `1.9.1` (or missing `Pre-Work Grounding Gate`, `Model-Tier Routing`, or `Pre-Completion Verification Gate`), inform the user and obtain confirmation before updating committed steering files with `node okf-maintain/scripts/maintain.js --sync-steering` (default `maintain.js` reports outdated steering without modifying it).
+   - Done when outdated steering notices are either approved and updated to `<!-- okf-steering-version: 1.9.1 -->` or reported to the user.
 
 6. **Conformance gate.** Verify the bundle still conforms, per the `okf` skill.
    - Done when every non-reserved `.md` has parseable frontmatter with a non-empty `type`.
@@ -69,7 +70,7 @@ Default sync behavior:
 ## Concept Verification, Pruning & Skill Self-Update Reference
 
 - **Verification (`--verify` & `--stale-after`):**
-  - Appends/updates `verified: [{ by: <actor>, at: <ISO-now> }]` (defaulting `--by` to `human:<git-user-slug>`) to elevate a concept's Trust Tier (`human-reviewed` for `human:<id>`, `machine-confirmed` for `<producer>/<version>` or `process:<id>`).
+  - Appends/updates `verified: [{ by: <actor>, at: <ISO-now> }]` (defaulting `--by` to `process:okf-maintain` so omitted `--by` produces `machine-confirmed`, never `human-reviewed`). Agents verifying concepts against code should pass `--by <agent>/<version>` (`machine-confirmed`) and reserve `--by human:<id>` (`human-reviewed`) strictly for explicit human sign-off.
   - Supports `--stale-after <days>d` (e.g., `90d`), explicit `YYYY-MM-DD` or ISO timestamp, or `none` (or `--clear-stale`) to remove `stale_after`. When `--verify` is run on a concept with an expired `stale_after` without `--stale-after`, it automatically rolls `stale_after` forward by `+90d`.
 - **Lifecycle Pruning (`--prune`, `okf-maintain/scripts/prune.js`):**
   - Audits (`--check` / `--dry-run`), archives (default, moving to `archive/` with `status: deprecated`), or permanently deletes (`--delete`) concepts matching `--stale` (`now >= stale_after`), `--deprecated` (`status: deprecated`), `--ghosts` (missing local `resource`/`sources`/`computation` files), or `--orphans` (0 inbound links, including transitive orphans).

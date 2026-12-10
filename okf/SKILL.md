@@ -2,7 +2,7 @@
 name: okf
 description: Author and maintain Open Knowledge Format (OKF) bundles — directories of typed markdown concept files.
 disable-model-invocation: true
-version: 1.9.0
+version: 1.9.1
 ---
 
 Capture knowledge as an **OKF bundle**: a directory of markdown **concept** files, each carrying YAML **frontmatter** plus a free-form body. No SDK, no central authority — readable, diffable, portable. Spec: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
@@ -25,7 +25,7 @@ Capture knowledge as an **OKF bundle**: a directory of markdown **concept** file
 4. **Update reserved files.** If the bundle has an `index.md`, add the new concept to it. Append a dated line to `log.md` if one exists. If bootstrapping a new bundle, ensure the root `index.md` contains the frontmatter `okf_version: 0.2`. See **Reserved files**.
    - Done when `index.md` lists the concept and `log.md` records the change — for each reserved file the bundle actually uses.
 
-5. **Steering Notice (`AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.windsurfrules` / `.clinerules` / `GEMINI.md`).** If bootstrapping a new bundle or updating an existing root-level steering file, generate/sync the canonical OKF steering block (`<!-- okf-steering-version: 1.9.0 -->`) via `node okf-maintain/scripts/maintain.js`:
+5. **Steering Notice (`AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.windsurfrules` / `.clinerules` / `GEMINI.md`).** If bootstrapping a new bundle or updating an existing root-level steering file (after user approval on existing committed steering files), generate/sync the canonical OKF steering block (`<!-- okf-steering-version: 1.9.1 -->`) via `node okf-maintain/scripts/maintain.js --sync-steering`:
    - **Target File Selection**:
      * **Claude Code**: `CLAUDE.md`
      * **Antigravity / Gemini CLI**: `AGENTS.md` (or `GEMINI.md`)
@@ -35,7 +35,7 @@ Capture knowledge as an **OKF bundle**: a directory of markdown **concept** file
      * **Knowledge Bundle / OKF**: bundle path, closest-parent `okf/` rule, and conditional `--drift` (skip on pure read-only Q&A; run before planning or editing code).
      * **Pre-Work Grounding Gate**: search (`okf-query --search`), per-file context (`okf-query --file`), cite consulted concepts, and **Model-Tier Routing** (**High** for bootstrapping/discovery/planning, **Medium** for implementation/upkeep).
      * **Pre-Completion Verification Gate**: Semantic Concept & Source Binding Upkeep, `okf-maintain` (`--viz` to rebuild `viz.html`), and `okf-lint --drift` (0 errors/warnings).
-   - Done when the target steering file contains the up-to-date OKF directives and `<!-- okf-steering-version: 1.9.0 -->`.
+   - Done when the target steering file contains the up-to-date OKF directives and `<!-- okf-steering-version: 1.9.1 -->`.
 
 
 6. **Conformance gate.** Verify the bundle still conforms. See **Conformance**.

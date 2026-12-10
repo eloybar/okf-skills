@@ -394,6 +394,7 @@ const {
   extractSearchQueryFromCommand,
   collectWorkspaceConceptHints,
   preInferWorkspaceFromRecords,
+  matchesWorkspaceFilter,
   hasConceptCitation,
   isOkfBundleReadPath,
   countCommandPreWorkQueries,
@@ -408,6 +409,29 @@ const {
   discoverTranscriptCandidates
 } = createTranscriptAnalyzer({ inferWorkspaceFromPath, getCachedBundleConcepts, isRootHygieneQueryTarget, isQueryMissResolvedInBundle });
 
+function isOkfSkillsWorkspace(dir) {
+  if (!dir) return false;
+  return (
+    fs.existsSync(path.join(dir, 'okf-maintain', 'scripts', 'maintain.js')) &&
+    fs.existsSync(path.join(dir, 'okf-query', 'scripts', 'query.js'))
+  );
+}
+
+function archiveFileBeforeClear(filePath) {
+  if (!filePath || !fs.existsSync(filePath)) return null;
+  try {
+    const content = fs.readFileSync(filePath, 'utf8');
+    if (!content.trim()) return null;
+    const ext = path.extname(filePath);
+    const base = filePath.slice(0, filePath.length - ext.length);
+    const backupPath = `${base}.prev${ext}`;
+    fs.writeFileSync(backupPath, content, 'utf8');
+    return backupPath;
+  } catch (e) {
+    return null;
+  }
+}
+
 function evaluateSkillsPerformance(options = {}) {
   const brainDir = options.brainDir || process.env.OKF_BRAIN_DIR || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain');
   const telemetryPath = options.telemetryPath;
@@ -419,10 +443,15 @@ function evaluateSkillsPerformance(options = {}) {
   const excludeConvId = options.excludeConversationId || process.env.OKF_CURRENT_CONVERSATION_ID || null;
   let targetConvId = options.conversationId || null;
 
+  const effectiveWorkspaceFilter = options.allWorkspaces
+    ? null
+    : (options.workspaceFilter || (!targetConvId && !options.brainDir && !isOkfSkillsWorkspace(workspaceRoot) ? workspaceRoot : null));
+
   const candidates = discoverTranscriptCandidates({
     brainDir: options.brainDir || process.env.OKF_BRAIN_DIR || null,
     excludeConversationId: excludeConvId,
-    resetAtMs
+    resetAtMs,
+    workspaceFilter: effectiveWorkspaceFilter
   });
 
   if (!targetConvId && candidates.length > 0) {
@@ -449,6 +478,9 @@ function evaluateSkillsPerformance(options = {}) {
         for (const line of rawTel.split(/\r?\n/)) {
           if (!line.trim()) continue;
           const ev = JSON.parse(line);
+          if (effectiveWorkspaceFilter && !matchesWorkspaceFilter(ev.workspaceRoot, effectiveWorkspaceFilter)) {
+            continue;
+          }
           telemetry.totalEvents++;
           telemetry.bySkill[ev.skill] = (telemetry.bySkill[ev.skill] || 0) + 1;
           const anoms = Array.isArray(ev.anomalies) ? ev.anomalies : [];
@@ -693,6 +725,8 @@ Modes:
 
 Options:
   --bundle <path>                  Custom OKF bundle path (default: 'docs/okf' or 'okf').
+  --workspace <path>               Filter --latest / --recent and telemetry to a specific workspace path.
+  --all-workspaces                 Discover transcripts across all workspaces (default outside okf-skills is current workspace).
   --brain-dir <path>               Custom transcript root directory.
   --exclude <conversation-id>      Exclude a specific conversation ID from --latest / --recent discovery.
   --json                           Emit structured JSON report.
@@ -727,11 +761,15 @@ function main() {
 
   if (args.includes('--reset')) {
     const resetAt = new Date().toISOString();
+    let archivedTelemetryPath = null;
+    let archivedLearningsPath = null;
     try {
       const dir = path.dirname(telPath);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      archivedTelemetryPath = archiveFileBeforeClear(telPath);
       fs.writeFileSync(telPath, '', 'utf8');
       if (fs.existsSync(learningsPath)) {
+        archivedLearningsPath = archiveFileBeforeClear(learningsPath);
         fs.writeFileSync(learningsPath, '', 'utf8');
       }
       const stateDir = path.dirname(statePath);
@@ -739,9 +777,21 @@ function main() {
       fs.writeFileSync(statePath, JSON.stringify({ resetAt }, null, 2) + '\n', 'utf8');
     } catch (e) {}
     if (isJson) {
-      console.log(JSON.stringify({ success: true, reset: true, resetAt, telemetryPath: telPath, learningsPath, statePath }, null, 2));
+      console.log(JSON.stringify({
+        success: true,
+        reset: true,
+        resetAt,
+        telemetryPath: telPath,
+        learningsPath,
+        archivedTelemetryPath,
+        archivedLearningsPath,
+        statePath
+      }, null, 2));
     } else {
-      console.log('✓ OKF telemetry log, skill learnings queue, and session history watermark cleared.');
+      const backupMsg = archivedTelemetryPath || archivedLearningsPath
+        ? ' (archived prior logs to .prev.jsonl)'
+        : '';
+      console.log(`✓ OKF telemetry log, skill learnings queue, and session history watermark cleared${backupMsg}.`);
     }
     return;
   }
@@ -824,7 +874,8 @@ function main() {
       '--note',
       '--skill',
       '--category',
-      '--exclude'
+      '--exclude',
+      '--workspace'
     ]);
     for (let i = 0; i < args.length; i++) {
       if (flagsWithVal.has(args[i])) {
@@ -844,11 +895,18 @@ function main() {
 
   const brainIdx = args.indexOf('--brain-dir');
   const brainDir = (brainIdx !== -1 && args[brainIdx + 1]) ? path.resolve(args[brainIdx + 1]) : undefined;
+  const allWorkspaces = args.includes('--all-workspaces');
+  const wsFlagIdx = args.indexOf('--workspace');
+  const explicitWorkspaceFilter = (wsFlagIdx !== -1 && args[wsFlagIdx + 1] && !args[wsFlagIdx + 1].startsWith('--'))
+    ? path.resolve(args[wsFlagIdx + 1])
+    : undefined;
   const report = evaluateSkillsPerformance({
     conversationId,
     excludeConversationId,
     recentLimit,
     brainDir,
+    allWorkspaces,
+    workspaceFilter: explicitWorkspaceFilter,
     telemetryPath: telPath,
     skillLearningsPath: learningsPath,
     statePath,
