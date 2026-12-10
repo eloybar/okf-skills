@@ -124,6 +124,15 @@ const SHARED_CORE_BLOCKS = [
       'okf-lint/scripts/lint.js',
       'okf-maintain/scripts/lib/git-drift.js'
     ]
+  },
+  {
+    name: 'frontier-filter',
+    beginMarker: '// === BEGIN OKF SHARED FRONTIER FILTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===',
+    endMarker: '// === END OKF SHARED FRONTIER FILTER CORE ===',
+    targets: [
+      'okf-maintain/scripts/lib/frontier.js',
+      'okf-wayfinder/scripts/wayfinder_taxonomy.js'
+    ]
   }
 ];
 

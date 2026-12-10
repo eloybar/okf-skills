@@ -4009,6 +4009,90 @@ Body.
     `Coalesced log line missing expected segments: ${noiseLogLines[0]}`
   );
 
+  // Step 26: okf-query --log / --include-log, okf-learn read-only Q&A gate alignment, and bundle concept size hygiene
+  console.log('Step 26: Testing okf-query --log/--include-log and okf-learn read-only gate alignment...');
+  const logQuerySandbox = fs.mkdtempSync(path.join(tempDir, 'log-query-'));
+  const logQueryBundle = path.join(logQuerySandbox, 'docs', 'okf');
+  fs.mkdirSync(path.join(logQueryBundle, 'concepts'), { recursive: true });
+  fs.writeFileSync(path.join(logQueryBundle, 'index.md'), '---\nokf_version: "0.2"\n---\n# Index\n- [Core](/concepts/core.md)\n', 'utf8');
+  fs.writeFileSync(
+    path.join(logQueryBundle, 'concepts', 'core.md'),
+    '---\ntype: Subsystem\ntitle: Core Subsystem\ndescription: Core runtime.\nresource: src/core.js\n---\n# Core\nHandles core runtime.\n',
+    'utf8'
+  );
+  fs.writeFileSync(
+    path.join(logQueryBundle, 'log.md'),
+    [
+      '# Change Log',
+      '',
+      'Newest entries at the bottom.',
+      '',
+      '## 2026-08-01',
+      '- Initial core setup.',
+      '',
+      '## 2026-09-15',
+      '- Fixed quorum_failover_trap when secondary node restarts mid-handshake.',
+      '',
+      '## 2026-11-20',
+      '- Added core health metric.'
+    ].join('\n') + '\n',
+    'utf8'
+  );
+
+  const recentLogOut = execSync(`node "${scripts.query}" --log 2`, { cwd: logQuerySandbox }).toString();
+  assert.ok(recentLogOut.includes('=== OKF RECENT LOG (2 date(s)) ==='), 'query --log 2 must print recent log header');
+  assert.ok(
+    recentLogOut.indexOf('## 2026-11-20') !== -1 &&
+    recentLogOut.indexOf('## 2026-09-15') !== -1 &&
+    recentLogOut.indexOf('## 2026-11-20') < recentLogOut.indexOf('## 2026-09-15'),
+    'query --log 2 must order newest dates first'
+  );
+  assert.ok(!recentLogOut.includes('## 2026-08-01'), 'query --log 2 must omit older sections beyond N=2');
+
+  const searchWithLogOut = execSync(`node "${scripts.query}" --search "core" --include-log`, { cwd: logQuerySandbox }).toString();
+  assert.ok(searchWithLogOut.includes('=== OKF CONTEXT BLOCK'), 'query --search --include-log must return matching concepts');
+  assert.ok(searchWithLogOut.includes('=== MATCHING LOG ENTRIES'), 'query --search --include-log must append matching log entries');
+
+  const logOnlyTelPath = path.join(tempDir, 'log-query-tel.jsonl');
+  const logOnlyOut = execSync(`node "${scripts.query}" --search "quorum_failover_trap" --include-log`, {
+    cwd: logQuerySandbox,
+    env: { ...process.env, OKF_TELEMETRY_PATH: logOnlyTelPath, OKF_DISABLE_TELEMETRY: '0' }
+  }).toString();
+  assert.ok(logOnlyOut.includes('=== MATCHING LOG ENTRIES') && logOnlyOut.includes('quorum_failover_trap'), 'query --search --include-log must fall back to matching log entries when 0 concepts match');
+  const logOnlyTelLines = fs.readFileSync(logOnlyTelPath, 'utf8').trim().split(/\r?\n/).map(l => JSON.parse(l));
+  const lastLogTel = logOnlyTelLines[logOnlyTelLines.length - 1];
+  assert.ok(lastLogTel.matchCount >= 1 && !lastLogTel.anomalies.includes('query_miss'), 'log-only --include-log hit must not emit query_miss telemetry');
+
+  // Verify okf-learn read-only Q&A sessionStartLint exemption & cd .../okf shell read grounding
+  const roClaudeBrain = path.join(tempDir, 'ro-claude-brain');
+  const roClaudeProj = path.join(roClaudeBrain, 'projects', 'workspace-webapp');
+  fs.mkdirSync(roClaudeProj, { recursive: true });
+  const roSessionId = '00000000-0000-4000-8000-0000000000f1';
+  const roRecords = [
+    { type: 'user', timestamp: '2026-11-20T10:00:00Z', cwd: '/workspace/webapp', sessionId: roSessionId, message: { role: 'user', content: 'How does auth work?' } },
+    { type: 'assistant', timestamp: '2026-11-20T10:00:02Z', sessionId: roSessionId, message: { id: 'ro-m1', role: 'assistant', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'cd "/workspace/webapp/okf" && ls && head -c 4000 index.md' } }] } },
+    { type: 'user', timestamp: '2026-11-20T10:00:03Z', sessionId: roSessionId, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu1', content: '# OKF Index' }] } },
+    { type: 'assistant', timestamp: '2026-11-20T10:00:05Z', sessionId: roSessionId, message: { id: 'ro-m2', role: 'assistant', content: [{ type: 'text', text: 'Per webapp/okf/overview.md, tokens expire in 15m.' }] } },
+    { type: 'user', timestamp: '2026-11-20T10:01:00Z', sessionId: roSessionId, message: { role: 'user', content: 'Got it, thanks.' } },
+    { type: 'assistant', timestamp: '2026-11-20T10:01:02Z', sessionId: roSessionId, message: { id: 'ro-m3', role: 'assistant', content: [{ type: 'text', text: 'Happy to help.' }] } }
+  ];
+  fs.writeFileSync(path.join(roClaudeProj, `${roSessionId}.jsonl`), roRecords.map(r => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+  const roEval = JSON.parse(
+    execSync(`node "${scripts.learn}" ${roSessionId} --brain-dir "${roClaudeBrain}" --json`, {
+      cwd: tempDir,
+      env: { ...learnEnv, OKF_TELEMETRY_PATH: path.join(tempDir, 'empty-ro-tel.jsonl') }
+    }).toString()
+  );
+  assert.equal(roEval.conversation.gateCompliance.sessionStartLint, true, 'Read-only Q&A session without file edits must satisfy sessionStartLint');
+  assert.equal(roEval.conversation.gateCompliance.preWorkQueries, 1, 'cd .../okf && head index.md must count toward preWorkQueries');
+  assert.ok(roEval.conversation.gateCompliance.conceptCitations >= 1, 'Citation of webapp/okf/overview.md must count toward conceptCitations');
+  assert.equal(roEval.conversation.gateCompliance.preCompletionMaintain, true, 'Read-only Q&A session must satisfy preCompletionMaintain');
+  assert.equal(roEval.conversation.gateCompliance.scorePercent, 100, 'Read-only Q&A session with bundle read + citation must score 100%');
+
+  const maintainConceptBody = fs.readFileSync(path.resolve(__dirname, '../docs/okf/concepts/okf-maintain-skill.md'), 'utf8')
+    .replace(/^---[\s\S]*?---\r?\n?/, '');
+  assert.ok(maintainConceptBody.length < 12000, `docs/okf/concepts/okf-maintain-skill.md body must stay under 12KB (got ${maintainConceptBody.length} chars)`);
+
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');
   console.log('✓ Skill self-improvement telemetry, pre-completion nudge, and --evaluate transcript analyzer verified.');

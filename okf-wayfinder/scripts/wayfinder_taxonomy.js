@@ -416,6 +416,7 @@ function scanBundleTaxonomy(
   return taxonomy;
 }
 
+// === BEGIN OKF SHARED FRONTIER FILTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 const IGNORED_FRONTIER_EXTENSIONS = new Set([
   '.pyc', '.pyo', '.pyd', '.dll', '.exe', '.so', '.dylib',
   '.class', '.o', '.obj', '.a', '.lib', '.pdb',
@@ -429,6 +430,23 @@ const IGNORED_FRONTIER_EXTENSIONS = new Set([
   '.csproj', '.vbproj', '.fsproj', '.vcxproj', '.vdproj', '.sln', '.suo', '.user', '.resx', '.filters'
 ]);
 
+const IGNORED_FRONTIER_FILES = new Set([
+  'skills-lock.json', '.gitignore', 'license', 'readme.md',
+  'agents.md', 'claude.md', 'gemini.md',
+  '.cursorrules', '.windsurfrules', '.clinerules',
+  'package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb',
+  'cargo.lock', 'poetry.lock', 'composer.lock', 'gemfile.lock',
+  'assemblyinfo.cs', 'assemblyinfo.vb', 'globalassemblyinfo.cs'
+]);
+
+const IGNORED_FRONTIER_DIRS = new Set([
+  '.git', 'node_modules', '.agents', '.claude', '.gemini', 'agent', 'docs',
+  'tmp', 'temp', 'scratch', '.scratch', '.idea', '.vscode', '.superpowers', '__pycache__',
+  '.pytest_cache', '.mypy_cache', '.ruff_cache', '.venv', 'venv',
+  'dist', 'build', 'coverage', '.next', 'target', 'bin', 'obj',
+  'Debug', 'Release', '.nuget', 'conductor', '.conductor', '.cursor', '.windsurf', '.cline'
+]);
+
 function isBoilerplateFrontierFile(relPath) {
   const norm = String(relPath || '').replace(/\\/g, '/');
   return (
@@ -438,36 +456,13 @@ function isBoilerplateFrontierFile(relPath) {
 }
 
 function isHashedBuildAsset(relPath) {
-  const norm = relPath.replace(/\\/g, '/');
-  if (/(?:^|\/)assets\/[^/]+-[a-zA-Z0-9_-]{6,}\.(?:js|mjs|cjs|css)$/i.test(norm)) return true;
+  const norm = String(relPath || '').replace(/\\/g, '/');
   if (/\.bundle\.(?:js|css)$/i.test(norm) || /\.min\.(?:js|css)$/i.test(norm)) return true;
-  return false;
+  const m = norm.match(/(?:^|\/)assets\/([a-zA-Z0-9_.-]+?)-([a-zA-Z0-9_-]{8,})(\.(?:js|mjs|cjs|css))$/i);
+  if (!m) return false;
+  const hash = m[2];
+  return /\d/.test(hash) || (/[a-z]/.test(hash) && /[A-Z]/.test(hash));
 }
-
-const IGNORED_FRONTIER_FILES = new Set([
-  'skills-lock.json',
-  '.gitignore',
-  'license',
-  'readme.md',
-  'agents.md',
-  'claude.md',
-  'gemini.md',
-  '.cursorrules',
-  '.windsurfrules',
-  '.clinerules',
-  'package-lock.json',
-  'yarn.lock',
-  'pnpm-lock.yaml',
-  'bun.lock',
-  'bun.lockb',
-  'cargo.lock',
-  'poetry.lock',
-  'composer.lock',
-  'gemfile.lock',
-  'assemblyinfo.cs',
-  'assemblyinfo.vb',
-  'globalassemblyinfo.cs'
-]);
 
 function compileGitignorePattern(rawLine) {
   const line = String(rawLine || '').trim();
@@ -539,9 +534,6 @@ function compileGitignorePattern(rawLine) {
   }
 }
 
-/**
- * Reads .gitignore files up to the enclosing Git root and compiles patterns to RegExp rules.
- */
 function loadGitignorePatterns(workspaceRoot) {
   const patterns = [];
   const dirsToCheck = [];
@@ -597,6 +589,7 @@ function isCoveredByResource(relPath, fullPath, documentedResources) {
   }
   return false;
 }
+// === END OKF SHARED FRONTIER FILTER CORE ===
 
 /**
  * Recursively scans the workspace to find files that do not have associated concepts.
@@ -609,17 +602,10 @@ function scanWorkspace(dir, workspaceRoot, documentedResources, results = [], gi
   }
   
   const files = fs.readdirSync(dir);
-  const ignores = [
-    '.git', 'node_modules', '.agents', '.claude', '.gemini', 'agent', 'docs',
-    'tmp', 'temp', 'scratch', '.scratch', '.idea', '.vscode', '.superpowers', '__pycache__',
-    '.pytest_cache', '.mypy_cache', '.ruff_cache', '.venv', 'venv',
-    'dist', 'build', 'coverage', '.next', 'target', 'bin', 'obj',
-    'Debug', 'Release', '.nuget', 'conductor', '.conductor', '.cursor', '.windsurf', '.cline'
-  ];
   const normBundleRoot = bundleRoot ? path.resolve(bundleRoot).toLowerCase() : null;
   
   for (const file of files) {
-    if (ignores.includes(file)) continue;
+    if (IGNORED_FRONTIER_DIRS.has(file)) continue;
     
     const fullPath = path.join(dir, file);
     const relPath = path.relative(workspaceRoot, fullPath).replace(/\\/g, '/');

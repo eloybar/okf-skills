@@ -1,8 +1,18 @@
 const fs = require('fs');
 const path = require('path');
 const { execSync, execFileSync } = require('child_process');
-const https = require('https');
 const os = require('os');
+const {
+  stripCodeFromBody,
+  extractLinks,
+  extractFootnoteRefs,
+  isReservedBundleFile
+} = require('./lib/link-parser.js');
+const {
+  compareVersions,
+  checkSkillsVersion,
+  auditSteeringNotices
+} = require('./lib/steering-audit.js');
 
 // === BEGIN OKF SHARED TELEMETRY CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function resolveTelemetryPath(args = []) {
@@ -298,41 +308,6 @@ function parseFrontmatter(content) {
   return result;
 }
 // === END OKF SHARED FRONTMATTER CORE ===
-
-function stripCodeFromBody(content) {
-  return content
-    .replace(/^---[\s\S]*?---\r?\n?/, '')
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/`[^`\r\n]+`/g, '');
-}
-
-function extractLinks(content) {
-  const stripped = content
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/`[^`\r\n]*\]\([^`\r\n]*`/g, '');
-
-  const links = [];
-  const linkRe = /\[([^\]]*)\]\(([^)\s]+\.md)(?:#[A-Za-z0-9_\-]*)?\)/g;
-  let match;
-  while ((match = linkRe.exec(stripped)) !== null) {
-    links.push({
-      label: match[1].replace(/`/g, '').trim(),
-      target: match[2]
-    });
-  }
-  return links;
-}
-
-function extractFootnoteRefs(content) {
-  const stripped = stripCodeFromBody(content);
-  const refs = new Set();
-  const fnRe = /\[\^([A-Za-z0-9_-]+)\](?!:)/g;
-  let match;
-  while ((match = fnRe.exec(stripped)) !== null) {
-    refs.add(match[1]);
-  }
-  return Array.from(refs);
-}
 
 // === BEGIN OKF SHARED GIT DRIFT CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 const gitModifiedCache = new Map();
@@ -871,15 +846,6 @@ function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null)
 }
 // === END OKF SHARED RESOURCE PATH CORE ===
 
-function isReservedBundleFile(filePath, bundleRoot) {
-  if (!filePath || !bundleRoot) return false;
-  const absFile = path.resolve(filePath).toLowerCase();
-  const absBundle = path.resolve(bundleRoot).toLowerCase();
-  if (!absFile.startsWith(absBundle + path.sep)) return false;
-  const base = path.basename(absFile);
-  return base === 'log.md' || base === 'index.md' || base === 'viz.html';
-}
-
 const FRONTIER_EXTENSIONS = new Set([
   '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs',
   '.py', '.go', '.rs', '.java', '.kt', '.swift',
@@ -1206,89 +1172,7 @@ function scanAndLint(dir, bundleRoot, workspaceRoot, checkDrift, strictLinks = f
   return results;
 }
 
-const INSTALLED_VERSION = '1.8.3';
-
-function compareVersions(v1, v2) {
-  const parts1 = v1.split('.').map(Number);
-  const parts2 = v2.split('.').map(Number);
-  for (let i = 0; i < Math.max(parts1.length, parts2.length); i++) {
-    const p1 = parts1[i] || 0;
-    const p2 = parts2[i] || 0;
-    if (p1 > p2) return 1;
-    if (p1 < p2) return -1;
-  }
-  return 0;
-}
-
-function printVersionWarning(latestVersion) {
-  console.warn(`\n[okf-lint] ⚠️ Warning: Your installed OKF skills (v${INSTALLED_VERSION}) are out of date.`);
-  console.warn(`Latest version on GitHub is v${latestVersion}.`);
-  console.warn(`To update, please run the installer script:`);
-  console.warn(`  Windows (PowerShell): powershell -ExecutionPolicy Bypass -File .\\install.ps1 -Agent All`);
-  console.warn(`  macOS/Linux (Bash):   bash ./install.sh`);
-  console.warn(`----------------------------------------\n`);
-}
-
-function checkSkillsVersion() {
-  return new Promise((resolve) => {
-    const cachePath = path.join(os.homedir(), '.okf-skills-version-cache.json');
-    let cache = { lastChecked: 0, latestVersion: INSTALLED_VERSION };
-    
-    try {
-      if (fs.existsSync(cachePath)) {
-        cache = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
-      }
-    } catch (e) {}
-
-    const oneDayMs = 24 * 60 * 60 * 1000;
-    if (Date.now() - cache.lastChecked < oneDayMs) {
-      if (compareVersions(cache.latestVersion, INSTALLED_VERSION) > 0) {
-        printVersionWarning(cache.latestVersion);
-      }
-      return resolve();
-    }
-
-    // Fetch latest version from GitHub package.json
-    const url = 'https://raw.githubusercontent.com/eloybar/okf-skills/main/package.json';
-    const req = https.get(url, { timeout: 1500 }, (res) => {
-      if (res.statusCode !== 200) {
-        return resolve();
-      }
-      let data = '';
-      res.on('data', chunk => data += chunk);
-      res.on('end', () => {
-        let latestVersion = null;
-        try {
-          const pkg = JSON.parse(data);
-          if (pkg && pkg.version) latestVersion = pkg.version;
-        } catch (e) {
-          const match = data.match(/"version":\s*"([0-9.]+)"/) || data.match(/version:\s*([0-9.]+)/);
-          if (match) latestVersion = match[1].trim();
-        }
-        cache.lastChecked = Date.now();
-        if (latestVersion) {
-          cache.latestVersion = latestVersion;
-          if (compareVersions(latestVersion, INSTALLED_VERSION) > 0) {
-            printVersionWarning(latestVersion);
-          }
-        }
-        try {
-          fs.writeFileSync(cachePath, JSON.stringify(cache), 'utf8');
-        } catch (e) {}
-        resolve();
-      });
-    });
-
-    req.on('error', () => {
-      resolve();
-    });
-
-    req.on('timeout', () => {
-      req.destroy();
-      resolve();
-    });
-  });
-}
+const INSTALLED_VERSION = '1.9.0';
 
 function printHelp() {
   console.log(`
@@ -1313,7 +1197,7 @@ async function main() {
   }
   const outputJson = args.includes('--json');
   if (!outputJson && process.env.OKF_INTERNAL_CALL !== '1') {
-    await checkSkillsVersion();
+    await checkSkillsVersion(INSTALLED_VERSION);
   }
   const checkDrift = args.includes('--drift');
   const strictLinks = args.includes('--strict-links') || args.includes('--strict');
@@ -1342,44 +1226,8 @@ async function main() {
 
   const results = scanAndLint(bundleRoot, bundleRoot, workspaceRoot, checkDrift, strictLinks);
 
-  const TARGET_STEERING_VERSION = '1.8.3';
-  // Check steering notice files for outdated templates across all supported agents
-  const steeringFilesToCheck = ['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.windsurfrules', '.clinerules', 'GEMINI.md'];
-  for (const sName of steeringFilesToCheck) {
-    const sPath = path.join(workspaceRoot, sName);
-    if (fs.existsSync(sPath)) {
-      try {
-        const steeringContent = fs.readFileSync(sPath, 'utf8');
-        if (steeringContent.includes('Knowledge Bundle') ||
-            steeringContent.includes('okf-maintain') ||
-            steeringContent.includes('okf-steering-version') ||
-            steeringContent.includes('Open Knowledge Format') ||
-            steeringContent.includes('Steering Notice')) {
-          const versionMatch = steeringContent.match(/<!-- okf-steering-version:\s*([0-9.]+)\s*-->/);
-          let isOutdated = false;
-
-          if (versionMatch) {
-            const steeringVersion = versionMatch[1].trim();
-            if (compareVersions(steeringVersion, TARGET_STEERING_VERSION) < 0) {
-              isOutdated = true;
-            }
-          } else {
-            isOutdated = true;
-          }
-
-          if (!steeringContent.includes('Pre-Completion Verification Gate') ||
-              !steeringContent.includes('Pre-Work Grounding Gate') ||
-              !steeringContent.includes('Model-Tier Routing')) {
-            isOutdated = true;
-          }
-
-          if (isOutdated) {
-            results.warnings.push(`[${sName}] Warning: Steering notice appears to be outdated or missing the Pre-Work Gate / Pre-Completion Gate / version tag (expected version ${TARGET_STEERING_VERSION}). Run okf-maintain to sync.`);
-          }
-        }
-      } catch (e) {}
-    }
-  }
+  const TARGET_STEERING_VERSION = '1.9.0';
+  results.warnings.push(...auditSteeringNotices(workspaceRoot, TARGET_STEERING_VERSION));
 
   const durationMs = Date.now() - startTime;
   const driftCount = results.warnings.filter(w => w.includes('Concept drift detected') || w.includes('[Drift Warning]')).length;

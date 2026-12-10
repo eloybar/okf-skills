@@ -6,7 +6,7 @@ resource: okf/SKILL.md
 tags: [core, okf, documentation]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-10T13:12:53.894Z
+  at: 2026-12-10T13:33:07.553Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -22,4 +22,4 @@ The `okf` skill defines the Open Knowledge Format (OKF) rules for writing self-d
 - **Bundle Directory**: In this repository, it is located at `/docs/okf`.
 - **Cross-linking & Anti-Regression Checklists**: Uses bundle-relative absolute paths to form an untyped concept dependency graph, defines conventional body headings (`# Schema`, `# Examples`, `# Computation`, and `# Guardrails & Anti-Regression Checklist` for embedding lessons learned directly inside source-bound `Playbook`/`Subsystem` concepts), emphasizes **Signal over Summary** (capturing non-obvious traps, invariants, and contracts rather than restating code), and keeps `log.md` focused on engineering changes and rationale rather than routine mechanical upkeep.
 - **Directory Organization**: Outlines how to transition from a flat layout to a nested directory structure as the concept count scales (>= 10 concepts).
-- **Steering Notice (v1.8.3)**: Sets up agent steering files (e.g. `AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `GEMINI.md`) with conditional `--drift` checks (skipping pure read-only Q&A and running before planning or editing code), mandatory Pre-Work Grounding Gates (including Step 4: Model-Tier Routing, directing agents to use the **High** reasoning setting during bundle bootstrapping, domain discovery, and planning, then switch back to **Medium** for implementation) and 3-step Pre-Completion Verification Gates on the **Medium** setting (Step 1: Semantic Concept & Source Binding Upkeep, Step 2: Maintain, Step 3: Lint), rendered by the concise template in [OKF Maintain Skill](/concepts/okf-maintain-skill.md).
+- **Steering Notice (v1.9.0)**: Sets up agent steering files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `GEMINI.md`) by delegating generation/sync to `okf-maintain` (`buildSteeringDirectivesBlock` in [OKF Maintain Skill](/concepts/okf-maintain-skill.md)): conditional `--drift` (skip on pure read-only Q&A; run before planning or editing code), Pre-Work Grounding Gate (with Model-Tier Routing), and 3-step Pre-Completion Verification Gate.

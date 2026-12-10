@@ -18,5 +18,5 @@ Before reporting work complete after changing code:
 2. **Maintain:** `node okf-maintain/scripts/maintain.js` (refreshes edited concept timestamps, the `## Not yet specified` frontier, and `log.md`; pass `--viz` to rebuild `viz.html`).
 3. **Lint:** `node okf-lint/scripts/lint.js --drift`. It must report 0 errors and 0 warnings (use `;` rather than `&&` when chaining commands in Windows PowerShell).
 
-<!-- okf-steering-version: 1.8.3 -->
+<!-- okf-steering-version: 1.9.0 -->
 

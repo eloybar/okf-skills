@@ -655,7 +655,7 @@ function evaluateSkillsPerformance(options = {}) {
     recommendations.push({
       priority: 'HIGH',
       category: 'gate-compliance',
-      message: `OKF Steering Gate compliance was ${conversation.gateCompliance.scorePercent}%. Ensure session-start lint, pre-work query, concept citations, and pre-completion maintain run in every task.`
+      message: `OKF Steering Gate compliance was ${conversation.gateCompliance.scorePercent}%. Ensure pre-edit lint --drift, pre-work query, concept citations, and pre-completion maintain run when modifying code.`
     });
   }
   if (recommendations.length === 0) {

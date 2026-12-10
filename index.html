@@ -1211,7 +1211,7 @@
 name: okf
 description: Author and maintain Open Knowledge Format (OKF) bundles — directories of typed markdown concept files.
 disable-model-invocation: true
-version: 1.8.3
+version: 1.9.0
 ---
 
 Capture knowledge as an **OKF bundle**: a directory of markdown **concept** files, each carrying YAML **frontmatter** plus a free-form body. No SDK, no central authority — readable, diffable, portable. Spec: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
@@ -1234,25 +1234,17 @@ Capture knowledge as an **OKF bundle**: a directory of markdown **concept** file
 4. **Update reserved files.** If the bundle has an `index.md`, add the new concept to it. Append a dated line to `log.md` if one exists. If bootstrapping a new bundle, ensure the root `index.md` contains the frontmatter `okf_version: 0.2`. See **Reserved files**.
    - Done when `index.md` lists the concept and `log.md` records the change — for each reserved file the bundle actually uses.
 
-5. **Steering Notice (AGENTS.md / CLAUDE.md / .cursorrules / .windsurfrules / .clinerules / GEMINI.md).** If bootstrapping a new bundle or if repository root-level agent steering files do not mention the OKF bundle, create or update the appropriate agent configuration file depending on the active CLI/agent environment:
-   - **Detection**:
-     * If the executing agent environment is **Claude Code** (e.g., command is `claude`, or environment variables/tools like `AskUserQuestion` indicate Claude Code), target **`CLAUDE.md`**.
-     * If the executing agent environment is **Google Antigravity / Gemini CLI** (e.g., command is `agy`, or tools like `ask_permission`/`ask_question` indicate Antigravity), target **`AGENTS.md`** (or **`GEMINI.md`** if preferred).
-     * If the environment is **Cursor IDE**, target **`.cursorrules`** or **`AGENTS.md`**.
-     * If the environment is **Windsurf**, target **`.windsurfrules`** or **`AGENTS.md`**.
-     * If the environment is **Cline / Roo Code**, target **`.clinerules`** or **`AGENTS.md`**.
-     * Otherwise (e.g. Codex, OpenHands, general agents), default to creating **`AGENTS.md`**.
-   - **Content**: 
-     * Include a **Pre-Work Grounding Gate** instructing agents before inspecting code, planning architecture, answering system questions, or modifying files to: (1) query the bundle (`node okf-query/scripts/query.js --search &lt;keywords&gt;` or inspect `index.md`), (2) retrieve file/module contracts (`node okf-query/scripts/query.js --file &lt;path&gt;`), (3) explicitly cite consulted concepts, and (4) follow **Model-Tier Routing** (use the **High** reasoning setting of the active model during initial bundle bootstrapping, domain/architecture discovery, and implementation planning, then switch back to the **Medium** setting of that same model once the plan is laid out and approved before executing implementation tasks).
-     * Include a **Pre-Completion Verification Gate** instructing agents before completing any work (keeping the active model on its **Medium** setting for post-implementation upkeep) to: (1) perform **Semantic Concept &amp; Source Binding Upkeep** (updating affected concept prose or creating a new concept, binding all newly created or modified source files in the concept's `resource:` or `sources:` frontmatter so they graduate out of `## Not yet specified` in `index.md`, and recording a summary in `log.md`), (2) run `okf-maintain` (or `node okf-maintain/scripts/maintain.js`), and (3) run `okf-lint --drift` (or `node okf-lint/scripts/lint.js --drift`).
-     * Create or update the selected steering file with a dedicated **Knowledge Bundle / OKF** section.
-     * Direct future agent sessions to skip `--drift` on pure read-only Q&amp;A, and run `okf-lint --drift` before planning or editing code (and `okf-maintain` only if drift is reported).
-     * Instruct them to locate and use the **closest parent `okf/` directory** relative to the file they are editing (falling back to the root `okf/` if no local directory exists).
-     * Instruct them to ground any initial user questions about the codebase by searching the OKF bundle first (e.g., running `okf-query --search &lt;keywords&gt;` or checking `index.md`) before answering or planning.
-     * Instruct them to run `okf-query --file &lt;file-path&gt;` before analyzing/editing files to pull context.
-     * Instruct them to maintain the bundle post-edit by running `okf-maintain` followed by `okf-lint` to update or create concepts if they modify schemas/components/APIs, discover platform/sandbox-specific constraints (e.g., mobile WebView quirks, CORS limits, CDN blockages), improve developer utility/test pages, or learn new codebase behaviors/patterns that warrant a permanent guideline.
-     * Include the steering version tracking tag at the bottom of the section: `&lt;!-- okf-steering-version: 1.8.3 --&gt;`.
-   - Done when the target root-level agent steering file (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, etc.) exists and contains the tailored OKF steering directives with the version tag.
+5. **Steering Notice (`AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.windsurfrules` / `.clinerules` / `GEMINI.md`).** If bootstrapping a new bundle or updating an existing root-level steering file, generate/sync the canonical OKF steering block (`&lt;!-- okf-steering-version: 1.9.0 --&gt;`) via `node okf-maintain/scripts/maintain.js`:
+   - **Target File Selection**:
+     * **Claude Code**: `CLAUDE.md`
+     * **Antigravity / Gemini CLI**: `AGENTS.md` (or `GEMINI.md`)
+     * **Cursor / Windsurf / Cline**: `.cursorrules` / `.windsurfrules` / `.clinerules` (or `AGENTS.md`)
+     * **Codex / General Agents**: `AGENTS.md`
+   - **Required Directives** (rendered automatically by `buildSteeringDirectivesBlock` in `okf-maintain/scripts/lib/steering.js`):
+     * **Knowledge Bundle / OKF**: bundle path, closest-parent `okf/` rule, and conditional `--drift` (skip on pure read-only Q&amp;A; run before planning or editing code).
+     * **Pre-Work Grounding Gate**: search (`okf-query --search`), per-file context (`okf-query --file`), cite consulted concepts, and **Model-Tier Routing** (**High** for bootstrapping/discovery/planning, **Medium** for implementation/upkeep).
+     * **Pre-Completion Verification Gate**: Semantic Concept &amp; Source Binding Upkeep, `okf-maintain` (`--viz` to rebuild `viz.html`), and `okf-lint --drift` (0 errors/warnings).
+   - Done when the target steering file contains the up-to-date OKF directives and `&lt;!-- okf-steering-version: 1.9.0 --&gt;`.
 
 
 6. **Conformance gate.** Verify the bundle still conforms. See **Conformance**.
@@ -1395,7 +1387,7 @@ Everything else is soft guidance. When reading a bundle, degrade gracefully: tol
 ---
 name: okf-wayfinder
 description: Guide users in establishing and documenting new concepts in their OKF bundle through interactive, context-aware interviews.
-version: 1.8.3
+version: 1.9.0
 ---
 
 # `okf-wayfinder` Workflow
@@ -1550,7 +1542,7 @@ Before reporting work complete after changing code:
 2. **Maintain:** `node okf-maintain/scripts/maintain.js` (refreshes edited concept timestamps, the `## Not yet specified` frontier, and `log.md`; pass `--viz` to rebuild `viz.html`).
 3. **Lint:** `node okf-lint/scripts/lint.js --drift`. It must report 0 errors and 0 warnings (use `;` rather than `&amp;&amp;` when chaining commands in Windows PowerShell).
 
-&lt;!-- okf-steering-version: 1.8.3 --&gt;</code></pre>
+&lt;!-- okf-steering-version: 1.9.0 --&gt;</code></pre>
             </div>
           </div>
         </div>
@@ -1589,7 +1581,7 @@ Before reporting work complete after changing code:
 ---
 name: okf-query
 description: Scan the OKF knowledge bundle to retrieve and inject relevant architectural and business context matching specific files or search queries.
-version: 1.8.3
+version: 1.9.0
 ---
 
 # `okf-query` Workflow
@@ -1604,8 +1596,11 @@ Retrieve matching OKF v0.2 concepts to inject architectural contracts, provenanc
 node okf-query/scripts/query.js --file install.ps1 [--bundle &lt;path&gt;]
 node okf-query/scripts/query.js --file admin.html,api.js,src/routes/items.js [--bundle &lt;path&gt;]
 
-# Search all concepts by tags, provenance metadata, runtime, or text keywords
-node okf-query/scripts/query.js --search "maintenance" [--bundle &lt;path&gt;] [--budget &lt;bytes&gt;] [--full]
+# Search all concepts by tags, provenance metadata, runtime, or text keywords (add --include-log to also search log.md)
+node okf-query/scripts/query.js --search "maintenance" [--include-log] [--bundle &lt;path&gt;] [--budget &lt;bytes&gt;] [--full]
+
+# Show the most recent N dated entries from log.md (newest first, default: 5)
+node okf-query/scripts/query.js --log [N] [--bundle &lt;path&gt;] [--budget &lt;bytes&gt;] [--full]
 
 # Show CLI usage and options (or when invoked as /okf-query --help)
 node okf-query/scripts/query.js --help
@@ -1623,8 +1618,9 @@ node okf-query/scripts/query.js --help
    - **Tier 2 (Subsystem / Directory Match):** If no Tier 1 match exists, select concepts that document sibling files in the same module/directory.
    - If no concept is found, output actionable guidance suggesting search keywords or the catalog index.
 
-3. **Match by Text Search (`--search &lt;query&gt;`)**
+3. **Match by Text Search (`--search &lt;query&gt; [--include-log]`) &amp; Recent Log (`--log [N]`)**
    - Scan concept `title`, `aliases`, `description`, `type`, `runtime`, `tags`, `resource`, `sources` (`id`, `resource`, `title`, `author`), `computation`, `executor.resource`, `attester.resource`, and markdown body text, combining exact/header boosts with Okapi BM25 IDF-weighted ranking and Porter-lite morphological stemming (`stemToken`) for large-bundle recall.
+   - Pass `--include-log` to also search `log.md` entries, or run `--log [N]` to retrieve the newest `N` dated sections from `log.md` (default: `5`) within the same UTF-8 output budget.
 
 4. **Consolidated Output**
    - Output selected concepts formatted as an `=== OKF CONTEXT BLOCK ===` including `Type`, `Description`, `Resource`, `Runtime`/`Computation` (for `Attested Computation`), `Tags`, `Status`, `Stale After`, derived `Trust Tier` (`unverified`, `machine-confirmed`, or `human-reviewed` per §5.3), and body content.
@@ -1642,6 +1638,23 @@ node okf-query/scripts/query.js --help
 const path = require('path');
 const { execFileSync } = require('child_process');
 const os = require('os');
+const {
+  SEARCH_STOPWORDS,
+  GENERIC_SUBTOKEN_STOPWORDS,
+  GENERIC_HEADER_RESCUE_STOPWORDS,
+  extractCasePreservedTerms,
+  tokenizeSearchQuery,
+  expandCompoundSubTokens,
+  stemToken,
+  extractStemCounts,
+  normalizeAliases,
+  rankSearchMatches
+} = require('./lib/search-ranker.js');
+const {
+  parseLogSections,
+  formatRecentLogBlock,
+  searchLogSections
+} = require('./lib/log-query.js');
 
 // === BEGIN OKF SHARED TELEMETRY CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function resolveTelemetryPath(args = []) {
@@ -2068,7 +2081,6 @@ function resolveWorkspaceAndBundle(args) {
   return { workspaceRoot: cwd, bundleRoot };
 }
 
-const SEARCH_STOPWORDS = new Set(['a', 'an', 'the', 'to', 'in', 'on', 'of', 'or', 'and', 'for', 'by', 'is', 'at', 'with', 'from']);
 const ROOT_HYGIENE_FILES = new Set([
   '.gitignore', '.gitattributes', '.gitmodules', '.editorconfig',
   '.nvmrc', '.node-version', '.npmrc', '.yarnrc', '.yarnrc.yml',
@@ -2088,436 +2100,19 @@ function isRootHygieneFile(filePath) {
   const base = path.basename(cleaned).toLowerCase();
   return ROOT_HYGIENE_FILES.has(base);
 }
-const GENERIC_SUBTOKEN_STOPWORDS = new Set([
-  'api', 'src', 'lib', 'app', 'pkg', 'bin', 'cmd', 'cli', 'get', 'set', 'use', 'has', 'can',
-  'new', 'old', 'all', 'one', 'two', 'ids', 'idx', 'val', 'res', 'req', 'err', 'msg', 'str',
-  'num', 'obj', 'arr', 'cfg', 'opt', 'btn', 'handler'
-]);
-const GENERIC_HEADER_RESCUE_STOPWORDS = new Set([
-  'concept', 'concepts', 'skill', 'skills', 'playbook', 'playbooks', 'subsystem', 'subsystems',
-  'decision', 'decisions', 'utility', 'system', 'service', 'services', 'module', 'specification',
-  'architecture', 'guide', 'overview', 'config', 'configuration'
-]);
-
-function extractCasePreservedTerms(rawQuery) {
-  if (!rawQuery || typeof rawQuery !== 'string') return [];
-  const rawTerms = rawQuery
-    // Agents often mirror --file syntax and pass comma/semicolon-separated keywords.
-    .split(/[\s,;]+/)
-    .map(t =&gt; t.replace(/^[^a-zA-Z0-9_./-]+|[^a-zA-Z0-9_./-]+$/g, ''))
-    .filter(Boolean);
-  const meaningful = rawTerms.filter(t =&gt; t.length &gt; 2 || !SEARCH_STOPWORDS.has(t.toLowerCase()));
-  return meaningful.length &gt; 0 ? meaningful : rawTerms;
-}
-
-function tokenizeSearchQuery(rawQuery) {
-  return extractCasePreservedTerms(rawQuery).map(t =&gt; t.toLowerCase());
-}
-
-function expandCompoundSubTokens(rawTerm) {
-  if (!rawTerm || typeof rawTerm !== 'string') return [];
-  const tokLower = rawTerm.toLowerCase();
-  const splitCamel = rawTerm
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2');
-  const parts = splitCamel
-    .split(/[\s/\\._:-]+/)
-    .map(p =&gt; p.toLowerCase().trim())
-    .filter(p =&gt; p.length &gt;= 3 &amp;&amp; p !== tokLower &amp;&amp; !SEARCH_STOPWORDS.has(p) &amp;&amp; !GENERIC_SUBTOKEN_STOPWORDS.has(p));
-  return Array.from(new Set(parts));
-}
-
-function stemToken(rawWord) {
-  if (!rawWord || typeof rawWord !== 'string') return '';
-  let w = rawWord.toLowerCase().replace(/[^a-z0-9]/g, '');
-  if (w.length &lt; 4 || /^\d+$/.test(w)) return w;
-
-  // Ordered conservative English morphological suffix rules (Porter-lite)
-  const rules = [
-    [/ization$/, 'iz'],
-    [/isation$/, 'is'],
-    [/ational$/, ''],
-    [/fulness$/, ''],
-    [/ousness$/, ''],
-    [/iveness$/, ''],
-    [/ations$/, ''],
-    [/ation$/, ''],
-    [/ating$/, ''],
-    [/ated$/, ''],
-    [/ments$/, ''],
-    [/ment$/, ''],
-    [/tions$/, 't'],
-    [/tion$/, 't'],
-    [/sions$/, 's'],
-    [/sion$/, 's'],
-    [/ings$/, ''],
-    [/ing$/, ''],
-    [/ies$/, 'y'],
-    [/ied$/, 'y'],
-    [/ers$/, ''],
-    [/er$/, ''],
-    [/ed$/, ''],
-    [/ly$/, ''],
-    [/ate$/, ''],
-    [/es$/, ''],
-    [/s$/, '']
-  ];
-
-  for (const [re, rep] of rules) {
-    if (re.test(w)) {
-      // Avoid stripping trailing 's' from words ending in 'ss', 'us', or 'is'
-      if (re.source === 's$' &amp;&amp; /(?:ss|us|is)$/.test(w)) continue;
-      const next = w.replace(re, rep);
-      if (next.length &gt;= 3) {
-        w = next;
-        break;
-      }
-    }
-  }
-  // Collapse doubled trailing consonant produced by -ing/-ed (e.g., running -&gt; run, throttled -&gt; throttl)
-  if (w.length &gt;= 4 &amp;&amp; /([bcdfghjklmnpqrstvwxz])\1$/.test(w) &amp;&amp; !/(?:ss|ll)$/.test(w)) {
-    w = w.slice(0, -1);
-  }
-  // Strip silent trailing 'e' on 4+ char roots so cache/caching/cached and throttle/throttling align
-  if (w.length &gt;= 4 &amp;&amp; w.endsWith('e') &amp;&amp; !/(?:ee|ie|oe|ye)$/.test(w)) {
-    w = w.slice(0, -1);
-  }
-  return w;
-}
-
-function extractStemCounts(text) {
-  const counts = new Map();
-  let total = 0;
-  if (!text || typeof text !== 'string') return { counts, total };
-  const words = text.toLowerCase().match(/[a-z0-9]{2,}/g);
-  if (!words) return { counts, total };
-  for (const raw of words) {
-    if (SEARCH_STOPWORDS.has(raw)) continue;
-    const st = stemToken(raw);
-    if (!st || st.length &lt; 3) continue;
-    counts.set(st, (counts.get(st) || 0) + 1);
-    total++;
-  }
-  return { counts, total };
-}
-
-function normalizeAliases(rawAliases) {
-  if (!rawAliases) return [];
-  if (Array.isArray(rawAliases)) {
-    return rawAliases.map(a =&gt; String(a || '').trim().toLowerCase()).filter(Boolean);
-  }
-  if (typeof rawAliases === 'string') {
-    return rawAliases.split(',').map(a =&gt; a.trim().toLowerCase()).filter(Boolean);
-  }
-  return [];
-}
-
-function rankSearchMatches(allConcepts, rawSearchString) {
-  if (!rawSearchString || typeof rawSearchString !== 'string' || !Array.isArray(allConcepts) || allConcepts.length === 0) {
-    return [];
-  }
-  const searchKeyword = rawSearchString.toLowerCase().trim();
-  if (!searchKeyword) return [];
-
-  const caseTerms = extractCasePreservedTerms(rawSearchString);
-  const termGroups = caseTerms.map(rawTerm =&gt; {
-    const tok = rawTerm.toLowerCase();
-    const strippedSlash = tok.replace(/^\/+|\/+$/g, '');
-    const stem = stemToken(strippedSlash || tok);
-    return {
-      rawTerm,
-      tok,
-      stem,
-      strippedSlash: strippedSlash &amp;&amp; strippedSlash !== tok ? strippedSlash : null,
-      subTokens: expandCompoundSubTokens(rawTerm)
-    };
-  });
-  const searchTokens = termGroups.map(g =&gt; g.tok);
-  const queryStems = Array.from(new Set(termGroups.map(g =&gt; g.stem).filter(s =&gt; s &amp;&amp; s.length &gt;= 3)));
-  const hasAnySubTokens = termGroups.some(g =&gt; g.subTokens.length &gt; 0);
-
-  const exactAndFullMatches = [];
-  const partialMatches = [];
-  const preparedConcepts = [];
-  const stemDf = new Map();
-  let totalDocLen = 0;
-
-  for (const c of allConcepts) {
-    const fm = c.frontmatter || {};
-    const title = (fm.title || '').toLowerCase();
-    const desc = (fm.description || '').toLowerCase();
-    const type = (fm.type || '').toLowerCase();
-    const runtime = (fm.runtime || '').toLowerCase();
-    const tags = (fm.tags || []).map(t =&gt; String(t).toLowerCase());
-    const aliases = normalizeAliases(fm.aliases);
-    const relPath = (c.relativePath || c.file || '').toLowerCase();
-    const body = (c.body || '').toLowerCase();
-    let sourcesText = '';
-    for (const uri of collectConceptResourceUris(fm)) {
-      sourcesText += ' ' + String(uri).toLowerCase();
-    }
-    if (Array.isArray(fm.sources)) {
-      for (const src of fm.sources) {
-        if (src &amp;&amp; typeof src === 'object') {
-          if (src.title) sourcesText += ' ' + String(src.title).toLowerCase();
-          if (src.description) sourcesText += ' ' + String(src.description).toLowerCase();
-          if (src.author) sourcesText += ' ' + String(src.author).toLowerCase();
-          if (src.id) sourcesText += ' ' + String(src.id).toLowerCase();
-        }
-      }
-    }
-
-    const identityHeaderBlob = [title, aliases.join(' '), tags.join(' '), relPath, sourcesText].join(' ');
-    const headerBlob = [title, aliases.join(' '), desc, type, runtime, tags.join(' '), relPath, sourcesText].join(' ');
-    const fullBlob = headerBlob + '\n' + body;
-
-    const headerStems = extractStemCounts(headerBlob);
-    const bodyStems = extractStemCounts(body);
-    const docStemCounts = new Map(bodyStems.counts);
-    for (const [st, cnt] of headerStems.counts.entries()) {
-      docStemCounts.set(st, (docStemCounts.get(st) || 0) + cnt * 3);
-    }
-    const docLen = Math.max(1, bodyStems.total + headerStems.total * 3);
-    totalDocLen += docLen;
-    for (const st of queryStems) {
-      if (docStemCounts.has(st)) {
-        stemDf.set(st, (stemDf.get(st) || 0) + 1);
-      }
-    }
-
-    const isHeaderExactPhrase =
-      title.includes(searchKeyword) ||
-      aliases.some(a =&gt; a.includes(searchKeyword)) ||
-      desc.includes(searchKeyword) ||
-      type.includes(searchKeyword) ||
-      runtime.includes(searchKeyword) ||
-      tags.some(t =&gt; t.includes(searchKeyword)) ||
-      sourcesText.includes(searchKeyword);
-    const isExactPhrase = isHeaderExactPhrase || body.includes(searchKeyword);
-
-    let tokenHitCount = 0;
-    let headerTokenHits = 0;
-    let weightedScore = (isExactPhrase ? 100 : 0) + (isHeaderExactPhrase ? 50 : 0);
-    for (const group of termGroups) {
-      const tok = group.tok;
-      const alt = group.strippedSlash;
-      const matchedFull = fullBlob.includes(tok) || (alt &amp;&amp; fullBlob.includes(alt));
-      if (matchedFull) {
-        tokenHitCount++;
-        let inHeader = false;
-        if (title.includes(tok) || (alt &amp;&amp; title.includes(alt))) {
-          weightedScore += 10;
-          inHeader = true;
-        }
-        if (aliases.some(a =&gt; a.includes(tok) || (alt &amp;&amp; a.includes(alt)))) {
-          weightedScore += 10;
-          inHeader = true;
-        }
-        if (tags.some(t =&gt; t.includes(tok) || (alt &amp;&amp; t.includes(alt))) || relPath.includes(tok) || (alt &amp;&amp; relPath.includes(alt))) {
-          weightedScore += 8;
-          inHeader = true;
-        }
-        if (desc.includes(tok) || (alt &amp;&amp; desc.includes(alt))) {
-          weightedScore += 6;
-          inHeader = true;
-        }
-        if (sourcesText.includes(tok) || (alt &amp;&amp; sourcesText.includes(alt))) {
-          weightedScore += 4;
-          inHeader = true;
-        }
-        if (inHeader) {
-          headerTokenHits++;
-        } else {
-          weightedScore += 1;
-        }
-      }
-    }
-    weightedScore += headerTokenHits * 5;
-
-    preparedConcepts.push({
-      concept: c,
-      title,
-      aliases,
-      desc,
-      tags,
-      relPath,
-      sourcesText,
-      identityHeaderBlob,
-      headerBlob,
-      fullBlob,
-      docStemCounts,
-      headerStemCounts: headerStems.counts,
-      docLen,
-      isExactPhrase,
-      tokenHitCount,
-      headerTokenHits,
-      weightedScore,
-      bm25Score: 0,
-      stemHitCount: 0
-    });
-  }
-
-  // Compute Okapi BM25 scores (k1 = 1.5, b = 0.75) across the corpus for IDF-weighted tie-breaking &amp; morphological rescue
-  const docCount = preparedConcepts.length;
-  const avgDocLen = docCount &gt; 0 ? Math.max(1, totalDocLen / docCount) : 1;
-  const k1 = 1.5;
-  const b = 0.75;
-
-  for (const item of preparedConcepts) {
-    let bm25 = 0;
-    let stemHits = 0;
-    for (const st of queryStems) {
-      const tf = item.docStemCounts.get(st) || 0;
-      if (tf &lt;= 0) continue;
-      stemHits++;
-      const df = stemDf.get(st) || 1;
-      const idf = Math.log(1 + (docCount - df + 0.5) / (df + 0.5));
-      bm25 += idf * ((tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (item.docLen / avgDocLen))));
-    }
-    item.bm25Score = bm25;
-    item.stemHitCount = stemHits;
-    item.weightedScore += Math.round(bm25 * 4 * 100) / 100;
-
-    if (item.isExactPhrase || (searchTokens.length &gt; 1 &amp;&amp; item.tokenHitCount === searchTokens.length)) {
-      exactAndFullMatches.push({ concept: item.concept, tokenHitCount: item.tokenHitCount, weightedScore: item.weightedScore });
-    } else if (searchTokens.length &gt;= 2 &amp;&amp; item.tokenHitCount &gt;= Math.max(2, Math.ceil(searchTokens.length * 0.5))) {
-      partialMatches.push({ concept: item.concept, tokenHitCount: item.tokenHitCount, weightedScore: item.weightedScore });
-    }
-  }
-
-  let chosen = exactAndFullMatches.length &gt; 0 ? exactAndFullMatches : partialMatches;
-
-  // Stemmed BM25 rescue when raw substring matching finds 0 matches (e.g. "caching throttling" -&gt; "cache" &amp; "throttle")
-  if (chosen.length === 0 &amp;&amp; queryStems.length &gt; 0) {
-    const minStemHits = queryStems.length === 1 ? 1 : Math.max(2, Math.ceil(queryStems.length * 0.5));
-    const stemmedRescue = [];
-    for (const item of preparedConcepts) {
-      if (item.stemHitCount &gt;= minStemHits &amp;&amp; item.bm25Score &gt; 0) {
-        let headerStemHits = 0;
-        for (const st of queryStems) {
-          if (item.headerStemCounts.has(st)) headerStemHits++;
-        }
-        stemmedRescue.push({
-          concept: item.concept,
-          tokenHitCount: item.stemHitCount,
-          weightedScore: Math.round((item.bm25Score * 10 + headerStemHits * 6) * 100) / 100
-        });
-      }
-    }
-    if (stemmedRescue.length &gt; 0) {
-      chosen = stemmedRescue;
-    }
-  }
-
-  // Fallback rescues when multi-keyword queries have 0 raw-token matches (e.g. camelCase identifiers or /api/... routes)
-  if (chosen.length === 0 &amp;&amp; termGroups.length &gt;= 2) {
-    if (hasAnySubTokens) {
-      const compoundRescue = [];
-      const minCovered = Math.max(2, Math.ceil(termGroups.length * 0.5));
-      for (const item of preparedConcepts) {
-        let coveredTerms = 0;
-        let compoundHeaderHits = 0;
-        let subScore = item.weightedScore;
-        for (const group of termGroups) {
-          const fullMatched =
-            item.fullBlob.includes(group.tok) ||
-            (group.strippedSlash &amp;&amp; item.fullBlob.includes(group.strippedSlash));
-          if (fullMatched) {
-            coveredTerms++;
-            if (
-              item.headerBlob.includes(group.tok) ||
-              (group.strippedSlash &amp;&amp; item.headerBlob.includes(group.strippedSlash))
-            ) {
-              compoundHeaderHits++;
-            }
-            continue;
-          }
-          if (group.subTokens.length &gt; 0) {
-            let anySubHit = false;
-            let anySubHeader = false;
-            for (const st of group.subTokens) {
-              if (item.fullBlob.includes(st)) {
-                anySubHit = true;
-                if (item.headerBlob.includes(st)) {
-                  anySubHeader = true;
-                  subScore += 3;
-                } else {
-                  subScore += 1;
-                }
-              }
-            }
-            if (anySubHit) {
-              coveredTerms++;
-              if (anySubHeader) compoundHeaderHits++;
-            }
-          }
-        }
-        if (coveredTerms &gt;= minCovered &amp;&amp; (item.tokenHitCount &gt;= 1 || compoundHeaderHits &gt;= 2)) {
-          compoundRescue.push({
-            concept: item.concept,
-            tokenHitCount: coveredTerms * 10 + item.tokenHitCount,
-            weightedScore: subScore
-          });
-        }
-      }
-      if (compoundRescue.length &gt; 0) {
-        chosen = compoundRescue;
-      }
-    }
-
-    if (chosen.length === 0) {
-      // Selective structural-header rescue when one specific identifier/file token matches title/tags/relPath/sources
-      const maxAllowedDf = Math.max(3, Math.ceil(allConcepts.length * 0.25));
-      const selectiveTokens = [];
-      for (const group of termGroups) {
-        const tok = group.tok;
-        if (tok.length &lt; 4 || GENERIC_HEADER_RESCUE_STOPWORDS.has(tok) || SEARCH_STOPWORDS.has(tok)) continue;
-        let df = 0;
-        for (const item of preparedConcepts) {
-          if (item.identityHeaderBlob.includes(tok) || (group.strippedSlash &amp;&amp; item.identityHeaderBlob.includes(group.strippedSlash))) {
-            df++;
-          }
-        }
-        if (df &gt; 0 &amp;&amp; df &lt;= maxAllowedDf &amp;&amp; (allConcepts.length &lt; 2 || df &lt; allConcepts.length)) {
-          selectiveTokens.push(group);
-        }
-      }
-      if (selectiveTokens.length &gt; 0) {
-        const headerRescue = [];
-        for (const item of preparedConcepts) {
-          let rescueHits = 0;
-          for (const group of selectiveTokens) {
-            if (item.identityHeaderBlob.includes(group.tok) || (group.strippedSlash &amp;&amp; item.identityHeaderBlob.includes(group.strippedSlash))) {
-              rescueHits++;
-            }
-          }
-          if (rescueHits &gt; 0) {
-            headerRescue.push({
-              concept: item.concept,
-              tokenHitCount: rescueHits,
-              weightedScore: item.weightedScore
-            });
-          }
-        }
-        chosen = headerRescue;
-      }
-    }
-  }
-
-  chosen.sort((a, b) =&gt; (b.tokenHitCount - a.tokenHitCount) || (b.weightedScore - a.weightedScore));
-  return chosen;
-}
 
 function printHelp() {
   console.log(`
 OKF Query (v0.2) — Context Retrieval &amp; Prompt Injection Engine
-Usage: node okf-query/scripts/query.js (--file &lt;path[,path2,...]&gt; | --search &lt;query&gt;) [options]
+Usage: node okf-query/scripts/query.js (--file &lt;path[,path2,...]&gt; | --search &lt;query&gt; | --log [N]) [options]
 
 Modes:
   --file &lt;path[,...]&gt;    Retrieve concepts matching one or more file paths (comma/space-separated or repeated).
   --search &lt;query&gt;       Search active concepts by title, tags, description, resources, runtime, or body text.
+  --log [N]              Retrieve the most recent N dated sections from log.md (default: 5, newest first).
 
 Options:
+  --include-log          Also search log.md entries when running --search &lt;query&gt;.
   --full                 Print full concept bodies without per-concept or secondary-source compaction.
   --budget &lt;bytes&gt;       Custom default total output budget in UTF-8 bytes (default: 9200, min: 2000).
   --bundle &lt;path&gt;        Custom OKF bundle path (default: 'docs/okf' or 'okf').
@@ -2534,9 +2129,11 @@ function main() {
   }
   const fileIndex = args.indexOf('--file');
   const searchIndex = args.indexOf('--search');
+  const logIndex = args.indexOf('--log');
+  const includeLog = args.includes('--include-log');
 
-  if (fileIndex === -1 &amp;&amp; searchIndex === -1) {
-    console.error('Usage: node okf-query/scripts/query.js --file &lt;path&gt; OR --search &lt;keyword&gt;');
+  if (fileIndex === -1 &amp;&amp; searchIndex === -1 &amp;&amp; logIndex === -1) {
+    console.error('Usage: node okf-query/scripts/query.js (--file &lt;path&gt; | --search &lt;keyword&gt; | --log [N])');
     process.exit(1);
   }
 
@@ -2545,6 +2142,43 @@ function main() {
   if (!fs.existsSync(bundleRoot)) {
     console.error(`Error: OKF bundle not found.`);
     process.exit(1);
+  }
+
+  const forceFull = args.includes('--full');
+  const budgetIdx = args.indexOf('--budget');
+  const rawBudgetArg = (budgetIdx !== -1 &amp;&amp; args[budgetIdx + 1]) ? args[budgetIdx + 1] : process.env.OKF_QUERY_MAX_BYTES;
+  const parsedBudget = rawBudgetArg ? parseInt(rawBudgetArg, 10) : NaN;
+  const DEFAULT_MAX_OUTPUT_BYTES = Number.isFinite(parsedBudget) &amp;&amp; parsedBudget &gt;= 2000 ? parsedBudget : 9200;
+
+  if (logIndex !== -1 &amp;&amp; fileIndex === -1 &amp;&amp; searchIndex === -1) {
+    const rawLimit = args[logIndex + 1] &amp;&amp; !String(args[logIndex + 1]).startsWith('--')
+      ? parseInt(args[logIndex + 1], 10)
+      : NaN;
+    const logLimit = Number.isFinite(rawLimit) &amp;&amp; rawLimit &gt;= 1 ? rawLimit : 5;
+    const logPath = path.join(bundleRoot, 'log.md');
+    const logRes = formatRecentLogBlock(logPath, logLimit, forceFull ? 64000 : DEFAULT_MAX_OUTPUT_BYTES);
+    if (logRes.found) {
+      console.log(logRes.text);
+    } else {
+      console.log('No log.md entries found in bundle.');
+    }
+    const durationMs = Date.now() - startTime;
+    const outputBytes = logRes.found ? Buffer.byteLength(logRes.text + '\n', 'utf8') : 0;
+    const anomalies = [];
+    if (outputBytes &gt; 40000) anomalies.push('context_bloat');
+    if (durationMs &gt; 2000) anomalies.push('slow_exec');
+    recordTelemetry({
+      skill: 'okf-query',
+      workspaceRoot,
+      mode: 'log',
+      query: `--log ${logLimit}`,
+      matchCount: logRes.entryCount,
+      matchTiers: logRes.found ? ['log'] : [],
+      outputBytes,
+      durationMs,
+      anomalies
+    }, args);
+    return;
   }
 
   const allConcepts = scanConcepts(bundleRoot, bundleRoot, workspaceRoot);
@@ -2784,14 +2418,41 @@ function main() {
     const others = deduped.filter(e =&gt; e.matchTier !== 'primary');
     matchedEntries.push(...primaries, ...others);
   } else if (searchIndex !== -1 &amp;&amp; searchKeyword) {
-    const chosen = rankSearchMatches(allConcepts, rawSearchString);
+    const chosen = rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceUris);
     for (const item of chosen) {
       matchedEntries.push({ concept: item.concept, matchTier: 'search' });
     }
   }
 
+  const logSearch = (includeLog &amp;&amp; rawSearchString)
+    ? searchLogSections(
+      path.join(bundleRoot, 'log.md'),
+      rawSearchString,
+      8,
+      forceFull ? 16000 : Math.min(2500, Math.floor(DEFAULT_MAX_OUTPUT_BYTES * 0.3))
+    )
+    : null;
+
   const effectiveQueryLabel = fileIndex !== -1 ? rawFileArgs.join(',') : rawSearchString;
   if (matchedEntries.length === 0) {
+    if (logSearch &amp;&amp; logSearch.found) {
+      console.log(logSearch.text);
+      const durationMs = Date.now() - startTime;
+      const outputBytes = Buffer.byteLength(logSearch.text + '\n', 'utf8');
+      const anomalies = durationMs &gt; 2000 ? ['slow_exec'] : [];
+      recordTelemetry({
+        skill: 'okf-query',
+        workspaceRoot,
+        mode: 'search',
+        query: effectiveQueryLabel,
+        matchCount: logSearch.matches.length,
+        matchTiers: ['log'],
+        outputBytes,
+        durationMs,
+        anomalies
+      }, args);
+      return;
+    }
     const isAllRootHygiene = fileIndex !== -1 &amp;&amp; rawFileArgs.length &gt; 0 &amp;&amp; rawFileArgs.every(isRootHygieneFile);
     if (fileIndex !== -1) {
       const relTarget = path.relative(workspaceRoot, path.resolve(workspaceRoot, rawFileArgs[0] || args[fileIndex + 1] || '')).replace(/\\/g, '/');
@@ -2824,11 +2485,6 @@ function main() {
     return;
   }
 
-  const forceFull = args.includes('--full');
-  const budgetIdx = args.indexOf('--budget');
-  const rawBudgetArg = (budgetIdx !== -1 &amp;&amp; args[budgetIdx + 1]) ? args[budgetIdx + 1] : process.env.OKF_QUERY_MAX_BYTES;
-  const parsedBudget = rawBudgetArg ? parseInt(rawBudgetArg, 10) : NaN;
-  const DEFAULT_MAX_OUTPUT_BYTES = Number.isFinite(parsedBudget) &amp;&amp; parsedBudget &gt;= 2000 ? parsedBudget : 9200;
   const MAX_CONCEPT_CHARS = 12000;
   const MAX_FULL_SEARCH_BODY_CHARS = 32000;
   const MAX_FILE_FULL_CONCEPTS = 3;
@@ -3047,7 +2703,8 @@ function main() {
     const extraTail = remainingEntries.length &gt; 15 ? `\n  ... and ${remainingEntries.length - 15} more.` : '';
     omittedFooterText = `Additional matches omitted for context budget (${remainingEntries.length} more):\n${previewRemaining.join('\n')}${extraTail}\n\n========================================\n`;
   }
-  const omittedFooterBytes = omittedFooterText ? Buffer.byteLength(omittedFooterText + '\n', 'utf8') : 0;
+  const logSearchBytes = (logSearch &amp;&amp; logSearch.found) ? Buffer.byteLength(logSearch.text + '\n', 'utf8') : 0;
+  const omittedFooterBytes = (omittedFooterText ? Buffer.byteLength(omittedFooterText + '\n', 'utf8') : 0) + logSearchBytes;
   const compactEntryBytesList = [];
   for (let i = 0; i &lt; displayedCount; i++) {
     compactEntryBytesList.push(estimateCompactEntryBytes(matchedEntries[i], i, matchedEntries.length));
@@ -3116,6 +2773,9 @@ function main() {
   if (omittedFooterText) {
     console.log(omittedFooterText);
   }
+  if (logSearch &amp;&amp; logSearch.found) {
+    console.log(logSearch.text);
+  }
   console.log = origConsoleLog;
 
   const durationMs = Date.now() - startTime;
@@ -3155,7 +2815,10 @@ module.exports = {
   rankSearchMatches,
   ROOT_HYGIENE_FILES,
   isRootHygieneFile,
-  recordTelemetry
+  recordTelemetry,
+  parseLogSections,
+  formatRecentLogBlock,
+  searchLogSections
 };
 </code></pre>
               </div>
@@ -3184,7 +2847,7 @@ module.exports = {
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.8.3
+version: 1.9.0
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -3221,7 +2884,11 @@ node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
 ```
-The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), appends a single compact `` `okf-maintain`: `` summary line to `log.md` (recording steering, timestamp, concept-index, and frontier deltas), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
+Default sync behavior:
+- **Drift Guard**: Refreshes timestamps only for drifted concepts whose prose or semantic frontmatter changed (`[OKF Drift Guard]`, overridable with `--ack-no-doc-change`).
+- **Frontier Surgery**: Updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `index.md` (`## Not yet specified`) while preserving curated notes and prose byte-for-byte, and reports exact deltas (`+X new, -Y removed, Z already listed`).
+- **Single-Line Log**: Appends one compact `` `okf-maintain`: `` summary line to `log.md`.
+- **Verification &amp; Visualization**: Runs `okf-lint --drift` (`viz.html` is regenerated only when `--viz` or `okf-visualize` is run).
 
 &gt; **Conditional `okf-learn` Agent Trigger:** If `maintain.js` outputs a `💡 [OKF Self-Improvement]` anomaly nudge at the end of its run (e.g., reporting `query_miss`, `context_bloat`, or `slow_exec`), immediately invoke the `okf-learn` skill: bind missed workspace files into the relevant concept via `node okf-learn/scripts/learn.js --bind &lt;file&gt; --concept &lt;concept&gt;` or queue a cross-repo skill improvement note via `node okf-learn/scripts/learn.js --note "&lt;finding&gt;" --skill &lt;skill-name&gt;`.
 
@@ -3239,8 +2906,8 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the engineering changes, fix rationale, and newly captured knowledge (omit prose recaps of routine mechanical upkeep, since `maintain.js` already appends a single compact `` `okf-maintain`: `` summary line). If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
    - Done when `log.md` records the change and `index.md` lists any new concept and updates the undocumented frontier list — for each reserved file the bundle uses.
 
-5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.8.3 --&gt;` or mention OKF, verify they are at version `1.8.3` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.8.3`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
-   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.8.3 --&gt;` comment.
+5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.9.0 --&gt;` or mention OKF, verify they are at version `1.9.0` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.9.0`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
+   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.9.0 --&gt;` comment.
 
 6. **Conformance gate.** Verify the bundle still conforms, per the `okf` skill.
    - Done when every non-reserved `.md` has parseable frontmatter with a non-empty `type`.
@@ -3300,7 +2967,7 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 ---
 name: okf-lint
 description: Statically analyze the OKF knowledge bundle to check conformance, link integrity, and concept drift.
-version: 1.8.3
+version: 1.9.0
 ---
 
 # `okf-lint` Workflow
@@ -3350,8 +3017,8 @@ node okf-lint/scripts/lint.js --help
 4. **Verify Attested Computations (§10)**
    - For concepts with `type: Attested Computation`, ensure `runtime` is present, verify that either a `computation` file path or an inline `# Computation` body section is provided (§10.3), and confirm that referenced local files (`computation`, `executor.resource`, `attester.resource`) exist on disk.
 
-5. **Audit Steering Notices (v1.8.3)**
-   - Audit all present agent steering files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `GEMINI.md`) in the workspace root for the current template version (`1.8.3`), confirming `Pre-Work Grounding Gate`, `Model-Tier Routing`, and `Pre-Completion Verification Gate` are present.
+5. **Audit Steering Notices (v1.9.0)**
+   - Audit all present agent steering files (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, `GEMINI.md`) in the workspace root for the current template version (`1.9.0`), confirming `Pre-Work Grounding Gate`, `Model-Tier Routing`, and `Pre-Completion Verification Gate` are present.
 </code></pre>
               </div>
 
@@ -3428,36 +3095,41 @@ if (gitTimeStr) {
 ---
 name: okf-visualize
 description: Generate and display an interactive Cytoscape.js HTML graph visualization for an OKF knowledge bundle. Use when the user asks to visualize, graph, view, or render an OKF bundle.
-version: 1.8.3
+version: 1.9.0
 ---
 
 # Visualizing OKF Bundles
 
-Generate a self-contained interactive Cytoscape.js HTML visualization of an Open Knowledge Format (OKF) v0.2 bundle, and copy it to the active conversation's artifact directory so the user can open the interactive graph.
+Generate a self-contained interactive Cytoscape.js HTML visualization of an Open Knowledge Format (OKF) v0.2 bundle and share a clickable link to the rendered graph.
 
 ## Workflow
 
-1. **Locate the OKF bundle.** Find the directory containing the OKF concepts. Look for a directory containing `index.md`, `log.md`, or markdown files with `type:` frontmatter.
-   * **Done when**: You have the absolute path to the bundle directory (e.g., `file:///&lt;artifact-directory-path&gt;/knowledge-catalog/okf/bundles/ga4`).
+1. **Locate the OKF bundle.** Find the directory containing the OKF concepts (`index.md`, `log.md`, or markdown files with `type:` frontmatter).
+   * **Done when**: You have the absolute path to the bundle directory.
 
-2. **Run the visualization command.** Generate the `viz.html` file using the custom Node.js visualization script.
+2. **Run the visualization command.** Generate `viz.html` using the visualization script:
    * Run the command (resolving the path to this skill's folder):
-     ```powershell
+     ```bash
      node &lt;path-to-skill-directory&gt;/scripts/visualize.js --bundle &lt;absolute-path-to-bundle&gt; --out &lt;absolute-path-to-bundle&gt;/viz.html [--no-open] [--help]
      ```
      *(If the user invokes `/okf-visualize --help`, run `visualize.js --help` and summarize the workflow without generating or copying files.)*
    * **Done when**: The command finishes successfully and `viz.html` exists inside the bundle directory.
 
-3. **Copy to the active artifact directory.** Copy the generated `viz.html` file to the active conversation's artifact directory so it can be previewed/rendered in the chat UI.
-   * Locate the conversation's artifact directory (usually matching `&lt;appDataDir&gt;\brain\&lt;conversation-id&gt;`).
-   * Copy the file (e.g., using `Copy-Item` in PowerShell):
+3. **Copy to artifact directory (optional — artifact-based agent UIs only).**
+   * If your host agent exposes a conversation artifact directory (e.g., `&lt;appDataDir&gt;/brain/&lt;conversation-id&gt;`), copy `viz.html` there so it previews cleanly in the UI:
+     ```bash
+     # POSIX / Bash:
+     cp "&lt;absolute-path-to-bundle&gt;/viz.html" "&lt;artifact-directory-path&gt;/viz.html"
+     ```
      ```powershell
+     # Windows PowerShell:
      Copy-Item -Path "&lt;absolute-path-to-bundle&gt;/viz.html" -Destination "&lt;artifact-directory-path&gt;/viz.html"
      ```
-   * **Done when**: `viz.html` is successfully copied to the artifact directory.
+   * Terminal/CLI environments without an artifact directory can skip directly to Step 4.
+   * **Done when**: `viz.html` is copied to the artifact directory (when applicable).
 
-4. **Share the interactive visualization.** Inform the user that the visualization has been compiled and copy-pasted to the artifacts folder. Provide a clickable absolute file link using the `file://` scheme to let them open it directly in their browser.
-   * **Done when**: You output the clickable markdown link, e.g. `[Interactive Visualization](file:///&lt;artifact-directory-path&gt;/viz.html)`.
+4. **Share the interactive visualization.** Provide a clickable `file://` link to the artifact copy (if created) or directly to `&lt;absolute-path-to-bundle&gt;/viz.html`:
+   * **Done when**: You output a clickable markdown link, e.g. `[Interactive Visualization](file:///&lt;path-to-viz&gt;/viz.html)`.
 
 ## OKF v0.2 Visualization Capabilities
 
@@ -4736,7 +4408,7 @@ hr { border: none; border-top: 1px solid #e2e8f0; margin: 14px 0; }
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.8.3
+version: 1.9.0
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -4773,7 +4445,11 @@ node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
 ```
-The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), appends a single compact `` `okf-maintain`: `` summary line to `log.md` (recording steering, timestamp, concept-index, and frontier deltas), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
+Default sync behavior:
+- **Drift Guard**: Refreshes timestamps only for drifted concepts whose prose or semantic frontmatter changed (`[OKF Drift Guard]`, overridable with `--ack-no-doc-change`).
+- **Frontier Surgery**: Updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `index.md` (`## Not yet specified`) while preserving curated notes and prose byte-for-byte, and reports exact deltas (`+X new, -Y removed, Z already listed`).
+- **Single-Line Log**: Appends one compact `` `okf-maintain`: `` summary line to `log.md`.
+- **Verification &amp; Visualization**: Runs `okf-lint --drift` (`viz.html` is regenerated only when `--viz` or `okf-visualize` is run).
 
 &gt; **Conditional `okf-learn` Agent Trigger:** If `maintain.js` outputs a `💡 [OKF Self-Improvement]` anomaly nudge at the end of its run (e.g., reporting `query_miss`, `context_bloat`, or `slow_exec`), immediately invoke the `okf-learn` skill: bind missed workspace files into the relevant concept via `node okf-learn/scripts/learn.js --bind &lt;file&gt; --concept &lt;concept&gt;` or queue a cross-repo skill improvement note via `node okf-learn/scripts/learn.js --note "&lt;finding&gt;" --skill &lt;skill-name&gt;`.
 
@@ -4791,8 +4467,8 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the engineering changes, fix rationale, and newly captured knowledge (omit prose recaps of routine mechanical upkeep, since `maintain.js` already appends a single compact `` `okf-maintain`: `` summary line). If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
    - Done when `log.md` records the change and `index.md` lists any new concept and updates the undocumented frontier list — for each reserved file the bundle uses.
 
-5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.8.3 --&gt;` or mention OKF, verify they are at version `1.8.3` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.8.3`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
-   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.8.3 --&gt;` comment.
+5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.9.0 --&gt;` or mention OKF, verify they are at version `1.9.0` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.9.0`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
+   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.9.0 --&gt;` comment.
 
 6. **Conformance gate.** Verify the bundle still conforms, per the `okf` skill.
    - Done when every non-reserved `.md` has parseable frontmatter with a non-empty `type`.
@@ -4894,7 +4570,7 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.8.3
+version: 1.9.0
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -4931,7 +4607,11 @@ node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
 ```
-The default sync automatically updates timestamps for drifted concepts **whose prose or semantic frontmatter was edited** (blocking silent rubber-stamping via `[OKF Drift Guard]` unless `--ack-no-doc-change` is passed), surgically updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `## Not yet specified` in `index.md` (preserving curated multi-line notes and prose byte-for-byte), prints and logs the exact frontier delta (`+X new, -Y removed, Z already listed`), appends a single compact `` `okf-maintain`: `` summary line to `log.md` (recording steering, timestamp, concept-index, and frontier deltas), and runs `okf-lint --drift` (pass `--viz` or run `okf-visualize` to generate `viz.html`).
+Default sync behavior:
+- **Drift Guard**: Refreshes timestamps only for drifted concepts whose prose or semantic frontmatter changed (`[OKF Drift Guard]`, overridable with `--ack-no-doc-change`).
+- **Frontier Surgery**: Updates managed `- \`&lt;path&gt;\` — Undocumented codebase file.` bullets in `index.md` (`## Not yet specified`) while preserving curated notes and prose byte-for-byte, and reports exact deltas (`+X new, -Y removed, Z already listed`).
+- **Single-Line Log**: Appends one compact `` `okf-maintain`: `` summary line to `log.md`.
+- **Verification &amp; Visualization**: Runs `okf-lint --drift` (`viz.html` is regenerated only when `--viz` or `okf-visualize` is run).
 
 &gt; **Conditional `okf-learn` Agent Trigger:** If `maintain.js` outputs a `💡 [OKF Self-Improvement]` anomaly nudge at the end of its run (e.g., reporting `query_miss`, `context_bloat`, or `slow_exec`), immediately invoke the `okf-learn` skill: bind missed workspace files into the relevant concept via `node okf-learn/scripts/learn.js --bind &lt;file&gt; --concept &lt;concept&gt;` or queue a cross-repo skill improvement note via `node okf-learn/scripts/learn.js --note "&lt;finding&gt;" --skill &lt;skill-name&gt;`.
 
@@ -4949,8 +4629,8 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 4. **Update reserved files.** Append a dated line to `log.md` under an ISO 8601 `## YYYY-MM-DD` date heading describing the engineering changes, fix rationale, and newly captured knowledge (omit prose recaps of routine mechanical upkeep, since `maintain.js` already appends a single compact `` `okf-maintain`: `` summary line). If you added a new concept, add it to `index.md` (and remove it from `## Not yet specified` if it was there). If any new undocumented workspace files are identified, list them under the `## Not yet specified` section of `index.md` to map the known frontier.
    - Done when `log.md` records the change and `index.md` lists any new concept and updates the undocumented frontier list — for each reserved file the bundle uses.
 
-5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.8.3 --&gt;` or mention OKF, verify they are at version `1.8.3` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.8.3`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
-   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.8.3 --&gt;` comment.
+5. **Steering Notice Upkeep.** Check if any agent steering files in the workspace root (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) contain OKF directives. If any contain the version comment `&lt;!-- okf-steering-version: 1.9.0 --&gt;` or mention OKF, verify they are at version `1.9.0` with both the Pre-Work Grounding Gate (including Step 4: Model-Tier Routing) and the Pre-Completion Verification Gate (including Step 1: Semantic Concept &amp; Source Binding Upkeep). If the comment is missing or references a version older than `1.9.0`, automatically update or overwrite the steering directives block without prompting for user confirmation (or run `node okf-maintain/scripts/maintain.js`), as this is a required conformance gate.
+   - Done when all present OKF steering notices contain the correct up-to-date directives and the `&lt;!-- okf-steering-version: 1.9.0 --&gt;` comment.
 
 6. **Conformance gate.** Verify the bundle still conforms, per the `okf` skill.
    - Done when every non-reserved `.md` has parseable frontmatter with a non-empty `type`.
@@ -5043,7 +4723,7 @@ The default sync automatically updates timestamps for drifted concepts **whose p
 ---
 name: okf-learn
 description: Use when evaluating agent or skill performance after a coding session, when the pre-completion maintain nudge reports session telemetry anomalies, or when the user asks to learn from a conversation, fix query misses, or improve OKF concepts and skills.
-version: 1.8.3
+version: 1.9.0
 ---
 
 # `okf-learn` Workflow
@@ -5122,7 +4802,7 @@ node okf-learn/scripts/learn.js --help
 
 4. **Verify, Commit via Git PR Workflow, Deploy &amp; Always Reset (MANDATORY)**
    - If you edited files in the current workspace, run `node okf-maintain/scripts/maintain.js` and `node okf-lint/scripts/lint.js --drift` (must report 0 errors and 0 warnings).
-   - When modifying `okf-skills`, run `npm test`, follow the Git PR workflow (`git checkout -b feat/...`, commit, `git push -u origin HEAD`, `gh pr create`, `gh pr merge --rebase --delete-branch`, `git checkout main &amp;&amp; git pull --ff-only &amp;&amp; git fetch --prune`), and deploy updated skills to all local agent directories via `node okf-maintain/scripts/maintain.js --upgrade --skills`.
+   - When modifying `okf-skills`, run `npm test`, follow the Git PR workflow (`git checkout -b feat/...`, commit, `git push -u origin HEAD`, `gh pr create`, `gh pr merge --rebase --delete-branch`, `git checkout main; git pull --ff-only; git fetch --prune` — use `;` in Windows PowerShell or `&amp;&amp;` on POSIX), and deploy updated skills to all local agent directories via `node okf-maintain/scripts/maintain.js --upgrade --skills`.
    - **Always Reset on Completion (Unconditional):** At the end of **every** `/okf-learn` invocation—whether running in a project workspace, inside `okf-skills`, or when zero issues were found—always execute `node okf-learn/scripts/learn.js --reset` so processed telemetry (`~/.okf/telemetry.jsonl`), skill notes (`~/.okf/skill-learnings.jsonl`), and the session history watermark (`~/.okf/learn-state.json`) are automatically advanced for the next session.
 </code></pre>
                </div>

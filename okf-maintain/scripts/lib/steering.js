@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-const TARGET_STEERING_VERSION = '1.8.3';
+const TARGET_STEERING_VERSION = '1.9.0';
 
 function compareVersions(v1, v2) {
   const parts1 = v1.split('.').map(Number);
