@@ -4520,6 +4520,72 @@ Body.
   assert.ok(!healedPosixHardcoded.includes('/Users/jdoe'), 'Healed POSIX steering file must not retain /Users/jdoe');
   assert.ok(healedPosixHardcoded.includes('node "$HOME/.agents/skills/okf-lint/scripts/lint.js"'), 'Healed POSIX steering file must use shared portable $HOME/.agents/skills');
 
+  // 29d: Inverted version-before-heading ordering must refuse replacement without duplicating the block
+  const invertedWs = fs.mkdtempSync(path.join(tempDir, 'v194-inverted-'));
+  const invertedFile = path.join(invertedWs, 'AGENTS.md');
+  const invertedContent = [
+    '# Acme App',
+    '',
+    '<!-- okf-steering-version: 1.8.0 -->',
+    '',
+    maintainMod.buildSteeringDirectivesBlock('okf', '1.8.0', '$HOME/.agents/skills/').replace(/\n<!-- okf-steering-version:[\s\S]*$/, ''),
+    ''
+  ].join('\n');
+  fs.writeFileSync(invertedFile, invertedContent);
+  const invertedRes = maintainMod.inspectAndSyncSteeringFile(
+    invertedFile,
+    invertedWs,
+    path.join(invertedWs, 'okf'),
+    STEERING_VERSION,
+    false
+  );
+  assert.strictEqual(invertedRes.updated, false, 'Inverted version tag before OKF heading must refuse replacement');
+  assert.strictEqual(invertedRes.skippedCustomContent, true, 'Inverted version tag before OKF heading must flag skippedCustomContent');
+  assert.strictEqual(fs.readFileSync(invertedFile, 'utf8'), invertedContent, 'Inverted steering file must remain unchanged with no duplicate block');
+
+  // 29e: extractExistingSkillsBase & auditSteeringNotices must ignore fenced code blocks and earlier unrelated examples
+  const fencedExampleContent = [
+    '# Acme App',
+    '',
+    '```bash',
+    'node /opt/other/okf-query/scripts/query.js --search example',
+    'node C:/Users/jdoe/.claude-work/skills/okf-lint/scripts/lint.js --drift',
+    '```',
+    '',
+    'For ad-hoc demos run `node /opt/other/okf-query/scripts/query.js --search demo`.',
+    '',
+    maintainMod.buildSteeringDirectivesBlock('okf', STEERING_VERSION, '$HOME/.agents/skills/'),
+    ''
+  ].join('\n');
+  assert.strictEqual(
+    maintainMod.extractExistingSkillsBase(fencedExampleContent),
+    '$HOME/.agents/skills/',
+    'extractExistingSkillsBase must scope to the non-fenced steering block instead of earlier examples'
+  );
+  const fencedLintWs = fs.mkdtempSync(path.join(tempDir, 'v194-fenced-lint-'));
+  fs.writeFileSync(path.join(fencedLintWs, 'AGENTS.md'), fencedExampleContent);
+  assert.deepStrictEqual(
+    auditSteeringNotices(fencedLintWs, STEERING_VERSION, { platform: 'win32' }),
+    [],
+    'auditSteeringNotices must ignore hardcoded paths inside fenced code blocks'
+  );
+
+  // 29f: auditSteeringNotices win32 ~/ parity check
+  const winTildeLintWs = fs.mkdtempSync(path.join(tempDir, 'v194-wintilde-lint-'));
+  fs.writeFileSync(
+    path.join(winTildeLintWs, 'AGENTS.md'),
+    `# Acme App\n\n${maintainMod.buildSteeringDirectivesBlock('okf', STEERING_VERSION, '~/.agents/skills/')}\n`
+  );
+  assert.ok(
+    auditSteeringNotices(winTildeLintWs, STEERING_VERSION, { platform: 'win32' }).some(w => w.includes('~/') && w.includes('Windows')),
+    'auditSteeringNotices must flag node ~/ on win32'
+  );
+  assert.deepStrictEqual(
+    auditSteeringNotices(winTildeLintWs, STEERING_VERSION, { platform: 'linux' }),
+    [],
+    'auditSteeringNotices must allow node ~/.agents/skills/ on linux'
+  );
+
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');
   console.log('✓ Skill self-improvement telemetry, pre-completion nudge, and --evaluate transcript analyzer verified.');

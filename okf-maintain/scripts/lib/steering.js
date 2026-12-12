@@ -34,13 +34,24 @@ function hasOkfSkillsDir(dirPath) {
   }
 }
 
-function extractExistingSkillsBase(content) {
-  if (!content) return null;
-  const match = content.match(/\bnode(?:\.exe)?\s+(?:"([^"\r\n]*?)|'([^'\r\n]*?)|([^\s`"']*?))okf-(?:lint|query|maintain)[\\/]scripts[\\/](?:lint|query|maintain)\.js/);
+const SKILLS_BASE_INVOCATION_RE = /\bnode(?:\.exe)?\s+(?:"([^"\r\n]*?)|'([^'\r\n]*?)|([^\s`"']*?))okf-(?:lint|query|maintain)[\\/]scripts[\\/](?:lint|query|maintain)\.js/;
+
+function matchSkillsBase(text) {
+  const match = String(text || '').match(SKILLS_BASE_INVOCATION_RE);
   if (!match) return null;
   const raw = (match[1] ?? match[2] ?? match[3] ?? '').replace(/\\/g, '/');
   if (raw === '') return '';
   return raw.endsWith('/') ? raw : `${raw}/`;
+}
+
+function extractExistingSkillsBase(content) {
+  if (!content) return null;
+  const firstHeading = findFirstOkfHeading(content);
+  if (firstHeading) {
+    const scoped = matchSkillsBase(stripFencedCodeBlocks(content.slice(firstHeading.index)));
+    if (scoped !== null) return scoped;
+  }
+  return matchSkillsBase(stripFencedCodeBlocks(content));
 }
 
 function isHardcodedUserHomePath(base, homeDir) {
@@ -102,7 +113,7 @@ function formatScriptInvocation(skillsBase, scriptRelPath) {
   return full;
 }
 
-function scanMarkdownHeadings(text, onHeading) {
+function iterateNonFencedLines(text, onLine) {
   const lines = String(text || '').split('\n');
   let offset = 0;
   let inFence = false;
@@ -125,17 +136,32 @@ function scanMarkdownHeadings(text, onHeading) {
         fenceChar = '';
         fenceLen = 0;
       }
+      onLine(line, trimmed, offset, true);
       offset += rawLine.length + 1;
       continue;
     }
 
-    if (!inFence) {
-      const result = onHeading(line, trimmed, offset);
-      if (result !== undefined) return result;
-    }
+    const result = onLine(line, trimmed, offset, inFence);
+    if (result !== undefined) return result;
     offset += rawLine.length + 1;
   }
   return null;
+}
+
+function stripFencedCodeBlocks(text) {
+  const out = [];
+  iterateNonFencedLines(text, (line, trimmed, offset, inFence) => {
+    out.push(inFence ? '' : line);
+    return undefined;
+  });
+  return out.join('\n');
+}
+
+function scanMarkdownHeadings(text, onHeading) {
+  return iterateNonFencedLines(text, (line, trimmed, offset, inFence) => {
+    if (inFence) return undefined;
+    return onHeading(line, trimmed, offset);
+  });
 }
 
 function findFirstOkfHeading(content) {
@@ -175,9 +201,6 @@ function resolveSkillsBase(workspaceRoot, options = {}) {
     if (isHardcodedUserHomePath(existingBase, homeDir)) {
       const relSuffix = stripUserHomePrefix(existingBase, homeDir);
       const universalDir = path.join(homeDir, '.agents', 'skills');
-      if (relSuffix === '.agents/skills/' && hasOkfSkillsDir(universalDir)) {
-        return '$HOME/.agents/skills/';
-      }
       if (hasOkfSkillsDir(universalDir)) {
         return '$HOME/.agents/skills/';
       }
@@ -281,7 +304,8 @@ function inspectAndSyncSteeringFile(filePath, workspaceRoot, bundleRoot, targetV
   }
 
   const platform = options.platform || process.platform;
-  if (platform === 'win32' && /\bnode(?:\.exe)?\s+["']?~\//.test(content)) {
+  const nonFenced = stripFencedCodeBlocks(content);
+  if (platform === 'win32' && /\bnode(?:\.exe)?\s+["']?~\//.test(nonFenced)) {
     isOutdated = true;
   }
 
@@ -323,15 +347,13 @@ function inspectAndSyncSteeringFile(filePath, workspaceRoot, bundleRoot, targetV
   } else if (versionMatch) {
     if (firstHeading) {
       const unexpected = findUnexpectedHeadings(content.slice(firstHeading.index));
-      if (unexpected.length > 0 || firstHeading.level !== 2) {
-        return {
-          exists: true,
-          outdated: true,
-          updated: false,
-          skippedCustomContent: true,
-          unexpectedHeadings: unexpected.length > 0 ? unexpected : [firstHeading.line]
-        };
-      }
+      return {
+        exists: true,
+        outdated: true,
+        updated: false,
+        skippedCustomContent: true,
+        unexpectedHeadings: unexpected.length > 0 ? unexpected : [firstHeading.line]
+      };
     }
     newContent = content.slice(0, versionStart) + newBlock + content.slice(versionEnd);
   } else if (firstHeading) {
