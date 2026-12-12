@@ -81,8 +81,38 @@ function checkSkillsVersion(installedVersion) {
   });
 }
 
-function auditSteeringNotices(workspaceRoot, targetVersion) {
+function stripFencedCodeBlocks(text) {
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  const out = [];
+  let inFence = false;
+  let fenceChar = '';
+  let fenceLen = 0;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const ch = fenceMatch[1][0];
+      const len = fenceMatch[1].length;
+      if (!inFence) {
+        inFence = true;
+        fenceChar = ch;
+        fenceLen = len;
+      } else if (ch === fenceChar && len >= fenceLen && trimmed.slice(len).trim() === '') {
+        inFence = false;
+        fenceChar = '';
+        fenceLen = 0;
+      }
+      out.push('');
+      continue;
+    }
+    out.push(inFence ? '' : line);
+  }
+  return out.join('\n');
+}
+
+function auditSteeringNotices(workspaceRoot, targetVersion, options = {}) {
   const warnings = [];
+  const platform = options.platform || process.platform;
   const steeringFilesToCheck = ['AGENTS.md', 'CLAUDE.md', '.cursorrules', '.windsurfrules', '.clinerules', 'GEMINI.md'];
   for (const sName of steeringFilesToCheck) {
     const sPath = path.join(workspaceRoot, sName);
@@ -113,11 +143,15 @@ function auditSteeringNotices(workspaceRoot, targetVersion) {
         ) {
           isOutdated = true;
         }
-        const hasHardcodedUserPath = /\bnode(?:\.exe)?\s+["']?(?:[A-Za-z]:[\\/]Users|\/(?:Users|home))[\\/][^\\/\s"']+[\\/][^\r\n]*okf-(?:lint|query|maintain)[\\/]scripts[\\/]/i.test(steeringContent);
+        const nonFenced = stripFencedCodeBlocks(steeringContent);
+        const hasHardcodedUserPath = /\bnode(?:\.exe)?\s+["']?(?:[A-Za-z]:[\\/]Users|\/(?:Users|home))[\\/][^\\/\s"']+[\\/][^\r\n]*okf-(?:lint|query|maintain)[\\/]scripts[\\/]/i.test(nonFenced);
+        const hasWinTildePath = platform === 'win32' && /\bnode(?:\.exe)?\s+["']?~\//.test(nonFenced);
         if (isOutdated) {
           warnings.push(`[${sName}] Warning: Steering notice appears to be outdated or missing the Pre-Work Gate / Pre-Completion Gate / version tag (expected version ${targetVersion}). Run okf-maintain --sync-steering (after user approval) to sync.`);
         } else if (hasHardcodedUserPath) {
           warnings.push(`[${sName}] Warning: Steering notice contains a hardcoded per-user skills path that breaks across machines/developers. Run okf-maintain --sync-steering (after user approval) to replace it with a portable $HOME/ path.`);
+        } else if (hasWinTildePath) {
+          warnings.push(`[${sName}] Warning: Steering notice uses ~/ in a node invocation on Windows, which PowerShell does not expand. Run okf-maintain --sync-steering (after user approval) to replace it with a portable $HOME/ path.`);
         }
       }
     } catch (e) {}
