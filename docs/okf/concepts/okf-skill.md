@@ -6,7 +6,7 @@ resource: okf/SKILL.md
 tags: [core, okf, documentation]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-10T14:09:54.977Z
+  at: 2026-12-12T15:47:36.802Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z

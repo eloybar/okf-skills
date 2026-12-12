@@ -41,7 +41,10 @@ const {
   compareVersions,
   resolveSkillsBase,
   buildSteeringDirectivesBlock,
-  inspectAndSyncSteeringFile
+  inspectAndSyncSteeringFile,
+  extractExistingSkillsBase,
+  isHardcodedUserHomePath,
+  findUnexpectedHeadings
 } = require('./lib/steering.js');
 
 
@@ -1005,12 +1008,15 @@ async function main() {
 
   // 3a. Sync steering notice files only when explicitly requested via --sync-steering
   const updatedSteering = [];
+  const skippedSteering = [];
   if (syncSteering) {
     for (const sName of steeringFilesToCheck) {
       const sPath = path.join(workspaceRoot, sName);
       const res = inspectAndSyncSteeringFile(sPath, workspaceRoot, bundleRoot, TARGET_STEERING_VERSION, false);
       if (res.updated) {
         updatedSteering.push(sName);
+      } else if (res.skippedCustomContent) {
+        skippedSteering.push({ file: sName, unexpectedHeadings: res.unexpectedHeadings || [] });
       }
     }
     if (updatedSteering.length > 0) {
@@ -1151,7 +1157,8 @@ async function main() {
       indexFrontierUpdated: indexUpdated,
       frontierDelta,
       steeringUpdated: updatedSteering,
-      outdatedSteering: syncSteering ? [] : outdatedSteeringFiles,
+      skippedSteering,
+      outdatedSteering: syncSteering ? skippedSteering.map(s => s.file) : outdatedSteeringFiles,
       logUpdated,
       vizGenerated,
       lintPassed
@@ -1169,15 +1176,25 @@ async function main() {
     console.log(`Concepts indexed:      ${conceptsIndexed ? unindexedConcepts.length : 'Up to date'}`);
     console.log(`Frontier updated:       ${frontierSummary}`);
     const steeringStatusText = updatedSteering.length > 0
-      ? updatedSteering.join(', ')
-      : (!syncSteering && outdatedSteeringFiles.length > 0
-        ? `Skipped (${outdatedSteeringFiles.length} outdated: ${outdatedSteeringFiles.join(', ')})`
-        : 'Up to date');
+      ? (skippedSteering.length > 0
+        ? `${updatedSteering.join(', ')} (skipped ${skippedSteering.length} custom: ${skippedSteering.map(s => s.file).join(', ')})`
+        : updatedSteering.join(', '))
+      : (skippedSteering.length > 0
+        ? `Skipped (${skippedSteering.length} custom headings: ${skippedSteering.map(s => s.file).join(', ')})`
+        : (!syncSteering && outdatedSteeringFiles.length > 0
+          ? `Skipped (${outdatedSteeringFiles.length} outdated: ${outdatedSteeringFiles.join(', ')})`
+          : 'Up to date'));
     console.log(`Steering updated:       ${steeringStatusText}`);
     console.log(`Log recorded:           ${logUpdated ? 'Yes' : 'Up to date'}`);
     if (withViz) console.log(`Visualization updated:  ${vizGenerated ? 'Yes' : 'N/A'}`);
     console.log(`Lint verification:      ${lintPassed ? 'Passed' : 'Failed'}`);
     console.log(`----------------------------------------`);
+    if (skippedSteering.length > 0) {
+      console.log(`⚠️  Skipped steering sync to preserve custom/non-template headings:`);
+      for (const s of skippedSteering) {
+        console.log(`  - ${s.file}: unexpected heading(s) [${s.unexpectedHeadings.join(', ')}] — reconcile manually so custom sections are not overwritten.`);
+      }
+    }
     if (!syncSteering && outdatedSteeringFiles.length > 0) {
       console.log(`ℹ️  Outdated steering file(s) not modified automatically (${outdatedSteeringFiles.join(', ')}). Re-run with --sync-steering after user approval to update them.`);
     }
@@ -1214,6 +1231,9 @@ module.exports = {
   inspectAndSyncSteeringFile,
   buildSteeringDirectivesBlock,
   resolveSkillsBase,
+  extractExistingSkillsBase,
+  isHardcodedUserHomePath,
+  findUnexpectedHeadings,
   findUnindexedConcepts,
   updateIndexConcepts,
   getRepoCommitTimeMap,

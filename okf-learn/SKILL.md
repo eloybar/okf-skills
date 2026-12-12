@@ -1,7 +1,7 @@
 ---
 name: okf-learn
 description: Use when evaluating agent or skill performance after a coding session, when the pre-completion maintain nudge reports session telemetry anomalies, or when the user asks to learn from a conversation, fix query misses, or improve OKF concepts and skills.
-version: 1.9.3
+version: 1.9.4
 ---
 
 # `okf-learn` Workflow
