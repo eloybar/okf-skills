@@ -113,8 +113,11 @@ function auditSteeringNotices(workspaceRoot, targetVersion) {
         ) {
           isOutdated = true;
         }
+        const hasHardcodedUserPath = /\bnode(?:\.exe)?\s+["']?(?:[A-Za-z]:[\\/]Users|\/(?:Users|home))[\\/][^\\/\s"']+[\\/][^\r\n]*okf-(?:lint|query|maintain)[\\/]scripts[\\/]/i.test(steeringContent);
         if (isOutdated) {
           warnings.push(`[${sName}] Warning: Steering notice appears to be outdated or missing the Pre-Work Gate / Pre-Completion Gate / version tag (expected version ${targetVersion}). Run okf-maintain --sync-steering (after user approval) to sync.`);
+        } else if (hasHardcodedUserPath) {
+          warnings.push(`[${sName}] Warning: Steering notice contains a hardcoded per-user skills path that breaks across machines/developers. Run okf-maintain --sync-steering (after user approval) to replace it with a portable $HOME/ path.`);
         }
       }
     } catch (e) {}

@@ -1288,12 +1288,15 @@ Body.
   // === STEP 20: SKILL EVALUATION IMPROVEMENTS (WINDOWS STEERING PATHS, MEDIA FRONTIER, COMMA RESOURCE SPLIT, AUTO-INDEXING) ===
   console.log('Step 20: Testing skill evaluation improvements (Windows ~/ steering fix, static media exclusion, comma resource split, unindexed concept auto-indexing)...');
 
-  // 20a. Windows PowerShell ~/ path fix in resolveSkillsBase & inspectAndSyncSteeringFile
+  // 20a. Cross-OS portable $HOME/ path & Windows ~/ healing in resolveSkillsBase & inspectAndSyncSteeringFile
   const maintainMod = require(scripts.maintain);
   const simulatedHome = path.join(tempDir, 'sim-home');
   const simulatedSkillsRoot = path.join(simulatedHome, '.gemini', 'config', 'skills');
   const externalWorkspace = path.join(tempDir, 'external-project');
-  fs.mkdirSync(simulatedSkillsRoot, { recursive: true });
+  fs.mkdirSync(path.join(simulatedSkillsRoot, 'okf-query', 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(simulatedSkillsRoot, 'okf-maintain', 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(simulatedSkillsRoot, 'okf-query', 'scripts', 'query.js'), '// stub\n');
+  fs.writeFileSync(path.join(simulatedSkillsRoot, 'okf-maintain', 'scripts', 'maintain.js'), '// stub\n');
   fs.mkdirSync(path.join(externalWorkspace, 'okf', 'concepts'), { recursive: true });
 
   const winSkillsBase = maintainMod.resolveSkillsBase(externalWorkspace, {
@@ -1302,14 +1305,14 @@ Body.
     platform: 'win32'
   });
   assert.ok(!winSkillsBase.startsWith('~/'), `Windows resolveSkillsBase must not emit ~/ (got: ${winSkillsBase})`);
-  assert.strictEqual(winSkillsBase, simulatedSkillsRoot.replace(/\\/g, '/') + '/');
+  assert.strictEqual(winSkillsBase, '$HOME/.gemini/config/skills/');
 
   const posixSkillsBase = maintainMod.resolveSkillsBase(externalWorkspace, {
     skillsRoot: simulatedSkillsRoot,
     homeDir: simulatedHome,
     platform: 'linux'
   });
-  assert.strictEqual(posixSkillsBase, '~/.gemini/config/skills/');
+  assert.strictEqual(posixSkillsBase, '$HOME/.gemini/config/skills/');
 
   const winSteeringPath = path.join(externalWorkspace, 'AGENTS.md');
   fs.writeFileSync(
@@ -1339,7 +1342,7 @@ Body.
   assert.strictEqual(winSteeringSync.updated, true, 'Windows steering file containing node ~/ must be auto-healed');
   const healedWinSteering = fs.readFileSync(winSteeringPath, 'utf8');
   assert.ok(!healedWinSteering.includes('node ~/'), 'Healed Windows steering file must not contain node ~/');
-  assert.ok(healedWinSteering.includes(`node ${winSkillsBase}okf-lint/scripts/lint.js`), 'Healed Windows steering file must use absolute forward-slash path');
+  assert.ok(healedWinSteering.includes('node "$HOME/.gemini/config/skills/okf-lint/scripts/lint.js"'), 'Healed Windows steering file must use portable quoted $HOME path');
 
   // 20b. Exclude static media/binary/office/archive assets from frontier & self-heal existing bullets
   fs.mkdirSync(path.join(externalWorkspace, 'data', 'backup'), { recursive: true });
@@ -4243,6 +4246,279 @@ Body.
   execSync(`node "${scripts.upgrade}" --bundle okf --user alice`, { cwd: v192UpgradeSandbox, stdio: 'ignore' });
   const secondUpgraded = fs.readFileSync(path.join(v192UpBundle, 'concepts', 'second.md'), 'utf8');
   assert.ok(secondUpgraded.includes('by: human:alice'), 'upgrade.js with --user alice must stamp generated.by as human:alice');
+
+  // Step 29: v1.9.4 regressions (anchored heading guard, portable $HOME skills base, shared path preservation)
+  console.log('Step 29: Verifying v1.9.4 steering heading-anchor guard and portable $HOME skills-base resolution...');
+  const v194Sandbox = fs.mkdtempSync(path.join(tempDir, 'v194-steering-'));
+  const v194Bundle = path.join(v194Sandbox, 'okf');
+  fs.mkdirSync(path.join(v194Bundle, 'concepts'), { recursive: true });
+  fs.writeFileSync(path.join(v194Bundle, 'index.md'), '# Acme App Index\n- [Core](concepts/core.md)\n');
+  fs.writeFileSync(path.join(v194Bundle, 'log.md'), '# Log\n');
+  fs.writeFileSync(
+    path.join(v194Bundle, 'concepts', 'core.md'),
+    `---\ntype: Concept\ntitle: Core\ngenerated:\n  by: process:test\n  at: ${new Date().toISOString()}\n---\nCore component.\n`
+  );
+
+  // 29a: Refuse replacement when ### headings or custom sections sit inside the target span
+  const v194Agents = path.join(v194Sandbox, 'AGENTS.md');
+  const customH3Steering = [
+    '# Acme App Steering',
+    '',
+    '### Pre-Work Grounding Gate',
+    'Custom grounding rules.',
+    '',
+    '### Architecture Notes',
+    'Hand-written section that must not be deleted.',
+    '',
+    '### Pre-Completion Verification Gate',
+    'Custom completion rules.',
+    '',
+    '<!-- okf-steering-version: 1.8.0 -->',
+    ''
+  ].join('\n');
+  fs.writeFileSync(v194Agents, customH3Steering);
+  const customH3Res = maintainMod.inspectAndSyncSteeringFile(
+    v194Agents,
+    v194Sandbox,
+    v194Bundle,
+    STEERING_VERSION,
+    false
+  );
+  assert.strictEqual(customH3Res.updated, false, 'inspectAndSyncSteeringFile must refuse replacement on ### headings with custom sections');
+  assert.strictEqual(customH3Res.skippedCustomContent, true, 'inspectAndSyncSteeringFile must flag skippedCustomContent');
+  assert.ok(customH3Res.unexpectedHeadings.includes('### Pre-Work Grounding Gate'), 'unexpectedHeadings must include ### Pre-Work Grounding Gate');
+  assert.ok(customH3Res.unexpectedHeadings.includes('### Architecture Notes'), 'unexpectedHeadings must include ### Architecture Notes');
+  assert.strictEqual(fs.readFileSync(v194Agents, 'utf8'), customH3Steering, 'Refused steering file must remain byte-for-byte unchanged');
+
+  const syncSkipCliOut = execSync(`node "${scripts.maintain}" --sync-steering`, { cwd: v194Sandbox }).toString();
+  assert.ok(syncSkipCliOut.includes('Skipped') && syncSkipCliOut.includes('### Architecture Notes'), 'maintain --sync-steering CLI must report skipped custom headings');
+  assert.strictEqual(fs.readFileSync(v194Agents, 'utf8'), customH3Steering, 'maintain --sync-steering CLI must leave custom-heading steering file untouched');
+
+  const customSectionTaggedPath = path.join(v194Sandbox, 'CLAUDE.md');
+  const customSectionTagged = [
+    '# Acme App',
+    '',
+    '## Knowledge Bundle / OKF',
+    'Intro.',
+    '',
+    '## Local Rules',
+    'Keep this section intact.',
+    '',
+    '<!-- okf-steering-version: 1.8.0 -->',
+    ''
+  ].join('\n');
+  fs.writeFileSync(customSectionTaggedPath, customSectionTagged);
+  const customTaggedRes = maintainMod.inspectAndSyncSteeringFile(
+    customSectionTaggedPath,
+    v194Sandbox,
+    v194Bundle,
+    STEERING_VERSION,
+    false
+  );
+  assert.strictEqual(customTaggedRes.skippedCustomContent, true, '## Knowledge Bundle block with ## Local Rules before version tag must refuse replacement');
+  assert.ok(customTaggedRes.unexpectedHeadings.includes('## Local Rules'), 'unexpectedHeadings must include ## Local Rules');
+  assert.strictEqual(fs.readFileSync(customSectionTaggedPath, 'utf8'), customSectionTagged, 'CLAUDE.md with ## Local Rules must stay unchanged');
+
+  const customSectionUntaggedPath = path.join(v194Sandbox, 'GEMINI.md');
+  const customSectionUntagged = [
+    '# Acme App',
+    '',
+    '## Knowledge Bundle / OKF',
+    'Intro without version tag.',
+    '',
+    '## Local Rules',
+    'Untagged custom section.',
+    ''
+  ].join('\n');
+  fs.writeFileSync(customSectionUntaggedPath, customSectionUntagged);
+  const customUntaggedRes = maintainMod.inspectAndSyncSteeringFile(
+    customSectionUntaggedPath,
+    v194Sandbox,
+    v194Bundle,
+    STEERING_VERSION,
+    false
+  );
+  assert.strictEqual(customUntaggedRes.skippedCustomContent, true, 'Untagged ## Knowledge Bundle block followed by ## Local Rules must refuse replacement');
+  assert.ok(customUntaggedRes.unexpectedHeadings.includes('## Local Rules'), 'Untagged custom section must report ## Local Rules');
+  assert.strictEqual(fs.readFileSync(customSectionUntaggedPath, 'utf8'), customSectionUntagged, 'GEMINI.md with untagged ## Local Rules must stay unchanged');
+
+  // 29b: Preserve existing valid skills base vs. profile-specific invoking directory
+  const v194Home = fs.mkdtempSync(path.join(tempDir, 'v194-home-'));
+  const universalSkills = path.join(v194Home, '.agents', 'skills');
+  const claudeWorkSkills = path.join(v194Home, '.claude-work', 'skills');
+  for (const sDir of [universalSkills, claudeWorkSkills]) {
+    fs.mkdirSync(path.join(sDir, 'okf-query', 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(sDir, 'okf-maintain', 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(sDir, 'okf-query', 'scripts', 'query.js'), '// stub\n');
+    fs.writeFileSync(path.join(sDir, 'okf-maintain', 'scripts', 'maintain.js'), '// stub\n');
+  }
+  const v194Ws = fs.mkdtempSync(path.join(tempDir, 'v194-ws-'));
+  const v194WsBundle = path.join(v194Ws, 'okf');
+  fs.mkdirSync(path.join(v194WsBundle, 'concepts'), { recursive: true });
+
+  const posixSharedBlock = maintainMod.buildSteeringDirectivesBlock('okf', '1.8.0', '~/.agents/skills/');
+  assert.strictEqual(
+    maintainMod.resolveSkillsBase(v194Ws, {
+      skillsRoot: claudeWorkSkills,
+      homeDir: v194Home,
+      platform: 'linux',
+      existingContent: posixSharedBlock
+    }),
+    '~/.agents/skills/',
+    'POSIX sync from profile dir must preserve valid ~/.agents/skills/ base'
+  );
+  assert.strictEqual(
+    maintainMod.resolveSkillsBase(v194Ws, {
+      skillsRoot: claudeWorkSkills,
+      homeDir: v194Home,
+      platform: 'win32',
+      existingContent: posixSharedBlock
+    }),
+    '$HOME/.agents/skills/',
+    'Windows sync of ~/.agents/skills/ from profile dir must upgrade ~/ to $HOME/ while preserving .agents/skills/'
+  );
+
+  const dollarHomeSharedBlock = maintainMod.buildSteeringDirectivesBlock('okf', '1.8.0', '$HOME/.agents/skills/');
+  assert.strictEqual(
+    maintainMod.resolveSkillsBase(v194Ws, {
+      skillsRoot: claudeWorkSkills,
+      homeDir: v194Home,
+      platform: 'linux',
+      existingContent: dollarHomeSharedBlock
+    }),
+    '$HOME/.agents/skills/',
+    'Linux sync must preserve existing $HOME/.agents/skills/'
+  );
+  assert.strictEqual(
+    maintainMod.resolveSkillsBase(v194Ws, {
+      skillsRoot: claudeWorkSkills,
+      homeDir: v194Home,
+      platform: 'win32',
+      existingContent: dollarHomeSharedBlock
+    }),
+    '$HOME/.agents/skills/',
+    'Windows sync must preserve existing $HOME/.agents/skills/'
+  );
+
+  const wsLocalSkills = path.join(v194Ws, '.agents', 'skills');
+  fs.mkdirSync(path.join(wsLocalSkills, 'okf-query', 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(wsLocalSkills, 'okf-maintain', 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(wsLocalSkills, 'okf-query', 'scripts', 'query.js'), '// stub\n');
+  fs.writeFileSync(path.join(wsLocalSkills, 'okf-maintain', 'scripts', 'maintain.js'), '// stub\n');
+  const wsLocalBlock = maintainMod.buildSteeringDirectivesBlock('okf', '1.8.0', '.agents/skills/');
+  assert.strictEqual(
+    maintainMod.resolveSkillsBase(v194Ws, {
+      skillsRoot: claudeWorkSkills,
+      homeDir: v194Home,
+      platform: 'win32',
+      existingContent: wsLocalBlock
+    }),
+    '.agents/skills/',
+    'Sync from profile dir must preserve valid workspace-local .agents/skills/ base'
+  );
+
+  assert.strictEqual(
+    maintainMod.resolveSkillsBase(v194Ws, {
+      skillsRoot: claudeWorkSkills,
+      homeDir: v194Home,
+      platform: 'win32'
+    }),
+    '$HOME/.agents/skills/',
+    'New steering block invoked from profile dir must prefer shared $HOME/.agents/skills/ when installed'
+  );
+  const missingExistingBlock = maintainMod.buildSteeringDirectivesBlock('okf', '1.8.0', '$HOME/.missing/skills/');
+  assert.strictEqual(
+    maintainMod.resolveSkillsBase(v194Ws, {
+      skillsRoot: claudeWorkSkills,
+      homeDir: v194Home,
+      platform: 'linux',
+      existingContent: missingExistingBlock
+    }),
+    '$HOME/.agents/skills/',
+    'Missing existing skills base must fall back to shared $HOME/.agents/skills/ when installed'
+  );
+
+  const noUniversalHome = fs.mkdtempSync(path.join(tempDir, 'v194-nouniv-'));
+  const soloProfileSkills = path.join(noUniversalHome, '.claude-work', 'skills');
+  fs.mkdirSync(path.join(soloProfileSkills, 'okf-query', 'scripts'), { recursive: true });
+  fs.mkdirSync(path.join(soloProfileSkills, 'okf-maintain', 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(soloProfileSkills, 'okf-query', 'scripts', 'query.js'), '// stub\n');
+  fs.writeFileSync(path.join(soloProfileSkills, 'okf-maintain', 'scripts', 'maintain.js'), '// stub\n');
+  assert.strictEqual(
+    maintainMod.resolveSkillsBase(v194Ws, {
+      skillsRoot: soloProfileSkills,
+      homeDir: noUniversalHome,
+      platform: 'win32'
+    }),
+    '$HOME/.claude-work/skills/',
+    'When .agents/skills is absent, resolveSkillsBase must fall back to $HOME/.claude-work/skills/'
+  );
+
+  // 29c: Detect and heal hardcoded per-user absolute paths (Windows & POSIX)
+  const { auditSteeringNotices } = require('../okf-lint/scripts/lib/steering-audit.js');
+  const winHardcodedWs = fs.mkdtempSync(path.join(tempDir, 'v194-hardcoded-win-'));
+  const winHardcodedFile = path.join(winHardcodedWs, 'AGENTS.md');
+  fs.writeFileSync(
+    winHardcodedFile,
+    `# Acme App\n\n${maintainMod.buildSteeringDirectivesBlock('okf', STEERING_VERSION, 'C:/Users/jdoe/.claude-work/skills/')}\n`
+  );
+  const winHardcodedCheck = maintainMod.inspectAndSyncSteeringFile(
+    winHardcodedFile,
+    winHardcodedWs,
+    path.join(winHardcodedWs, 'okf'),
+    STEERING_VERSION,
+    true,
+    { skillsRoot: claudeWorkSkills, homeDir: v194Home, platform: 'win32' }
+  );
+  assert.strictEqual(winHardcodedCheck.outdated, true, 'Hardcoded C:/Users/jdoe path must be detected as outdated');
+  const winAuditWarnings = auditSteeringNotices(winHardcodedWs, STEERING_VERSION);
+  assert.ok(
+    winAuditWarnings.some(w => w.includes('hardcoded per-user skills path')),
+    'auditSteeringNotices must warn on hardcoded per-user skills paths'
+  );
+  const winHardcodedSync = maintainMod.inspectAndSyncSteeringFile(
+    winHardcodedFile,
+    winHardcodedWs,
+    path.join(winHardcodedWs, 'okf'),
+    STEERING_VERSION,
+    false,
+    { skillsRoot: claudeWorkSkills, homeDir: v194Home, platform: 'win32' }
+  );
+  assert.strictEqual(winHardcodedSync.updated, true, 'Hardcoded C:/Users/jdoe path must be healed');
+  const healedWinHardcoded = fs.readFileSync(winHardcodedFile, 'utf8');
+  assert.ok(!healedWinHardcoded.includes('C:/Users/jdoe'), 'Healed steering file must not retain C:/Users/jdoe');
+  assert.ok(healedWinHardcoded.includes('node "$HOME/.agents/skills/okf-lint/scripts/lint.js"'), 'Healed Windows steering file must use shared portable $HOME/.agents/skills');
+
+  const posixHardcodedWs = fs.mkdtempSync(path.join(tempDir, 'v194-hardcoded-posix-'));
+  const posixHardcodedFile = path.join(posixHardcodedWs, 'AGENTS.md');
+  fs.writeFileSync(
+    posixHardcodedFile,
+    `# Acme App\n\n${maintainMod.buildSteeringDirectivesBlock('okf', STEERING_VERSION, '/Users/jdoe/.claude-work/skills/')}\n`
+  );
+  assert.strictEqual(
+    maintainMod.inspectAndSyncSteeringFile(
+      posixHardcodedFile,
+      posixHardcodedWs,
+      path.join(posixHardcodedWs, 'okf'),
+      STEERING_VERSION,
+      true,
+      { skillsRoot: claudeWorkSkills, homeDir: v194Home, platform: 'linux' }
+    ).outdated,
+    true,
+    'Hardcoded /Users/jdoe path must be detected as outdated'
+  );
+  const posixHardcodedSync = maintainMod.inspectAndSyncSteeringFile(
+    posixHardcodedFile,
+    posixHardcodedWs,
+    path.join(posixHardcodedWs, 'okf'),
+    STEERING_VERSION,
+    false,
+    { skillsRoot: claudeWorkSkills, homeDir: v194Home, platform: 'linux' }
+  );
+  assert.strictEqual(posixHardcodedSync.updated, true, 'Hardcoded /Users/jdoe path must be healed');
+  const healedPosixHardcoded = fs.readFileSync(posixHardcodedFile, 'utf8');
+  assert.ok(!healedPosixHardcoded.includes('/Users/jdoe'), 'Healed POSIX steering file must not retain /Users/jdoe');
+  assert.ok(healedPosixHardcoded.includes('node "$HOME/.agents/skills/okf-lint/scripts/lint.js"'), 'Healed POSIX steering file must use shared portable $HOME/.agents/skills');
 
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');
