@@ -4586,6 +4586,233 @@ Body.
     'auditSteeringNotices must allow node ~/.agents/skills/ on linux'
   );
 
+  // === STEP 30: v1.9.5 TRANSITIVE DRIFT GUARD & OKF-LEARN DIAGNOSTICS ===
+  console.log('Step 30: Verifying v1.9.5 order-independent transitive Drift Guard and okf-learn diagnostics...');
+  const step30Dir = fs.mkdtempSync(path.join(tempDir, 'v195-transitive-'));
+  const step30Bundle = path.join(step30Dir, 'docs', 'okf');
+  const step30Concepts = path.join(step30Bundle, 'concepts');
+  const step30Src = path.join(step30Dir, 'src');
+  const step30Subdir = path.join(step30Dir, 'nested', 'subdir');
+  fs.mkdirSync(step30Concepts, { recursive: true });
+  fs.mkdirSync(step30Src, { recursive: true });
+  fs.mkdirSync(step30Subdir, { recursive: true });
+
+  execSync('git init', { cwd: step30Dir, stdio: 'ignore' });
+  execSync('git config user.name "Test Bot"', { cwd: step30Dir, stdio: 'ignore' });
+  execSync('git config user.email "bot@test.com"', { cwd: step30Dir, stdio: 'ignore' });
+
+  const step30CoreFile = path.join(step30Src, 'core.ts');
+  fs.writeFileSync(step30CoreFile, 'export const version = 1;\n', 'utf8');
+  fs.writeFileSync(
+    path.join(step30Bundle, 'index.md'),
+    [
+      '---',
+      'okf_version: "0.2"',
+      '---',
+      '# Webapp OKF Bundle',
+      '',
+      '## Concepts and Skills',
+      '- [Alpha Consumer](/concepts/alpha-consumer.md) — Alpha consumer.',
+      '- [Beta Chain](/concepts/beta-chain.md) — Beta chain.',
+      '- [Mixed Consumer](/concepts/mixed-consumer.md) — Mixed consumer.',
+      '- [Zeta Provider](/concepts/zeta-provider.md) — Zeta provider.',
+      '',
+      '## Not yet specified',
+      ''
+    ].join('\n'),
+    'utf8'
+  );
+  fs.writeFileSync(path.join(step30Bundle, 'log.md'), '# Change Log\n\nNewest changes recorded chronologically.\n', 'utf8');
+
+  function writeStep30Concepts(tsIso) {
+    fs.writeFileSync(
+      path.join(step30Concepts, 'zeta-provider.md'),
+      [
+        '---',
+        'type: Subsystem',
+        'title: Zeta Provider',
+        'description: Core runtime provider.',
+        'resource: src/core.ts',
+        'generated:',
+        '  by: Antigravity/4.0',
+        `  at: ${tsIso}`,
+        '---',
+        '',
+        '# Zeta Provider',
+        'Provides core runtime primitives.'
+      ].join('\n'),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(step30Concepts, 'alpha-consumer.md'),
+      [
+        '---',
+        'type: Playbook',
+        'title: Alpha Consumer',
+        'description: Consumes Zeta Provider.',
+        'resource: docs/okf/concepts/zeta-provider.md',
+        'generated:',
+        '  by: Antigravity/4.0',
+        `  at: ${tsIso}`,
+        '---',
+        '',
+        '# Alpha Consumer',
+        'Depends on [Zeta Provider](/concepts/zeta-provider.md).'
+      ].join('\n'),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(step30Concepts, 'beta-chain.md'),
+      [
+        '---',
+        'type: Playbook',
+        'title: Beta Chain',
+        'description: Second-hop consumer.',
+        'resource: docs/okf/concepts/alpha-consumer.md',
+        'generated:',
+        '  by: Antigravity/4.0',
+        `  at: ${tsIso}`,
+        '---',
+        '',
+        '# Beta Chain',
+        'Depends on [Alpha Consumer](/concepts/alpha-consumer.md).'
+      ].join('\n'),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(step30Concepts, 'mixed-consumer.md'),
+      [
+        '---',
+        'type: Subsystem',
+        'title: Mixed Consumer',
+        'description: Depends on both Zeta Provider and core.ts.',
+        'resource: docs/okf/concepts/zeta-provider.md',
+        'sources:',
+        '  - src/core.ts',
+        'generated:',
+        '  by: Antigravity/4.0',
+        `  at: ${tsIso}`,
+        '---',
+        '',
+        '# Mixed Consumer',
+        'References [Zeta Provider](/concepts/zeta-provider.md) and src/core.ts.'
+      ].join('\n'),
+      'utf8'
+    );
+  }
+
+  const t0Iso = new Date(Date.now() - 120000).toISOString();
+  writeStep30Concepts(t0Iso);
+  execSync('git add . && git commit -m "chore: seed transitive concept chain"', {
+    cwd: step30Dir,
+    stdio: 'ignore',
+    env: { ...process.env, GIT_AUTHOR_DATE: t0Iso, GIT_COMMITTER_DATE: t0Iso }
+  });
+
+  // 30a: Reverse-alphabetical multi-hop transitive sync + mixed code-drift guard + blockedCount telemetry
+  fs.writeFileSync(step30CoreFile, 'export const version = 2;\n', 'utf8');
+  fs.appendFileSync(path.join(step30Concepts, 'zeta-provider.md'), '\nUpdated runtime note for v2.\n', 'utf8');
+  const step30TelPath = path.join(tempDir, 'v195-step30-tel.jsonl');
+  const sync30a = JSON.parse(
+    execSync(`node "${scripts.maintain}" --json --telemetry "${step30TelPath}"`, { cwd: step30Dir }).toString()
+  );
+  assert.ok(sync30a.updatedConcepts.includes('concepts/zeta-provider.md'), '30a: edited upstream concept must sync');
+  assert.ok(sync30a.updatedConcepts.includes('concepts/alpha-consumer.md'), '30a: reverse-alphabetical 1-hop transitive consumer must sync');
+  assert.ok(sync30a.updatedConcepts.includes('concepts/beta-chain.md'), '30a: 2-hop transitive consumer must sync');
+  assert.strictEqual(sync30a.skippedUneditedDrift.length, 1, '30a: only mixed-consumer with direct code drift must be blocked');
+  assert.strictEqual(sync30a.skippedUneditedDrift[0].file, 'concepts/mixed-consumer.md', '30a: mixed-consumer.md must remain blocked');
+  assert.strictEqual(sync30a.skippedUneditedDrift[0].resource, 'core.ts', '30a: mixed-consumer.md must report direct code resource');
+  const tel30aRecords = fs.readFileSync(step30TelPath, 'utf8').trim().split(/\r?\n/).map(l => JSON.parse(l));
+  const lastTel30a = tel30aRecords[tel30aRecords.length - 1];
+  assert.strictEqual(lastTel30a.blockedCount, 1, '30a: maintain telemetry must record blockedCount');
+  assert.ok(lastTel30a.anomalies.includes('unedited_drift_blocked'), '30a: maintain telemetry must record unedited_drift_blocked');
+
+  // 30b: Blocked upstream must keep downstream concepts blocked
+  const t1Iso = new Date(Date.now() - 60000).toISOString();
+  writeStep30Concepts(t1Iso);
+  execSync('git add . && git commit -m "chore: baseline 30b"', {
+    cwd: step30Dir,
+    stdio: 'ignore',
+    env: { ...process.env, GIT_AUTHOR_DATE: t1Iso, GIT_COMMITTER_DATE: t1Iso }
+  });
+  fs.writeFileSync(step30CoreFile, 'export const version = 3;\n', 'utf8');
+  const sync30b = JSON.parse(execSync(`node "${scripts.maintain}" --json`, { cwd: step30Dir }).toString());
+  assert.strictEqual(sync30b.updatedConcepts.length, 0, '30b: unedited upstream must block entire transitive chain');
+  const blocked30bFiles = sync30b.skippedUneditedDrift.map(d => d.file).sort();
+  assert.deepStrictEqual(
+    blocked30bFiles,
+    ['concepts/alpha-consumer.md', 'concepts/beta-chain.md', 'concepts/mixed-consumer.md', 'concepts/zeta-provider.md'],
+    '30b: all 4 concepts must be reported in skippedUneditedDrift when upstream is unedited'
+  );
+
+  // 30c: Doc-only upstream edit (no code drift) auto-syncs downstream concepts cleanly
+  const t2Iso = new Date(Date.now() - 30000).toISOString();
+  writeStep30Concepts(t2Iso);
+  execSync('git add . && git commit -m "chore: baseline 30c"', {
+    cwd: step30Dir,
+    stdio: 'ignore',
+    env: { ...process.env, GIT_AUTHOR_DATE: t2Iso, GIT_COMMITTER_DATE: t2Iso }
+  });
+  const zetaPath30c = path.join(step30Concepts, 'zeta-provider.md');
+  fs.appendFileSync(zetaPath30c, '\nClarified operational invariants.\n', 'utf8');
+  const t2EditDate = new Date(Date.now() - 2000);
+  fs.utimesSync(zetaPath30c, t2EditDate, t2EditDate);
+  const sync30c = JSON.parse(execSync(`node "${scripts.maintain}" --json`, { cwd: step30Dir }).toString());
+  assert.strictEqual(sync30c.skippedUneditedDrift.length, 0, '30c: doc-only upstream edit must sync downstream without blocks');
+  assert.ok(sync30c.updatedConcepts.includes('concepts/alpha-consumer.md'), '30c: alpha-consumer.md must sync on doc-only upstream edit');
+  assert.ok(sync30c.updatedConcepts.includes('concepts/beta-chain.md'), '30c: beta-chain.md must sync on doc-only upstream edit');
+  const lint30c = JSON.parse(execSync(`node "${scripts.lint}" --drift --json`, { cwd: step30Dir }).toString());
+  const driftWarnings30c = lint30c.warnings.filter(w => w.includes('Concept drift detected'));
+  assert.strictEqual(driftWarnings30c.length, 0, '30c: okf-lint --drift must report 0 concept drift warnings after doc-only sync');
+
+  // 30d: okf-learn ancestor bundle hints, blockedCount propagation, and external search-miss annotation
+  const subHints = learnMod.collectWorkspaceConceptHints(step30Subdir);
+  assert.ok(subHints && subHints.conceptFilenames.has('zeta-provider.md'), '30d: collectWorkspaceConceptHints must find ancestor bundle concept filenames');
+  assert.ok(subHints && subHints.hyphenatedSlugs.has('zeta-provider'), '30d: collectWorkspaceConceptHints must find ancestor bundle hyphenated slugs');
+
+  const extSearchTelPath = path.join(tempDir, 'v195-ext-search-tel.jsonl');
+  const extWsDir = path.join(tempDir, 'ext-webapp');
+  const extWsNorm = path.resolve(extWsDir).replace(/\\/g, '/');
+  fs.writeFileSync(
+    extSearchTelPath,
+    [
+      JSON.stringify({
+        timestamp: '2026-12-15T01:00:00Z',
+        skill: 'okf-query',
+        workspaceRoot: extWsDir,
+        mode: 'search',
+        query: 'missingWidgetKeyword',
+        matchCount: 0,
+        anomalies: ['query_miss']
+      }),
+      JSON.stringify({
+        timestamp: '2026-12-15T02:00:00Z',
+        skill: 'okf-maintain',
+        workspaceRoot: extWsDir,
+        mode: 'sync',
+        updatedCount: 2,
+        blockedCount: 3,
+        anomalies: ['unedited_drift_blocked']
+      })
+    ].join('\n') + '\n',
+    'utf8'
+  );
+  const report30d = learnMod.evaluateSkillsPerformance({
+    brainDir: path.join(tempDir, 'empty-30d-brain'),
+    telemetryPath: extSearchTelPath,
+    skillLearningsPath: path.join(tempDir, 'empty-30d-learnings.jsonl'),
+    statePath: path.join(tempDir, 'empty-30d-state.json'),
+    workspaceRoot: flatOkfWs,
+    bundleRoot: path.join(flatOkfWs, 'okf')
+  });
+  assert.strictEqual(report30d.telemetry.driftGuardBlocks[0].blockedCount, 3, '30d: evaluateSkillsPerformance must preserve blockedCount');
+  const searchCovRec30d = report30d.recommendations.find(r => r.category === 'search-coverage');
+  assert.ok(
+    searchCovRec30d && searchCovRec30d.message.includes(`missingWidgetKeyword [in ${extWsNorm}]`),
+    '30d: search-coverage recommendation must annotate external workspace misses with [in <workspace>]'
+  );
+  console.log('✓ v1.9.5 order-independent transitive Drift Guard and okf-learn diagnostics verified.');
+
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');
   console.log('✓ Skill self-improvement telemetry, pre-completion nudge, and --evaluate transcript analyzer verified.');

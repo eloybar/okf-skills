@@ -6,7 +6,7 @@ resource: okf-query/SKILL.md
 tags: [retrieval, search, RAG, prompt-injection]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-12T15:47:36.802Z
+  at: 2026-12-15T18:13:19.209Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z

@@ -85,16 +85,32 @@ function extractSearchQueryFromCommand(cmd) {
 
 function collectWorkspaceConceptHints(workspaceDir) {
   if (!workspaceDir || typeof workspaceDir !== 'string') return null;
-  const candidateRoots = [
-    path.join(workspaceDir, 'docs', 'okf'),
-    path.join(workspaceDir, 'okf')
-  ].filter(p => {
-    try {
-      return fs.existsSync(p);
-    } catch (e) {
-      return false;
+  let candidateRoots = [];
+  let currDir = path.resolve(workspaceDir);
+  for (let depth = 0; depth <= 5; depth++) {
+    const foundHere = [
+      path.join(currDir, 'docs', 'okf'),
+      path.join(currDir, 'okf')
+    ].filter(p => {
+      try {
+        return fs.existsSync(p);
+      } catch (e) {
+        return false;
+      }
+    });
+    if (foundHere.length > 0) {
+      candidateRoots = foundHere;
+      break;
     }
-  });
+    let hasGitRoot = false;
+    try {
+      hasGitRoot = fs.existsSync(path.join(currDir, '.git'));
+    } catch (e) {}
+    if (hasGitRoot) break;
+    const parentDir = path.dirname(currDir);
+    if (!parentDir || parentDir === currDir) break;
+    currDir = parentDir;
+  }
   if (candidateRoots.length === 0) return null;
 
   const conceptFilenames = new Set();

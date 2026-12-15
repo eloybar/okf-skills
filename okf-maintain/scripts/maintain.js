@@ -854,31 +854,66 @@ async function main() {
       status: fm.status || 'stable',
       absKey: path.resolve(cFile).toLowerCase(),
       conceptTimeIso: (conceptTime && !isNaN(conceptTime.getTime())) ? conceptTime.toISOString() : null,
+      effectiveConceptTime,
       resourcesToCheck
     });
+  }
 
-    if (effectiveConceptTime && !isNaN(effectiveConceptTime.getTime())) {
-      for (const res of resourcesToCheck) {
-        if (fs.existsSync(res.path) && !isReservedBundleFile(res.path, bundleRoot)) {
-          if (isCoModifiedInLatestCommit(cFile, res.path, workspaceRoot)) {
-            continue;
-          }
-          const gitTimeStr = getResourceEffectiveModifiedISO(res.path, workspaceRoot, bundleRoot);
-          if (gitTimeStr) {
-            const gitTime = new Date(gitTimeStr);
-            if (gitTime > effectiveConceptTime) {
-              driftedConcepts.push({
-                file: relConcept,
-                fullPath: cFile,
-                resource: res.label,
-                gitTime: gitTime.toISOString(),
-                conceptTime: conceptTime.toISOString()
-              });
-              break;
-            }
-          }
-        }
+  const recordByAbsKey = new Map(allConceptRecords.map(r => [r.absKey, r]));
+
+  for (const rec of allConceptRecords) {
+    if (!rec.effectiveConceptTime || isNaN(rec.effectiveConceptTime.getTime())) continue;
+    const driftedNonConcepts = [];
+    const driftedUpstreamConcepts = [];
+
+    for (const res of rec.resourcesToCheck) {
+      if (!fs.existsSync(res.path) || isReservedBundleFile(res.path, bundleRoot)) continue;
+      if (isCoModifiedInLatestCommit(rec.fullPath, res.path, workspaceRoot)) continue;
+      const gitTimeStr = getResourceEffectiveModifiedISO(res.path, workspaceRoot, bundleRoot);
+      if (!gitTimeStr) continue;
+      const gitTime = new Date(gitTimeStr);
+      if (isNaN(gitTime.getTime()) || gitTime <= rec.effectiveConceptTime) continue;
+
+      const resKey = path.resolve(res.path).toLowerCase();
+      if (resKey !== rec.absKey && recordByAbsKey.has(resKey)) {
+        driftedUpstreamConcepts.push({
+          absKey: resKey,
+          label: res.label,
+          gitTimeIso: gitTime.toISOString(),
+          gitTimeMs: gitTime.getTime()
+        });
+      } else {
+        driftedNonConcepts.push({
+          label: res.label,
+          gitTimeIso: gitTime.toISOString(),
+          gitTimeMs: gitTime.getTime()
+        });
       }
+    }
+
+    if (driftedNonConcepts.length > 0) {
+      const latestDirect = driftedNonConcepts.reduce((best, cur) => (cur.gitTimeMs > best.gitTimeMs ? cur : best), driftedNonConcepts[0]);
+      driftedConcepts.push({
+        file: rec.file,
+        fullPath: rec.fullPath,
+        resource: latestDirect.label,
+        gitTime: latestDirect.gitTimeIso,
+        conceptTime: rec.conceptTimeIso,
+        transitive: false
+      });
+    } else if (driftedUpstreamConcepts.length > 0) {
+      const latestUpstream = driftedUpstreamConcepts.reduce((best, cur) => (cur.gitTimeMs > best.gitTimeMs ? cur : best), driftedUpstreamConcepts[0]);
+      const upstreamAbsKeys = Array.from(new Set(driftedUpstreamConcepts.map(u => u.absKey)));
+      driftedConcepts.push({
+        file: rec.file,
+        fullPath: rec.fullPath,
+        resource: driftedUpstreamConcepts[0].label,
+        gitTime: latestUpstream.gitTimeIso,
+        conceptTime: rec.conceptTimeIso,
+        transitive: true,
+        upstreamAbsKey: upstreamAbsKeys[0],
+        upstreamAbsKeys
+      });
     }
   }
 
@@ -903,26 +938,54 @@ async function main() {
   while (addedTransitive) {
     addedTransitive = false;
     for (const rec of allConceptRecords) {
-      if (driftedByAbsKey.has(rec.absKey)) continue;
+      const matchedUpstream = [];
       for (const res of rec.resourcesToCheck) {
         const resKey = path.resolve(res.path).toLowerCase();
-        if (driftedByAbsKey.has(resKey)) {
-          const upstream = driftedByAbsKey.get(resKey);
-          const transDrift = {
-            file: rec.file,
-            fullPath: rec.fullPath,
-            resource: res.label,
-            gitTime: upstream.gitTime,
-            conceptTime: rec.conceptTimeIso || upstream.conceptTime,
-            transitive: true,
-            upstreamAbsKey: resKey
-          };
-          driftedConcepts.push(transDrift);
-          driftedByAbsKey.set(rec.absKey, transDrift);
-          addedTransitive = true;
-          break;
+        if (resKey !== rec.absKey && driftedByAbsKey.has(resKey)) {
+          matchedUpstream.push({ resKey, label: res.label, upstream: driftedByAbsKey.get(resKey) });
         }
       }
+      if (matchedUpstream.length === 0) continue;
+
+      if (driftedByAbsKey.has(rec.absKey)) {
+        const existing = driftedByAbsKey.get(rec.absKey);
+        if (existing && existing.transitive === true) {
+          if (!Array.isArray(existing.upstreamAbsKeys)) {
+            existing.upstreamAbsKeys = existing.upstreamAbsKey ? [existing.upstreamAbsKey] : [];
+          }
+          for (const m of matchedUpstream) {
+            if (!existing.upstreamAbsKeys.includes(m.resKey)) {
+              existing.upstreamAbsKeys.push(m.resKey);
+              addedTransitive = true;
+            }
+          }
+          if (!existing.upstreamAbsKey && existing.upstreamAbsKeys.length > 0) {
+            existing.upstreamAbsKey = existing.upstreamAbsKeys[0];
+          }
+        }
+        continue;
+      }
+
+      let latestUpstreamGitTime = matchedUpstream[0].upstream.gitTime;
+      for (const m of matchedUpstream) {
+        if (new Date(m.upstream.gitTime) > new Date(latestUpstreamGitTime)) {
+          latestUpstreamGitTime = m.upstream.gitTime;
+        }
+      }
+      const upstreamAbsKeys = Array.from(new Set(matchedUpstream.map(m => m.resKey)));
+      const transDrift = {
+        file: rec.file,
+        fullPath: rec.fullPath,
+        resource: matchedUpstream[0].label,
+        gitTime: latestUpstreamGitTime,
+        conceptTime: rec.conceptTimeIso || matchedUpstream[0].upstream.conceptTime,
+        transitive: true,
+        upstreamAbsKey: upstreamAbsKeys[0],
+        upstreamAbsKeys
+      };
+      driftedConcepts.push(transDrift);
+      driftedByAbsKey.set(rec.absKey, transDrift);
+      addedTransitive = true;
     }
   }
 
@@ -1030,16 +1093,51 @@ async function main() {
 
   // 3b. Update timestamps for drifted concepts — guard against silent rubber-stamping unless concept was edited or --ack-no-doc-change was passed
   const updatedConceptPaths = [];
-  const updatedAbsKeys = new Set();
+  const allowedAbsKeys = new Set();
+  const semanticEditCache = new Map();
   const skippedUneditedDrift = [];
+
+  function isSemanticallyEdited(absKey, fullPath) {
+    if (!semanticEditCache.has(absKey)) {
+      semanticEditCache.set(absKey, hasConceptSemanticEdit(fullPath, workspaceRoot, { useCachedDirtySet: true }));
+    }
+    return semanticEditCache.get(absKey);
+  }
+
+  function isUpstreamSatisfied(uKey) {
+    if (allowedAbsKeys.has(uKey)) return true;
+    if (!driftedByAbsKey.has(uKey) && recordByAbsKey.has(uKey)) {
+      return isSemanticallyEdited(uKey, recordByAbsKey.get(uKey).fullPath);
+    }
+    return false;
+  }
+
   for (const drift of driftedConcepts) {
     const absKey = path.resolve(drift.fullPath).toLowerCase();
-    const allowSync = ackNoDocChange ||
-      Boolean(drift.autoHealedAsset) ||
-      (drift.transitive && updatedAbsKeys.has(drift.upstreamAbsKey)) ||
-      hasConceptSemanticEdit(drift.fullPath, workspaceRoot, { useCachedDirtySet: true });
+    if (ackNoDocChange || Boolean(drift.autoHealedAsset) || isSemanticallyEdited(absKey, drift.fullPath)) {
+      allowedAbsKeys.add(absKey);
+    }
+  }
 
-    if (!allowSync) {
+  let grewAllowed = true;
+  while (grewAllowed) {
+    grewAllowed = false;
+    for (const drift of driftedConcepts) {
+      const absKey = path.resolve(drift.fullPath).toLowerCase();
+      if (allowedAbsKeys.has(absKey) || !drift.transitive) continue;
+      const upKeys = Array.isArray(drift.upstreamAbsKeys) && drift.upstreamAbsKeys.length > 0
+        ? drift.upstreamAbsKeys
+        : (drift.upstreamAbsKey ? [drift.upstreamAbsKey] : []);
+      if (upKeys.length > 0 && upKeys.every(isUpstreamSatisfied)) {
+        allowedAbsKeys.add(absKey);
+        grewAllowed = true;
+      }
+    }
+  }
+
+  for (const drift of driftedConcepts) {
+    const absKey = path.resolve(drift.fullPath).toLowerCase();
+    if (!allowedAbsKeys.has(absKey)) {
       skippedUneditedDrift.push({
         file: drift.file,
         resource: drift.resource,
@@ -1052,7 +1150,6 @@ async function main() {
     if (ok) {
       updatedFiles.push(drift.file);
       updatedConceptPaths.push(drift.fullPath);
-      updatedAbsKeys.add(absKey);
     }
   }
   for (const fullP of updatedConceptPaths) {
@@ -1215,6 +1312,7 @@ async function main() {
     workspaceRoot,
     mode: 'sync',
     updatedCount: updatedFiles.length,
+    blockedCount: skippedUneditedDrift.length,
     frontierCount: frontierList.length,
     lintPassed,
     durationMs,
