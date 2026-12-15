@@ -502,7 +502,8 @@ function evaluateSkillsPerformance(options = {}) {
             telemetry.driftGuardBlocks.push({
               timestamp: ev.timestamp,
               workspaceRoot: ev.workspaceRoot,
-              updatedCount: ev.updatedCount
+              updatedCount: ev.updatedCount,
+              ...(typeof ev.blockedCount === 'number' ? { blockedCount: ev.blockedCount } : {})
             });
           }
         }
@@ -615,7 +616,17 @@ function evaluateSkillsPerformance(options = {}) {
       }
     }
     const fileMissEntries = Array.from(fileMissMap.values()).slice(0, 5);
-    const searchMissTargets = Array.from(new Set(allMisses.filter(m => m.mode === 'search').map(m => m.target))).slice(0, 5);
+    const searchMissMap = new Map();
+    for (const m of allMisses) {
+      if (m.mode !== 'search') continue;
+      const wsNorm = m.workspaceRoot ? path.resolve(m.workspaceRoot).replace(/\\/g, '/') : null;
+      const isExternal = wsNorm && wsNorm.toLowerCase() !== currentWsNorm;
+      const dedupKey = `${m.target.toLowerCase()}|${isExternal ? wsNorm.toLowerCase() : ''}`;
+      if (!searchMissMap.has(dedupKey)) {
+        searchMissMap.set(dedupKey, { target: m.target, workspaceRoot: isExternal ? wsNorm : null });
+      }
+    }
+    const searchMissEntries = Array.from(searchMissMap.values()).slice(0, 5);
     if (fileMissEntries.length > 0) {
       const hasExternal = fileMissEntries.some(e => e.workspaceRoot);
       const formattedTargets = fileMissEntries
@@ -630,11 +641,14 @@ function evaluateSkillsPerformance(options = {}) {
         message: `Bind missed files in docs/okf/ concepts using "${bindHint}" for queried paths (${formattedTargets}).`
       });
     }
-    if (searchMissTargets.length > 0) {
+    if (searchMissEntries.length > 0) {
+      const formattedSearchTargets = searchMissEntries
+        .map(e => (e.workspaceRoot ? `${e.target} [in ${e.workspaceRoot}]` : e.target))
+        .join(', ');
       recommendations.push({
         priority: 'MED',
         category: 'search-coverage',
-        message: `Add missing search keywords/tags to relevant concepts (or author a new concept) for missed search queries (${searchMissTargets.join(', ')}).`
+        message: `Add missing search keywords/tags to relevant concepts (or author a new concept) for missed search queries (${formattedSearchTargets}).`
       });
     }
   }

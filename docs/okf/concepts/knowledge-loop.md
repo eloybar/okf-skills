@@ -6,7 +6,7 @@ resource: README.md
 tags: [architecture, loop, feedback]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-12T15:59:37.474Z
+  at: 2026-12-15T18:15:01.914Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
