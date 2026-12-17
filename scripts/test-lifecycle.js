@@ -4813,6 +4813,114 @@ Body.
   );
   console.log('✓ v1.9.5 order-independent transitive Drift Guard and okf-learn diagnostics verified.');
 
+  // 31. okf-learn Claude Code PowerShell tool recognition & numbered/elliptical userCorrections filtering
+  const psBrainDir = path.join(tempDir, 'ps-claude-brain');
+  const psProjectDir = path.join(psBrainDir, 'projects', 'home-jdoe-projects-webapp');
+  fs.mkdirSync(psProjectDir, { recursive: true });
+  const psSessionId = '00000000-0000-4000-8000-000000000031';
+  const psTranscriptPath = path.join(psProjectDir, psSessionId + '.jsonl');
+  const psLines = [
+    JSON.stringify({
+      type: 'user',
+      timestamp: '2026-12-16T10:00:00Z',
+      cwd: '/home/jdoe/projects/webapp',
+      sessionId: psSessionId,
+      message: { role: 'user', content: 'Update the GatewayService timeout and verify OKF.' }
+    }),
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: '2026-12-16T10:00:05Z',
+      cwd: '/home/jdoe/projects/webapp',
+      sessionId: psSessionId,
+      message: {
+        id: 'msg_ps_1',
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'toolu_ps_1',
+            name: 'PowerShell',
+            input: {
+              command: 'node okf-lint/scripts/lint.js --drift; node okf-query/scripts/query.js --search "GatewayService timeout"'
+            }
+          }
+        ]
+      }
+    }),
+    JSON.stringify({
+      type: 'user',
+      timestamp: '2026-12-16T10:00:08Z',
+      cwd: '/home/jdoe/projects/webapp',
+      sessionId: psSessionId,
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 'toolu_ps_1', content: 'OKF CONTEXT BLOCK (1 concept(s) found)' }]
+      }
+    }),
+    JSON.stringify({
+      type: 'assistant',
+      timestamp: '2026-12-16T10:00:12Z',
+      cwd: '/home/jdoe/projects/webapp',
+      sessionId: psSessionId,
+      message: {
+        id: 'msg_ps_2',
+        role: 'assistant',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'toolu_ps_2',
+            name: 'PowerShell',
+            input: {
+              command: 'Set-Content -Path docs/okf/concepts/gateway.md -Value "updated"; node okf-maintain/scripts/maintain.js'
+            }
+          },
+          { type: 'text', text: 'Updated `docs/okf/concepts/gateway.md` and ran maintain.' }
+        ]
+      }
+    })
+  ];
+  fs.writeFileSync(psTranscriptPath, psLines.join('\n') + '\n', 'utf8');
+  const psEval = learnMod.evaluateSkillsPerformance({
+    conversationId: psSessionId,
+    brainDir: psBrainDir,
+    telemetryPath: path.join(tempDir, 'ps-empty-tel.jsonl'),
+    skillLearningsPath: path.join(tempDir, 'ps-empty-learnings.jsonl'),
+    statePath: path.join(tempDir, 'ps-empty-state.json'),
+    workspaceRoot: flatOkfWs,
+    bundleRoot: path.join(flatOkfWs, 'okf')
+  });
+  assert.equal(psEval.conversation.gateCompliance.sessionStartLint, true, '31: Claude PowerShell tool must satisfy sessionStartLint');
+  assert.equal(psEval.conversation.gateCompliance.preWorkQueries, 1, '31: Claude PowerShell tool must count query.js preWorkQueries');
+  assert.equal(psEval.conversation.gateCompliance.preCompletionMaintain, true, '31: Claude PowerShell tool must satisfy preCompletionMaintain');
+  assert.equal(psEval.conversation.gateCompliance.scorePercent, 100, '31: Claude PowerShell OKF workflow must score 100%');
+
+  assert.equal(
+    learnMod.isUserCorrectionTurn('1. Use the standard runner.\n2. Yes, run smoke checks.\n3. No, we use the stock container image.'),
+    false,
+    '31: isUserCorrectionTurn must ignore numbered list yes/no answers'
+  );
+  assert.equal(
+    learnMod.isUserCorrectionTurn("1. Review the GatewayService flow.\n2. Staging server.\n3. I don't. We can return to this later."),
+    false,
+    '31: isUserCorrectionTurn must ignore elliptical "I don\'t." answers'
+  );
+  assert.equal(
+    learnMod.isUserCorrectionTurn('If the user replies no, skip the upload.'),
+    false,
+    '31: isUserCorrectionTurn must ignore mid-sentence "no," outside sentence start'
+  );
+  assert.equal(
+    learnMod.isUserCorrectionTurn('3. no, that is wrong'),
+    true,
+    '31: isUserCorrectionTurn must still capture numbered answers containing actual corrections'
+  );
+  assert.equal(
+    learnMod.isUserCorrectionTurn("1. no, don't modify the schema"),
+    true,
+    '31: isUserCorrectionTurn must still capture numbered corrections with "don\'t"'
+  );
+  console.log('✓ okf-learn Claude Code PowerShell tool support and numbered/elliptical userCorrections filtering verified.');
+
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');
   console.log('✓ Skill self-improvement telemetry, pre-completion nudge, and --evaluate transcript analyzer verified.');
