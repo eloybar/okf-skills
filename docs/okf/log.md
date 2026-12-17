@@ -3,6 +3,11 @@
 Newest changes recorded chronologically.
 
 
+## 2026-12-17
+- Hardened `okf-learn` Claude Code `PowerShell` tool detection and `isUserCorrectionTurn` filtering (via `/okf-learn`): updated `okf-learn/scripts/lib/transcript-analyzer.js` to recognize Claude Code `PowerShell`/`pwsh` tool calls (including `Set-Content`/`Out-File`/`Add-Content` file mutations) alongside `Bash`/`run_command`, filtered numbered-list `yes`/`no` answers, elliptical `"I/we/they don't."` responses, and unanchored mid-sentence `"no,"` false positives in `isUserCorrectionTurn`, clarified single-concept `--full` usage in `okf-query/SKILL.md` to avoid >9.5KB CLI tool-output truncations, and added Step 31 anonymized regression tests in `scripts/test-lifecycle.js`.
+- `okf-maintain`: timestamps (2): concepts/okf-learn-skill.md, concepts/okf-query-skill.md.
+- `okf-maintain`: timestamps (5, --ack-no-doc-change: index.html skill sync and Step 31 okf-learn regression tests in test-lifecycle.js): concepts/interactive-simulator.md, concepts/knowledge-loop.md, concepts/okf-maintain-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
+
 ## 2026-12-15
 - Released v1.9.5 transitive Drift Guard and `okf-learn` diagnostic polish (via `/okf-learn --latest`): updated `okf-maintain/scripts/maintain.js` to separate direct non-concept drift from concept-to-concept transitive drift across all `resourcesToCheck`, resolve transitive `[OKF Drift Guard]` approvals via an order-independent fixed-point pass (supporting reverse-alphabetical chains and doc-only upstream edits while keeping mixed direct code-drift concepts blocked), and record `blockedCount` in passive telemetry; updated `okf-learn/scripts/learn.js` and `okf-learn/scripts/lib/transcript-analyzer.js` to preserve `blockedCount` on `driftGuardBlocks`, annotate external-workspace `search-coverage` misses with `[in <workspace>]`, and walk ancestor directories in `collectWorkspaceConceptHints` for subdirectory sessions; and added Step 30 anonymized regression tests in `scripts/test-lifecycle.js`.
 - `okf-maintain`: timestamps (2): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md.

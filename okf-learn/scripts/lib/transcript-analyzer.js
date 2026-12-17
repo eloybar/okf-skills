@@ -64,14 +64,15 @@ function isUserCorrectionTurn(cleanedText) {
   const trimmed = cleanedText.trim();
   if (/^\/okf-(?:wayfinder|maintain|learn|lint|query|visualize)\b/i.test(trimmed)) return false;
   const normalized = trimmed
-    .replace(/\b(?:i|we|they)\s+(?:(?:still|just|really|actually|even)\s+)?don't\s+(?:have|know|think|see|remember|need|mind|care|just)\b/gi, ' ')
+    .replace(/\b(?:i|we|they)\s+(?:(?:still|just|really|actually|even)\s+)?don't(?:\s+(?:have|know|think|see|remember|need|mind|care|just)\b|(?=[.!?,;\r\n]|$))/gi, ' ')
     .replace(/\bdon't\s+have\s+(?:it|that|them|the\s+\w+|any|access)\b/gi, ' ')
     .replace(/\bdon't\s+(?:seem|appear)\s+to\b/gi, ' ')
     .replace(/\bit\s+should\s+be\s+something\b/gi, ' ')
     .replace(/\bshould\s+be\s+able\s+to\b/gi, ' ')
     .replace(/\bwhich\s+(?:\w+\s+){1,4}should\s+be\b/gi, ' ')
-    .replace(/\bwhy\s+(?:is|are|was|were|does|do)\b[^.!?\r\n]*?\binstead\s+of\b/gi, ' ');
-  return /(?:^|[.!?]\s+)no(?:,|\s+(?:that|this|it|we|you|do|don't|please|not|actually|wait)\b)|\b(no,|no\s+longer\b|instead\b|don't\b|wrong\b|not working\b|still broken\b|should be\b|why did you\b|why\s+(?:was\s+(?:it|that|this)\s+missed|did\s+(?:you|we)\s+miss)\b)/i.test(normalized);
+    .replace(/\bwhy\s+(?:is|are|was|were|does|do)\b[^.!?\r\n]*?\binstead\s+of\b/gi, ' ')
+    .replace(/(?:^|\r?\n)\s*\d+[.)]\s*(?:yes|no)\b[,.]?/gi, ' ');
+  return /(?:^|[.!?]\s+)no(?:,|\s+(?:that|this|it|we|you|do|don't|please|not|actually|wait)\b)|\b(no\s+longer\b|instead\b|don't\b|wrong\b|not working\b|still broken\b|should be\b|why did you\b|why\s+(?:was\s+(?:it|that|this)\s+missed|did\s+(?:you|we)\s+miss)\b)/i.test(normalized);
 }
 
 function extractSearchQueryFromCommand(cmd) {
@@ -520,7 +521,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
                 conversation.gateCompliance.preWorkQueries++;
               }
             }
-            if (/^(?:Bash|bash|run_command)$/i.test(toolName)) {
+            if (/^(?:Bash|bash|run_command|PowerShell|powershell|pwsh)$/i.test(toolName)) {
               const cmd = String(input.command || input.CommandLine || '');
               if (/lint\.js\b/.test(cmd) && /--drift\b/.test(cmd)) {
                 conversation.gateCompliance.sessionStartLint = true;
@@ -530,7 +531,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
                 conversation.gateCompliance.preCompletionMaintain = true;
                 hasFileModifications = true;
               }
-              if (/\b(?:prune|upgrade)\.js\b|\blearn\.js\b[^\r\n]*--bind\b|\bgit\s+(?:commit|merge|cherry-pick|revert)\b|\bsed\s+-i\b|\btee\s+/i.test(cmd)) {
+              if (/\b(?:prune|upgrade)\.js\b|\blearn\.js\b[^\r\n]*--bind\b|\bgit\s+(?:commit|merge|cherry-pick|revert)\b|\bsed\s+-i\b|\btee\s+|\bSet-Content\b|\bOut-File\b|\bAdd-Content\b/i.test(cmd)) {
                 hasFileModifications = true;
               }
             }
