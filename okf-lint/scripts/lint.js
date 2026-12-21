@@ -1005,11 +1005,13 @@ function scanAndLint(dir, bundleRoot, workspaceRoot, checkDrift, strictLinks = f
         }
       }
       if (Array.isArray(fm.sources)) {
-        fm.sources.forEach((src, idx) => {
+        fm.sources.forEach((src) => {
           const rawResource = typeof src === 'string' ? src : (src && src.resource);
           const localSrc = resolveResourceLocalPath(rawResource, workspaceRoot, bundleRoot);
           if (localSrc) {
-            const label = (src && typeof src === 'object' && src.title) ? `Source '${src.title}'` : `Source resource [${idx}]`;
+            const relSource = path.relative(workspaceRoot, localSrc).replace(/\\/g, '/');
+            const displaySource = (rawResource && !/^file:/i.test(rawResource)) ? rawResource.replace(/\\/g, '/') : (relSource || path.basename(localSrc));
+            const label = (src && typeof src === 'object' && src.title) ? `Source '${src.title}'` : `Source '${displaySource}'`;
             resourcesToCheck.push({ path: rawResource, label, checkExists: true });
           }
         });

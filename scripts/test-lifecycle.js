@@ -4921,6 +4921,53 @@ Body.
   );
   console.log('✓ okf-learn Claude Code PowerShell tool support and numbered/elliptical userCorrections filtering verified.');
 
+  // 32. Descriptive source labels in okf-lint --drift and okf-maintain Drift Guard when sources share basenames
+  const srcLabelDir = path.join(tempDir, 'source-label-ws');
+  const srcLabelBundle = path.join(srcLabelDir, 'okf');
+  const alphaSvcDir = path.join(srcLabelDir, 'services', 'alpha');
+  const betaSvcDir = path.join(srcLabelDir, 'services', 'beta');
+  fs.mkdirSync(srcLabelBundle, { recursive: true });
+  fs.mkdirSync(alphaSvcDir, { recursive: true });
+  fs.mkdirSync(betaSvcDir, { recursive: true });
+  fs.writeFileSync(path.join(alphaSvcDir, 'index.js'), 'export const alpha = 1;\n', 'utf8');
+  fs.writeFileSync(path.join(betaSvcDir, 'index.js'), 'export const beta = 1;\n', 'utf8');
+  fs.writeFileSync(path.join(srcLabelBundle, 'index.md'), '---\nokf_version: 0.2\n---\n\n# Index\n- [Gateway Map](gateway-map.md)\n\n## Not yet specified\n', 'utf8');
+  fs.writeFileSync(path.join(srcLabelBundle, 'log.md'), '# Change Log\n', 'utf8');
+  const baseTime32 = '2026-12-10T12:00:00Z';
+  fs.writeFileSync(
+    path.join(srcLabelBundle, 'gateway-map.md'),
+    `---\ntype: Concept\ntitle: Gateway Map\ndescription: Maps alpha and beta service entrypoints.\nstatus: stable\ngenerated:\n  by: Test\n  at: ${baseTime32}\nsources:\n  - services/alpha/index.js\n  - services/beta/index.js\n---\n\n# Overview\nDocuments alpha and beta entrypoints.\n`,
+    'utf8'
+  );
+  execSync('git init -b main && git config user.email "test@example.com" && git config user.name "Test" && git add . && git commit -m "init"', {
+    cwd: srcLabelDir,
+    stdio: 'ignore',
+    env: { ...process.env, GIT_AUTHOR_DATE: baseTime32, GIT_COMMITTER_DATE: baseTime32 }
+  });
+  const laterTime32 = '2026-12-11T12:00:00Z';
+  fs.writeFileSync(path.join(betaSvcDir, 'index.js'), 'export const beta = 2; // updated\n', 'utf8');
+  execSync('git add services/beta/index.js && git commit -m "update beta"', {
+    cwd: srcLabelDir,
+    stdio: 'ignore',
+    env: { ...process.env, GIT_AUTHOR_DATE: laterTime32, GIT_COMMITTER_DATE: laterTime32 }
+  });
+
+  const lint32Out = execSync(`node "${scripts.lint}" --drift`, { cwd: srcLabelDir }).toString();
+  assert.ok(
+    lint32Out.includes("Source 'services/beta/index.js'"),
+    `32: okf-lint --drift must display exact source path rather than numeric index, got:\n${lint32Out}`
+  );
+  assert.ok(
+    !lint32Out.includes('Source resource [1]'),
+    '32: okf-lint --drift must not fall back to opaque Source resource [1]'
+  );
+  const maintain32Out = execSync(`node "${scripts.maintain}"`, { cwd: srcLabelDir }).toString();
+  assert.ok(
+    maintain32Out.includes('services/beta/index.js'),
+    `32: okf-maintain Drift Guard must report disambiguated relative path services/beta/index.js, got:\n${maintain32Out}`
+  );
+  console.log('✓ okf-lint and okf-maintain descriptive source drift labels verified.');
+
   console.log('✓ okf-learn session audit, learning signals extraction, and --bind auto-remediation verified.');
   console.log('✓ Concept verification (--verify, --stale-after, --all-stale, --clear-stale) and consolidated --prune/--upgrade verified.');
   console.log('✓ Skill self-improvement telemetry, pre-completion nudge, and --evaluate transcript analyzer verified.');

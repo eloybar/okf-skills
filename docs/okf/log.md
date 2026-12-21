@@ -3,6 +3,13 @@
 Newest changes recorded chronologically.
 
 
+## 2026-12-21
+- Replaced opaque `Source resource [idx]` and basename-only drift labels with normalized `rawResource`/workspace-relative paths in `okf-lint/scripts/lint.js` and `okf-maintain/scripts/maintain.js` (via `/okf-learn --latest`), and added Step 32 anonymized regression tests in `scripts/test-lifecycle.js`.
+- `okf-maintain`: timestamps (2): concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md.
+- `okf-maintain`: timestamps (6, --ack-no-doc-change: Step 32 source drift label regression tests in test-lifecycle.js and maintain.js source label formatting): concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
+- `okf-maintain`: timestamps (3, --ack-no-doc-change: Disambiguate colliding resource basenames in maintain.js): concepts/okf-maintain-skill.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md.
+- `okf-maintain`: timestamps (5, --ack-no-doc-change: Stabilize Step 32 git commit fixture in test-lifecycle.js): concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
+
 ## 2026-12-17
 - Hardened `okf-learn` Claude Code `PowerShell` tool detection and `isUserCorrectionTurn` filtering (via `/okf-learn`): updated `okf-learn/scripts/lib/transcript-analyzer.js` to recognize Claude Code `PowerShell`/`pwsh` tool calls (including `Set-Content`/`Out-File`/`Add-Content` file mutations) alongside `Bash`/`run_command`, filtered numbered-list `yes`/`no` answers, elliptical `"I/we/they don't."` responses, and unanchored mid-sentence `"no,"` false positives in `isUserCorrectionTurn`, clarified single-concept `--full` usage in `okf-query/SKILL.md` to avoid >9.5KB CLI tool-output truncations, and added Step 31 anonymized regression tests in `scripts/test-lifecycle.js`.
 - `okf-maintain`: timestamps (2): concepts/okf-learn-skill.md, concepts/okf-query-skill.md.
