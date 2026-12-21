@@ -797,50 +797,43 @@ async function main() {
     }
 
     const resourcesToCheck = [];
-    if (fm.resource) {
-      const local = resolveResourceLocalPath(fm.resource, workspaceRoot, bundleRoot);
-      if (local) {
-        documentedResources.add(path.relative(workspaceRoot, local).replace(/\\/g, '/').toLowerCase());
-        documentedResources.add(path.resolve(local).toLowerCase());
-        resourcesToCheck.push({ path: local, label: path.basename(local) });
-      }
-    }
+    const addCheckedResource = (rawResource, explicitTitle = null) => {
+      if (!rawResource || /^https?:\/\//i.test(rawResource)) return;
+      const local = resolveResourceLocalPath(rawResource, workspaceRoot, bundleRoot);
+      if (!local) return;
+      const relSource = path.relative(workspaceRoot, local).replace(/\\/g, '/');
+      documentedResources.add(relSource.toLowerCase());
+      documentedResources.add(path.resolve(local).toLowerCase());
+      const baseLabel = path.basename(local);
+      const displaySource = !/^file:/i.test(rawResource) ? rawResource.replace(/\\/g, '/') : (relSource || baseLabel);
+      resourcesToCheck.push({
+        path: local,
+        label: explicitTitle || baseLabel,
+        fullLabel: displaySource,
+        hasExplicitTitle: Boolean(explicitTitle)
+      });
+    };
+    if (fm.resource) addCheckedResource(fm.resource);
     if (Array.isArray(fm.sources)) {
       fm.sources.forEach(src => {
         const rawResource = typeof src === 'string' ? src : (src && src.resource);
-        if (rawResource && !/^https?:\/\//i.test(rawResource)) {
-          const local = resolveResourceLocalPath(rawResource, workspaceRoot, bundleRoot);
-          if (local) {
-            documentedResources.add(path.relative(workspaceRoot, local).replace(/\\/g, '/').toLowerCase());
-            documentedResources.add(path.resolve(local).toLowerCase());
-            const label = (src && typeof src === 'object' && src.title) ? src.title : path.basename(local);
-            resourcesToCheck.push({ path: local, label });
-          }
-        }
+        const explicitTitle = (src && typeof src === 'object' && src.title) ? src.title : null;
+        addCheckedResource(rawResource, explicitTitle);
       });
     }
-    if (fm.computation) {
-      const local = resolveResourceLocalPath(fm.computation, workspaceRoot, bundleRoot);
-      if (local) {
-        documentedResources.add(path.relative(workspaceRoot, local).replace(/\\/g, '/').toLowerCase());
-        documentedResources.add(path.resolve(local).toLowerCase());
-        resourcesToCheck.push({ path: local, label: path.basename(local) });
-      }
+    if (fm.computation) addCheckedResource(fm.computation);
+    if (fm.executor && fm.executor.resource) addCheckedResource(fm.executor.resource);
+    if (fm.attester && fm.attester.resource) addCheckedResource(fm.attester.resource);
+
+    const baseNameCounts = new Map();
+    for (const r of resourcesToCheck) {
+      if (r.hasExplicitTitle) continue;
+      const key = path.basename(r.path).toLowerCase();
+      baseNameCounts.set(key, (baseNameCounts.get(key) || 0) + 1);
     }
-    if (fm.executor && fm.executor.resource) {
-      const local = resolveResourceLocalPath(fm.executor.resource, workspaceRoot, bundleRoot);
-      if (local) {
-        documentedResources.add(path.relative(workspaceRoot, local).replace(/\\/g, '/').toLowerCase());
-        documentedResources.add(path.resolve(local).toLowerCase());
-        resourcesToCheck.push({ path: local, label: path.basename(local) });
-      }
-    }
-    if (fm.attester && fm.attester.resource) {
-      const local = resolveResourceLocalPath(fm.attester.resource, workspaceRoot, bundleRoot);
-      if (local) {
-        documentedResources.add(path.relative(workspaceRoot, local).replace(/\\/g, '/').toLowerCase());
-        documentedResources.add(path.resolve(local).toLowerCase());
-        resourcesToCheck.push({ path: local, label: path.basename(local) });
+    for (const r of resourcesToCheck) {
+      if (!r.hasExplicitTitle && (baseNameCounts.get(path.basename(r.path).toLowerCase()) || 0) > 1) {
+        r.label = r.fullLabel;
       }
     }
 

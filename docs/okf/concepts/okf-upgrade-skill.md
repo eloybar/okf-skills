@@ -7,7 +7,7 @@ tags: [upgrade, migration, automation]
 status: stable
 generated:
   by: Antigravity/4.0
-  at: 2026-12-15T18:13:19.209Z
+  at: 2026-12-21T17:21:03.093Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
