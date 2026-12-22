@@ -6,7 +6,7 @@ resource: README.md
 tags: [architecture, loop, feedback]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-22T15:09:39.055Z
+  at: 2026-12-22T15:34:56.622Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -33,7 +33,7 @@ The knowledge loop lifecycle binds the OKF skills together into a continuous sel
 8. **Interactive Visualization**: Formulated by [OKF Visualize Skill](/concepts/okf-visualize-skill.md), allowing human-in-the-loop audit of the knowledge graph.
 9. **Bundle Upgrader**: Automated migration of legacy bundles from v0.1 format to v0.2 using [OKF Upgrade Skill](/concepts/okf-upgrade-skill.md).
 10. **Lifecycle Pruning & Garbage Collection**: Identifies, archives, or purges stale, deprecated, ghost, or orphaned concepts using [OKF Prune Skill](/concepts/okf-prune-skill.md).
-11. **Skill Self-Improvement Feedback Loop**: Passively logs CLI telemetry (`~/.okf/telemetry.jsonl`) across `okf-query`, `okf-maintain`, and `okf-lint`, surfaces a 1-line anomaly nudge at pre-completion sync, and runs retrospective session/telemetry analysis and auto-remediation via [OKF Learn Skill](/concepts/okf-learn-skill.md) (`okf-learn/scripts/learn.js`).
+11. **Skill Self-Improvement Feedback Loop**: Passively logs joinable CLI telemetry (`~/.okf/telemetry.jsonl` + non-destructive `~/.okf/warehouse/telemetry-archive.jsonl`) across `okf-query`, `okf-maintain`, and `okf-lint`, surfaces a 1-line anomaly nudge at pre-completion sync, runs retrospective session/telemetry analysis and auto-remediation via [OKF Learn Skill](/concepts/okf-learn-skill.md) (`okf-learn/scripts/learn.js`), and powers full-corpus efficacy scoring, offline golden evals (`npm run eval`), and bounded Pareto convergence via [OKF Efficacy & Convergence Engine](/concepts/okf-efficacy-engine.md) (`okf-learn/scripts/self-improve.js`).
 
 # Purpose
 By keeping documentation aligned with actual code state at commit/lifecycle boundaries, this workflow mitigates cold-starts for new agents or team members, enables token-efficient context retrieval, and completely eliminates documentation rot.

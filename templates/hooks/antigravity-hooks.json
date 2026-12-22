@@ -17,6 +17,10 @@
           {
             "type": "command",
             "command": "node -e \"const fs=require('fs'),os=require('os'),path=require('path'),{execFileSync}=require('child_process');const l=['okf-lint/scripts/lint.js','.agents/skills/okf-lint/scripts/lint.js',path.join(os.homedir(),'.gemini','config','skills','okf-lint','scripts','lint.js'),path.join(os.homedir(),'.agents','skills','okf-lint','scripts','lint.js')].find(f=>fs.existsSync(f));if(!l||(!fs.existsSync('docs/okf')&&!fs.existsSync('okf')))process.exit(0);try{const j=JSON.parse(execFileSync(process.execPath,[l,'--drift','--json'],{encoding:'utf8'}));if((j.errors&&j.errors.length)||(j.warnings&&j.warnings.length)){console.error('[OKF Stop Gate] Drift/lint warnings remain ('+(j.errors.length)+' errors, '+(j.warnings.length)+' warnings). Update concepts and run okf-maintain.');process.exit(2);}}catch(e){console.error('[OKF Stop Gate] okf-lint failed; fix errors before finishing.');process.exit(2);}\""
+          },
+          {
+            "type": "command",
+            "command": "node -e \"const fs=require('fs'),os=require('os'),path=require('path'),{execFileSync}=require('child_process');const lr=['okf-learn/scripts/learn.js','.agents/skills/okf-learn/scripts/learn.js',path.join(os.homedir(),'.gemini','config','skills','okf-learn','scripts','learn.js'),path.join(os.homedir(),'.agents','skills','okf-learn','scripts','learn.js')].find(f=>fs.existsSync(f));if(!lr)process.exit(0);try{execFileSync(process.execPath,[lr,'--index-corpus','--quiet'],{stdio:'ignore',timeout:8000});}catch(e){}process.exit(0);\""
           }
         ]
       }

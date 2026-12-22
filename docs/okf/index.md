@@ -17,6 +17,7 @@ Welcome to the self-documenting knowledge bundle for the OKF Skills repository.
 - [OKF Upgrade Skill](/concepts/okf-upgrade-skill.md) — Automated migration of bundles from v0.1 to v0.2.
 - [OKF Prune Skill](/concepts/okf-prune-skill.md) — Automated lifecycle cleanup, archiving, and garbage collection.
 - [OKF Learn Skill](/concepts/okf-learn-skill.md) — Retrospective session and telemetry analyzer that extracts lessons and auto-remediates bundle friction.
+- [OKF Efficacy & Convergence Engine](/concepts/okf-efficacy-engine.md) — Full-corpus telemetry warehouse, efficacy proxies, offline golden eval suite, stratified judge pipeline, and bounded self-improvement loop.
 - [The Knowledge Loop Lifecycle](/concepts/knowledge-loop.md) — The lifecycle binding specification, steering, maintenance, and visualization.
 - [Interactive Simulator & Playbook](/concepts/interactive-simulator.md) — Visual playbook and token saving calculator.
 - [Skill Lifecycle & Documentation Synchronization Playbook](/concepts/skill-catalog-sync.md) — Invariants and automated checks keeping `README.md`, `index.html`, installers, and OKF concepts synchronized as skills are added, modified, or deleted.

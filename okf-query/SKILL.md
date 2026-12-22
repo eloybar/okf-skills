@@ -1,7 +1,7 @@
 ---
 name: okf-query
 description: Scan the OKF knowledge bundle to retrieve and inject relevant architectural and business context matching specific files or search queries.
-version: 1.9.5
+version: 1.10.0
 ---
 
 # `okf-query` Workflow

@@ -7,7 +7,7 @@ status: stable
 tags: [self-improvement, telemetry, evaluation, learning]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-22T15:09:30.637Z
+  at: 2026-12-22T15:34:56.622Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -36,3 +36,4 @@ The `okf-learn` skill closes the retrospective self-improvement loop in [The Kno
 - **Queue, Telemetry & Session Watermark Reset (`node okf-learn/scripts/learn.js --clear-notes | --reset`)**:
   - `--clear-notes` empties `~/.okf/skill-learnings.jsonl` after skill improvements are applied; `--reset` archives non-empty `telemetry.jsonl` / `skill-learnings.jsonl` to `*.prev.jsonl`, clears active logs, and writes a `resetAt` watermark timestamp to `~/.okf/learn-state.json` (overridable via `OKF_LEARN_STATE_PATH` or `--state`) so subsequent `--latest` and `--recent` audits skip pre-reset transcripts and slice continued project sessions to only steps recorded after `resetAt`. Step 4 of `okf-learn/SKILL.md` advises running `learn.js --reset` once findings are remediated, queued, or confirmed clean/dismissed (and qualifies `gh pr merge` as subject to repository workflow/user authorization).
 - **Mandatory Fixture Sanitization**: When translating live session findings into regression tests (`scripts/test-lifecycle.js`), concept examples, or `docs/okf/log.md` entries inside `okf-skills`, all real project names, usernames, LAN IPs, drive URIs, and session UUIDs must be anonymized into generic fixtures (`webapp`, `GatewayService`, `Acme`, `jdoe`, `192.0.2.10`, `00000000-0000-4000-8000-000000000001`), enforced by `verifyPublicRepoSanitization` in [Skill Lifecycle & Documentation Synchronization Playbook](/concepts/skill-catalog-sync.md).
+- **Corpus Efficacy & Convergence Engine**: Full-corpus indexing (`--corpus`, `--index-corpus`), stratified LLM judging (`--judge-queue`, `--record-judgment`), sanitized eval mining (`--mine-eval`), offline golden evals (`npm run eval`), and bounded autonomous optimization (`okf-learn/scripts/self-improve.js`) are documented in [OKF Efficacy & Convergence Engine](/concepts/okf-efficacy-engine.md).
