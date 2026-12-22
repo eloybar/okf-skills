@@ -1211,7 +1211,7 @@
 name: okf
 description: Author and maintain Open Knowledge Format (OKF) bundles — directories of typed markdown concept files.
 disable-model-invocation: true
-version: 1.9.5
+version: 1.10.0
 ---
 
 Capture knowledge as an **OKF bundle**: a directory of markdown **concept** files, each carrying YAML **frontmatter** plus a free-form body. No SDK, no central authority — readable, diffable, portable. Spec: https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md
@@ -1387,7 +1387,7 @@ Everything else is soft guidance. When reading a bundle, degrade gracefully: tol
 ---
 name: okf-wayfinder
 description: Guide users in establishing and documenting new concepts in their OKF bundle through interactive, context-aware interviews.
-version: 1.9.5
+version: 1.10.0
 ---
 
 # `okf-wayfinder` Workflow
@@ -1581,7 +1581,7 @@ Before reporting work complete after changing code:
 ---
 name: okf-query
 description: Scan the OKF knowledge bundle to retrieve and inject relevant architectural and business context matching specific files or search queries.
-version: 1.9.5
+version: 1.10.0
 ---
 
 # `okf-query` Workflow
@@ -1657,6 +1657,59 @@ const {
 } = require('./lib/log-query.js');
 
 // === BEGIN OKF SHARED TELEMETRY CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
+let _okfCachedVersion;
+
+function detectRuntimeMetadata() {
+  if (_okfCachedVersion === undefined) {
+    _okfCachedVersion = null;
+    try {
+      const pkgCandidates = [
+        path.resolve(__dirname, '..', '..', 'package.json'),
+        path.resolve(__dirname, '..', 'package.json')
+      ];
+      for (const pkgPath of pkgCandidates) {
+        if (fs.existsSync(pkgPath)) {
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+          if (pkg &amp;&amp; pkg.version) {
+            _okfCachedVersion = String(pkg.version).trim();
+            break;
+          }
+        }
+      }
+      if (!_okfCachedVersion) {
+        const skillMd = path.resolve(__dirname, '..', 'SKILL.md');
+        if (fs.existsSync(skillMd)) {
+          const m = fs.readFileSync(skillMd, 'utf8').match(/^version:\s*([0-9.]+)/m);
+          if (m) _okfCachedVersion = m[1];
+        }
+      }
+    } catch (e) {}
+  }
+
+  const conversationId =
+    process.env.ANTIGRAVITY_CONVERSATION_ID ||
+    process.env.CLAUDE_SESSION_ID ||
+    process.env.OKF_CONVERSATION_ID ||
+    null;
+  const runtime = (process.env.ANTIGRAVITY_CONVERSATION_ID || process.env.ANTIGRAVITY_LS_ADDRESS)
+    ? 'antigravity'
+    : ((process.env.CLAUDE_SESSION_ID || process.env.CLAUDE_CONFIG_DIR || process.env.CLAUDECODE)
+      ? 'claude-code'
+      : 'cli');
+  const model =
+    process.env.OKF_MODEL ||
+    process.env.ANTIGRAVITY_MODEL ||
+    process.env.ANTHROPIC_MODEL ||
+    null;
+
+  return {
+    conversationId,
+    runtime,
+    model,
+    okfVersion: _okfCachedVersion
+  };
+}
+
 function resolveTelemetryPath(args = []) {
   if (process.env.OKF_DISABLE_TELEMETRY === '1' || process.env.OKF_INTERNAL_CALL === '1') return null;
   const idx = args.indexOf('--telemetry');
@@ -1670,18 +1723,48 @@ function resolveTelemetryPath(args = []) {
   return path.join(os.homedir(), '.okf', 'telemetry.jsonl');
 }
 
+function resolveTelemetryArchivePath(args = []) {
+  if (
+    process.env.OKF_DISABLE_TELEMETRY === '1' ||
+    process.env.OKF_INTERNAL_CALL === '1' ||
+    process.env.OKF_DISABLE_TELEMETRY_ARCHIVE === '1'
+  ) return null;
+  const idx = args.indexOf('--telemetry-archive');
+  if (idx !== -1 &amp;&amp; args[idx + 1]) return path.resolve(args[idx + 1]);
+  if (process.env.OKF_TELEMETRY_ARCHIVE_PATH) return path.resolve(process.env.OKF_TELEMETRY_ARCHIVE_PATH);
+  const telPath = resolveTelemetryPath(args);
+  if (!telPath) return null;
+  return path.join(path.dirname(telPath), 'warehouse', 'telemetry-archive.jsonl');
+}
+
 function recordTelemetry(entry, args = []) {
   const telPath = resolveTelemetryPath(args);
-  if (!telPath) return;
-  try {
-    const dir = path.dirname(telPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    const payload = {
-      timestamp: new Date().toISOString(),
-      ...entry
-    };
-    fs.appendFileSync(telPath, JSON.stringify(payload) + '\n', 'utf8');
-  } catch (e) {}
+  const archivePath = resolveTelemetryArchivePath(args);
+  if (!telPath &amp;&amp; !archivePath) return;
+
+  const meta = detectRuntimeMetadata();
+  const payload = { timestamp: new Date().toISOString() };
+  if (meta.conversationId) payload.conversationId = meta.conversationId;
+  if (meta.runtime) payload.runtime = meta.runtime;
+  if (meta.model) payload.model = meta.model;
+  if (meta.okfVersion) payload.okfVersion = meta.okfVersion;
+  Object.assign(payload, entry);
+  const line = JSON.stringify(payload) + '\n';
+
+  if (telPath) {
+    try {
+      const dir = path.dirname(telPath);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(telPath, line, 'utf8');
+    } catch (e) {}
+  }
+  if (archivePath &amp;&amp; archivePath !== telPath) {
+    try {
+      const archDir = path.dirname(archivePath);
+      if (!fs.existsSync(archDir)) fs.mkdirSync(archDir, { recursive: true });
+      fs.appendFileSync(archivePath, line, 'utf8');
+    } catch (e) {}
+  }
 }
 // === END OKF SHARED TELEMETRY CORE ===
 
@@ -2793,6 +2876,11 @@ function main() {
     query: effectiveQueryLabel,
     matchCount: matchedEntries.length,
     matchTiers,
+    matchedConcepts: matchedEntries.slice(0, 10).map(e =&gt; ({
+      file: e.concept.relativePath,
+      tier: e.fallback || e.matchTier,
+      bytes: Buffer.byteLength(e.concept.body || '', 'utf8')
+    })),
     outputBytes,
     durationMs,
     anomalies
@@ -2847,7 +2935,7 @@ module.exports = {
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.5
+version: 1.10.0
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -2971,7 +3059,7 @@ Default sync behavior:
 ---
 name: okf-lint
 description: Statically analyze the OKF knowledge bundle to check conformance, link integrity, and concept drift.
-version: 1.9.5
+version: 1.10.0
 ---
 
 # `okf-lint` Workflow
@@ -3099,7 +3187,7 @@ if (gitTimeStr) {
 ---
 name: okf-visualize
 description: Generate and display an interactive Cytoscape.js HTML graph visualization for an OKF knowledge bundle. Use when the user asks to visualize, graph, view, or render an OKF bundle.
-version: 1.9.5
+version: 1.10.0
 ---
 
 # Visualizing OKF Bundles
@@ -4412,7 +4500,7 @@ hr { border: none; border-top: 1px solid #e2e8f0; margin: 14px 0; }
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.5
+version: 1.10.0
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -4578,7 +4666,7 @@ Default sync behavior:
 ---
 name: okf-maintain
 description: Use after changing or learning something about a codebase that has an okf/ knowledge bundle, or when verifying concepts, renewing stale_after deadlines, pruning stale/deprecated/ghost/orphaned concepts, upgrading v0.1 bundles, or updating installed OKF skills.
-version: 1.9.5
+version: 1.10.0
 ---
 
 Keep an existing **OKF bundle** current, verified, and clean so it doesn't rot. This skill handles reactive upkeep of existing files, automatic authoring of new concept files, concept verification (`verified:` &amp; `stale_after:`), lifecycle pruning/archiving (`--prune`), bundle format upgrades (`--upgrade`), and multi-agent skill updates (`--skills`). (For specific frontmatter/conformance rules, follow the `okf` skill, which is the single source of truth for how a concept is written).
@@ -4735,7 +4823,7 @@ Default sync behavior:
 ---
 name: okf-learn
 description: Use when evaluating agent or skill performance after a coding session, when the pre-completion maintain nudge reports session telemetry anomalies, or when the user asks to learn from a conversation, fix query misses, or improve OKF concepts and skills.
-version: 1.9.5
+version: 1.10.0
 ---
 
 # `okf-learn` Workflow
@@ -4774,7 +4862,23 @@ node okf-learn/scripts/learn.js --note "&lt;description of skill bug or ranking 
 node okf-learn/scripts/learn.js --clear-notes
 node okf-learn/scripts/learn.js --reset
 
-# 6. Show CLI usage and options (or when invoked as /okf-learn --help):
+# 6. System-wide corpus efficacy warehouse, stratified judge &amp; sanitized eval miner
+node okf-learn/scripts/learn.js --corpus [--workspace &lt;path&gt; | --all-workspaces] [--force-reindex] [--json]
+node okf-learn/scripts/learn.js --index-corpus [--quiet]
+node okf-learn/scripts/learn.js --judge-queue [--limit 10] [--judge-cmd "&lt;cmd&gt;"] [--json]
+node okf-learn/scripts/learn.js --record-judgment '&lt;json-or-file&gt;'
+node okf-learn/scripts/learn.js --mine-eval [--out &lt;path&gt;]
+
+# 7. Offline golden eval suite &amp; autonomous convergence controller
+npm run eval
+node okf-learn/scripts/self-improve.js --status [--json]
+node okf-learn/scripts/self-improve.js --propose [--json]
+node okf-learn/scripts/self-improve.js --verify-candidate --hypothesis "&lt;text&gt;" --cluster "&lt;id&gt;" [--simplification] [--record]
+node okf-learn/scripts/self-improve.js --check-canary [--version &lt;ver&gt;] [--json]
+node okf-learn/scripts/self-improve.js --dispatch-antigravity [--dry-run] [--model pro]
+node okf-learn/scripts/self-improve.js --wake [--reason "&lt;text&gt;"]
+
+# 8. Show CLI usage and options (or when invoked as /okf-learn --help):
 node okf-learn/scripts/learn.js --help
 ```
 
@@ -4788,7 +4892,14 @@ node okf-learn/scripts/learn.js --help
 | `--bind &lt;file&gt; --concept &lt;md&gt;` | Adds `&lt;file&gt;` to `&lt;md&gt;`'s `sources:` frontmatter (if not already bound) and refreshes `generated.at` | Yes (concept file) |
 | `--note "&lt;msg&gt;" [--skill &lt;name&gt;]` | Appends a cross-repo skill improvement item to `~/.okf/skill-learnings.jsonl` | Yes (`skill-learnings.jsonl`) |
 | `--clear-notes` | Clears `~/.okf/skill-learnings.jsonl` after skill improvements are applied | Yes (`skill-learnings.jsonl`) |
-| `--reset` | Archives non-empty `telemetry.jsonl` / `skill-learnings.jsonl` to `*.prev.jsonl`, clears active logs, and advances `resetAt` in `~/.okf/learn-state.json` | Yes (archives, logs &amp; state) |
+| `--reset` | Archives non-empty `telemetry.jsonl` / `skill-learnings.jsonl` to `*.prev.jsonl`, clears active logs, and advances `resetAt` in `~/.okf/learn-state.json` (never touches `warehouse/telemetry-archive.jsonl`) | Yes (archives, logs &amp; state) |
+| `--corpus` | Incrementally indexes all Antigravity &amp; Claude Code conversations into `~/.okf/warehouse/corpus-index.json` and emits cohort efficacy comparisons, concept utility, and ranked failure clusters | Yes (warehouse index) |
+| `--index-corpus [--quiet]` | Fast incremental warehouse update intended for non-blocking `Stop` hooks | Yes (warehouse index) |
+| `--judge-queue [--limit N]` | Emits stratified LLM-as-a-Judge evidence packets (`high_friction`, `okf_clean`, `non_okf_baseline`), optionally running `--judge-cmd` | With `--judge-cmd` |
+| `--mine-eval` | Exports sanitized query-miss and user-correction candidates to `~/.okf/warehouse/mined-eval-candidates.json` | Yes (warehouse JSON) |
+| `self-improve.js --status` | Reports `ACTIVE` / `DORMANT` convergence mode, patience counter, cohort deltas, offline eval scores, and top failure clusters | Yes (convergence state) |
+| `self-improve.js --propose` | Saves baseline eval snapshot and proposes the next highest-impact hypothesis (or simplification cycle) until Pareto convergence triggers `dormant` mode | Yes (baseline snapshot) |
+| `self-improve.js --verify-candidate` | Runs Gate 1 (`check:js`, `test`, `okf:sync:check`, `okf:lint:drift`) + Gate 2 (`eval-okf.js`), enforcing `minEpsilon`, complexity penalty, and periodic holdout audits | With `--record` |
 | `--json` | Emits structured JSON report (`conversation`, `recentSessions`, `telemetry`, `skillLearningsQueue`, `learningSignals`, `recommendations`) | Same as mode |
 
 ## 4-Step Retrospective Playbook

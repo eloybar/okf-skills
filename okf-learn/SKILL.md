@@ -1,7 +1,7 @@
 ---
 name: okf-learn
 description: Use when evaluating agent or skill performance after a coding session, when the pre-completion maintain nudge reports session telemetry anomalies, or when the user asks to learn from a conversation, fix query misses, or improve OKF concepts and skills.
-version: 1.9.5
+version: 1.10.0
 ---
 
 # `okf-learn` Workflow
@@ -40,7 +40,23 @@ node okf-learn/scripts/learn.js --note "<description of skill bug or ranking gap
 node okf-learn/scripts/learn.js --clear-notes
 node okf-learn/scripts/learn.js --reset
 
-# 6. Show CLI usage and options (or when invoked as /okf-learn --help):
+# 6. System-wide corpus efficacy warehouse, stratified judge & sanitized eval miner
+node okf-learn/scripts/learn.js --corpus [--workspace <path> | --all-workspaces] [--force-reindex] [--json]
+node okf-learn/scripts/learn.js --index-corpus [--quiet]
+node okf-learn/scripts/learn.js --judge-queue [--limit 10] [--judge-cmd "<cmd>"] [--json]
+node okf-learn/scripts/learn.js --record-judgment '<json-or-file>'
+node okf-learn/scripts/learn.js --mine-eval [--out <path>]
+
+# 7. Offline golden eval suite & autonomous convergence controller
+npm run eval
+node okf-learn/scripts/self-improve.js --status [--json]
+node okf-learn/scripts/self-improve.js --propose [--json]
+node okf-learn/scripts/self-improve.js --verify-candidate --hypothesis "<text>" --cluster "<id>" [--simplification] [--record]
+node okf-learn/scripts/self-improve.js --check-canary [--version <ver>] [--json]
+node okf-learn/scripts/self-improve.js --dispatch-antigravity [--dry-run] [--model pro]
+node okf-learn/scripts/self-improve.js --wake [--reason "<text>"]
+
+# 8. Show CLI usage and options (or when invoked as /okf-learn --help):
 node okf-learn/scripts/learn.js --help
 ```
 
@@ -54,7 +70,14 @@ node okf-learn/scripts/learn.js --help
 | `--bind <file> --concept <md>` | Adds `<file>` to `<md>`'s `sources:` frontmatter (if not already bound) and refreshes `generated.at` | Yes (concept file) |
 | `--note "<msg>" [--skill <name>]` | Appends a cross-repo skill improvement item to `~/.okf/skill-learnings.jsonl` | Yes (`skill-learnings.jsonl`) |
 | `--clear-notes` | Clears `~/.okf/skill-learnings.jsonl` after skill improvements are applied | Yes (`skill-learnings.jsonl`) |
-| `--reset` | Archives non-empty `telemetry.jsonl` / `skill-learnings.jsonl` to `*.prev.jsonl`, clears active logs, and advances `resetAt` in `~/.okf/learn-state.json` | Yes (archives, logs & state) |
+| `--reset` | Archives non-empty `telemetry.jsonl` / `skill-learnings.jsonl` to `*.prev.jsonl`, clears active logs, and advances `resetAt` in `~/.okf/learn-state.json` (never touches `warehouse/telemetry-archive.jsonl`) | Yes (archives, logs & state) |
+| `--corpus` | Incrementally indexes all Antigravity & Claude Code conversations into `~/.okf/warehouse/corpus-index.json` and emits cohort efficacy comparisons, concept utility, and ranked failure clusters | Yes (warehouse index) |
+| `--index-corpus [--quiet]` | Fast incremental warehouse update intended for non-blocking `Stop` hooks | Yes (warehouse index) |
+| `--judge-queue [--limit N]` | Emits stratified LLM-as-a-Judge evidence packets (`high_friction`, `okf_clean`, `non_okf_baseline`), optionally running `--judge-cmd` | With `--judge-cmd` |
+| `--mine-eval` | Exports sanitized query-miss and user-correction candidates to `~/.okf/warehouse/mined-eval-candidates.json` | Yes (warehouse JSON) |
+| `self-improve.js --status` | Reports `ACTIVE` / `DORMANT` convergence mode, patience counter, cohort deltas, offline eval scores, and top failure clusters | Yes (convergence state) |
+| `self-improve.js --propose` | Saves baseline eval snapshot and proposes the next highest-impact hypothesis (or simplification cycle) until Pareto convergence triggers `dormant` mode | Yes (baseline snapshot) |
+| `self-improve.js --verify-candidate` | Runs Gate 1 (`check:js`, `test`, `okf:sync:check`, `okf:lint:drift`) + Gate 2 (`eval-okf.js`), enforcing `minEpsilon`, complexity penalty, and periodic holdout audits | With `--record` |
 | `--json` | Emits structured JSON report (`conversation`, `recentSessions`, `telemetry`, `skillLearningsQueue`, `learningSignals`, `recommendations`) | Same as mode |
 
 ## 4-Step Retrospective Playbook

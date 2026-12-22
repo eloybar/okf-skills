@@ -1,6 +1,6 @@
 {
   "name": "okf-skills",
-  "version": "1.9.5",
+  "version": "1.10.0",
   "description": "Agent skills, CLI utilities, and automation for the Open Knowledge Format (OKF)",
   "main": "okf-lint/scripts/lint.js",
   "scripts": {
@@ -21,6 +21,9 @@
     "okf:prune": "node okf-maintain/scripts/maintain.js --prune",
     "okf:prune:check": "node okf-maintain/scripts/maintain.js --prune --check",
     "okf:learn": "node okf-learn/scripts/learn.js",
+    "okf:corpus": "node okf-learn/scripts/learn.js --corpus",
+    "okf:improve": "node okf-learn/scripts/self-improve.js",
+    "eval": "node scripts/eval-okf.js",
     "okf:sync": "node scripts/sync-skills.js",
     "okf:sync:check": "node scripts/sync-skills.js --check"
   },

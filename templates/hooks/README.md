@@ -24,14 +24,14 @@ OKF_SKIP_PRECOMMIT=1 git commit -m "wip: checkpoint"
 Merge the `"hooks"` block from `templates/hooks/claude-settings.hooks.json` into `.claude/settings.json` (project-scoped) or `~/.claude/settings.json` (user-scoped):
 
 - **`PreToolUse` (`Edit|Write`)**: Automatically runs `okf-query --file <target>` and injects matching OKF concepts before the agent edits a file.
-- **`Stop`**: Runs `okf-lint --drift --json` before finishing a turn and blocks completion (`exit 2`) if drift or conformance errors remain.
+- **`Stop`**: Runs `okf-lint --drift --json` before finishing a turn and blocks completion (`exit 2`) if drift or conformance errors remain, followed by a non-blocking `okf-learn --index-corpus --quiet` call that keeps `~/.okf/warehouse/corpus-index.json` up to date.
 
 ## 3. Antigravity Native Hooks (`antigravity-hooks.json`)
 
 Merge the `"hooks"` block from `templates/hooks/antigravity-hooks.json` into your Antigravity hooks configuration:
 
 - **`PreToolUse` (`edit_file|write_file`)**: Auto-injects OKF context for the target file before writing.
-- **`Stop`**: Enforces `okf-lint --drift --json` before the turn completes.
+- **`Stop`**: Enforces `okf-lint --drift --json` before the turn completes, then runs a non-blocking `okf-learn --index-corpus --quiet` call to refresh the local corpus warehouse.
 
 ## 4. Pairing with the `okf-maintain` Drift Guard
 

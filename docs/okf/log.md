@@ -3,6 +3,14 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-22
+- `okf-maintain`: timestamps (2, --ack-no-doc-change: Add Claude Code efficacy proxy coverage in efficacy-loop.test.js): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (10, --ack-no-doc-change: v1.10.0 version bump, shared telemetry core sync, index.html refresh, and new efficacy-loop.test.js): concepts/interactive-simulator.md, concepts/okf-efficacy-engine.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-prune-skill.md, concepts/okf-skill.md, concepts/okf-upgrade-skill.md, concepts/okf-visualize-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (4): concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/okf-learn-skill.md, concepts/okf-query-skill.md.
+- Implemented v1.10.0 system-wide OKF Efficacy & Convergence Engine (`concepts/okf-efficacy-engine.md`):
+  - Enriched shared telemetry core (`scripts/lib/okf-core.js`) with `detectRuntimeMetadata` (`conversationId`, `runtime`, `model`, `okfVersion`), non-destructive `warehouse/telemetry-archive.jsonl`, and per-concept `matchedConcepts` logging in `okf-query/scripts/query.js`.
+  - Extended `okf-learn/scripts/lib/transcript-analyzer.js` with efficacy outcome proxies (`readsBeforeFirstEdit`, `reworkEdits`, `okfContextBytes`, `conceptUtilizationRate`, `hasOkfBundleInWorkspace`, `usedOkf`, `userCorrectionRate`, `toolErrorRate`).
+  - Added `okf-learn/scripts/lib/corpus-warehouse.js` (incremental corpus index, deterministic `bootstrapMeanCI`/`mannWhitneyU`, cohort comparison, concept utility, failure clusters), `okf-learn/scripts/lib/judge-pipeline.js` (stratified LLM-as-a-Judge queue & validator), `okf-learn/scripts/lib/eval-miner.js` (sanitized candidate export), and `okf-learn/scripts/lib/convergence-engine.js` + `okf-learn/scripts/self-improve.js` (3-gate acceptance, complexity penalty, patience/floor dormancy, drift wakeup, canary check, Antigravity LS dispatch).
+  - Added anonymized offline golden eval suite (`evals/` + `scripts/eval-okf.js`, `npm run eval`), non-blocking `Stop` corpus indexing in `templates/hooks/`, and comprehensive tests in `scripts/tests/efficacy-loop.test.js`.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Use .NET ZipFile.ExtractToDirectory in install.ps1 for Windows PowerShell module portability): concepts/skill-catalog-sync.md, concepts/skill-installers.md.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Use .NET SHA256.Create() in install.ps1 for Windows PowerShell module portability): concepts/skill-catalog-sync.md, concepts/skill-installers.md.
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Add flatOkfWs, learnMod, and nestedBundleDir bindings in split lifecycle tests): concepts/skill-catalog-sync.md.
