@@ -6,7 +6,7 @@ resource: okf-lint/SKILL.md
 tags: [linter, verification, quality-gate, CI-CD]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-22T15:35:31.843Z
+  at: 2026-12-22T16:36:19.073Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -19,7 +19,7 @@ sources:
 The `okf-lint` skill is a static analysis tool that guarantees documentation quality and prevents concept-code drift at the repository level in compliance with OKF Specification v0.2.
 
 # Verification Steps
-- **Script & Internal Modules**: Orchestrated by [`okf-lint/scripts/lint.js`](/okf-lint/scripts/lint.js) with internal modules under [`okf-lint/scripts/lib/`](/okf-lint/scripts/lib/) (`link-parser.js` for Markdown/footnote extraction and reserved `archive/log-YYYY(-MM).md` recognition, and `steering-audit.js` for version checks and steering audits). Rotated log archives under `archive/log-YYYY(-MM).md` are validated for ISO 8601 `## YYYY-MM-DD` date headings without requiring concept YAML frontmatter or triggering drift.
+- **Script & Internal Modules**: Orchestrated by [`okf-lint/scripts/lint.js`](/okf-lint/scripts/lint.js) with internal modules under [`okf-lint/scripts/lib/`](/okf-lint/scripts/lib/) (`okf-core.js` synced from `scripts/lib/okf-core.js`, `link-parser.js` for Markdown/footnote extraction and reserved `archive/log-YYYY(-MM).md` recognition, and `steering-audit.js` for version checks and steering audits). Rotated log archives under `archive/log-YYYY(-MM).md` are validated for ISO 8601 `## YYYY-MM-DD` date headings without requiring concept YAML frontmatter or triggering drift.
 - **Conformance & Lifecycle Validation**: Checks that every concept has parseable frontmatter, a valid `type`, and (if present) a valid lifecycle `status` (`draft | stable | deprecated`, §5.4).
 - **Provenance & Footnote Attribution (§5.1, §7)**: Validates structured `sources` objects (`resource` required, `sources[].author` actor format without `agent:` prefix) and checks that any `sources[].id` defined for inline attribution is referenced by a matching `[^id]` footnote in the Markdown body (and vice versa).
 - **Attested Computation Verification (§10)**: Validates `runtime`, `computation`, `executor`, and `attester` metadata on `Attested Computation` concepts, and warns if neither a frontmatter `computation` URI nor an inline `# Computation` section is provided (§10.3).

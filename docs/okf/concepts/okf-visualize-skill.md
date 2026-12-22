@@ -6,12 +6,13 @@ resource: okf-visualize/SKILL.md
 tags: [visualization, graph, network]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-22T15:35:31.843Z
+  at: 2026-12-22T16:36:19.073Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
 sources:
   - okf-visualize/scripts/visualize.js
+  - okf-visualize/scripts/lib/
   - okf-visualize/static/viz.css
   - okf-visualize/static/viz.js
 ---
@@ -20,7 +21,7 @@ sources:
 The `okf-visualize` skill parses the active concepts in the OKF bundle, extracts their frontmatter metadata and internal markdown links, builds a concept network graph, and compiles it into a self-contained interactive `viz.html` page.
 
 # Architecture & Script
-- **Script**: Located at [visualize.js](/okf-visualize/scripts/visualize.js).
+- **Script**: Located at [visualize.js](/okf-visualize/scripts/visualize.js), importing `parseFrontmatter` from its standalone synced `okf-visualize/scripts/lib/okf-core.js`.
 - **Templates**: Located under [templates/viz.html](/okf-visualize/templates/viz.html).
 - **Workflow**:
   1. Walks the bundle directory (skipping `index.md`, `log.md`, and `archive/`) to read active concepts.

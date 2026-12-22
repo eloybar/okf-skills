@@ -3,6 +3,12 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-22
+- `okf-maintain`: timestamps (4, --ack-no-doc-change: Fix eval blind spots and refactor okf-core into per-skill lib modules): concepts/interactive-simulator.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-installers.md.
+- `okf-maintain`: timestamps (9): concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/okf-learn-skill.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-query-skill.md, concepts/okf-visualize-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-catalog-sync.md.
+- Fixed the 4 eval blind spots and replaced marker-comment core inlining with synced per-skill `scripts/lib/okf-core.js` modules:
+  - Strengthened `okf-query/scripts/lib/search-ranker.js` length-normalized BM25 (`bm25 * 8 + headerStemHits * 5`), deprecated concept demotion (`0.6x`), and `weightedScore`-first sorting on `partialMatches`.
+  - Updated `okf-learn/scripts/lib/shell-classifier.js` to reject unquoted pipes (`|`) and file redirections (`>`/`>>`) while allowing benign stderr redirects, and updated `okf-learn/scripts/lib/transcript-helpers.js` to exclude `docs/okf/log.md`/`docs/okf/SKILL.md` from `hasConceptCitation` and sharpen `isUserCorrectionTurn` (lifting golden eval `Raw` 89.24 → 95.48, `Reg` 87.00 → 93.21, `Classifier` F1 = 1.00 across all 66 cases; raised CI gate to `--min-score 88`).
+  - Upgraded `scripts/lib/okf-core.js` with `createGitDriftCore`, `isLogArchiveFile`/`isReservedBundleFile`, and multi-depth `detectRuntimeMetadata()`, replaced `SHARED_CORE_BLOCKS` inline marker syncing in `scripts/sync-skills.js` with byte-for-byte per-skill `SHARED_CORE_MODULE_TARGETS` (`<skill>/scripts/lib/okf-core.js`), and refactored all 10 skill scripts to `require('./lib/okf-core.js')` (zero inline markers remain; entry CLIs shrunk 26%–62%).
 - `okf-maintain`: timestamps (6, --ack-no-doc-change: Decouple mirror sync checks, add --install-hooks, harden evals and CI): concepts/git-development-workflow.md, concepts/interactive-simulator.md, concepts/okf-learn-skill.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-installers.md.
 - `okf-maintain`: timestamps (2): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (4): concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/okf-maintain-skill.md, concepts/skill-catalog-sync.md.
