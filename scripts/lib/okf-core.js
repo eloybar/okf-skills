@@ -1,9 +1,8 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync: defaultExecFileSync } = require('child_process');
 
-// === BEGIN OKF SHARED FRONTMATTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function parseFrontmatter(content) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) return null;
@@ -267,9 +266,7 @@ function parseFrontmatter(content) {
 
   return result;
 }
-// === END OKF SHARED FRONTMATTER CORE ===
 
-// === BEGIN OKF SHARED TELEMETRY CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 let _okfCachedVersion;
 
 function detectRuntimeMetadata() {
@@ -277,6 +274,7 @@ function detectRuntimeMetadata() {
     _okfCachedVersion = null;
     try {
       const pkgCandidates = [
+        path.resolve(__dirname, '..', '..', '..', 'package.json'),
         path.resolve(__dirname, '..', '..', 'package.json'),
         path.resolve(__dirname, '..', 'package.json')
       ];
@@ -290,10 +288,18 @@ function detectRuntimeMetadata() {
         }
       }
       if (!_okfCachedVersion) {
-        const skillMd = path.resolve(__dirname, '..', 'SKILL.md');
-        if (fs.existsSync(skillMd)) {
-          const m = fs.readFileSync(skillMd, 'utf8').match(/^version:\s*([0-9.]+)/m);
-          if (m) _okfCachedVersion = m[1];
+        const skillCandidates = [
+          path.resolve(__dirname, '..', '..', 'SKILL.md'),
+          path.resolve(__dirname, '..', 'SKILL.md')
+        ];
+        for (const skillMd of skillCandidates) {
+          if (fs.existsSync(skillMd)) {
+            const m = fs.readFileSync(skillMd, 'utf8').match(/^version:\s*([0-9.]+)/m);
+            if (m) {
+              _okfCachedVersion = m[1];
+              break;
+            }
+          }
         }
       }
     } catch (e) {}
@@ -379,7 +385,6 @@ function recordTelemetry(entry, args = []) {
     } catch (e) {}
   }
 }
-// === END OKF SHARED TELEMETRY CORE ===
 
 function getConceptBody(content) {
   const match = content.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/);
@@ -459,7 +464,6 @@ function serializeFrontmatter(fm) {
   return out;
 }
 
-// === BEGIN OKF SHARED RESOURCE PATH CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null) {
   if (!resourceUri || typeof resourceUri !== 'string') return null;
   const trimmed = resourceUri.trim();
@@ -500,10 +504,21 @@ function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null)
   }
   return path.normalize(path.join(workspaceRoot, localPath));
 }
-// === END OKF SHARED RESOURCE PATH CORE ===
+
+const LOG_ARCHIVE_NAME_RE = /^log-\d{4}(?:-\d{2})?\.md$/i;
+
+function isLogArchiveFile(filePath, bundleRoot) {
+  if (!filePath || !bundleRoot) return false;
+  const absFile = path.resolve(filePath);
+  const absArchive = path.resolve(bundleRoot, 'archive');
+  if (!absFile.toLowerCase().startsWith(absArchive.toLowerCase() + path.sep)) return false;
+  const rel = path.relative(absArchive, absFile).replace(/\\/g, '/');
+  return !rel.includes('/') && LOG_ARCHIVE_NAME_RE.test(rel);
+}
 
 function isReservedBundleFile(filePath, bundleRoot) {
   if (!filePath || !bundleRoot) return false;
+  if (isLogArchiveFile(filePath, bundleRoot)) return true;
   const absFile = path.resolve(filePath).toLowerCase();
   const absBundle = path.resolve(bundleRoot).toLowerCase();
   if (!absFile.startsWith(absBundle + path.sep)) return false;
@@ -511,7 +526,11 @@ function isReservedBundleFile(filePath, bundleRoot) {
   return base === 'log.md' || base === 'index.md' || base === 'viz.html';
 }
 
-// === BEGIN OKF SHARED GIT DRIFT CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
+function createGitDriftCore({
+  execFileSync = defaultExecFileSync,
+  parseFrontmatter: customParseFrontmatter = parseFrontmatter,
+  isReservedBundleFile: customIsReservedBundleFile = isReservedBundleFile
+} = {}) {
 const gitModifiedCache = new Map();
 const gitDirtySetByCwd = new Map();
 const gitDirtyOrigListByScope = new Map();
@@ -936,13 +955,13 @@ function getEffectiveConceptTime(conceptFilePath, rawLastModified, workspaceRoot
 
 function getResourceEffectiveModifiedISO(resourcePath, workspaceRoot, bundleRoot) {
   const absRes = path.resolve(resourcePath);
-  if (bundleRoot && absRes.toLowerCase().endsWith('.md') && !isReservedBundleFile(absRes, bundleRoot)) {
+  if (bundleRoot && absRes.toLowerCase().endsWith('.md') && !customIsReservedBundleFile(absRes, bundleRoot)) {
     const absBundle = path.resolve(bundleRoot).toLowerCase();
     if (absRes.toLowerCase().startsWith(absBundle + path.sep) && fs.existsSync(absRes)) {
       try {
         const stat = fs.statSync(absRes);
         if (stat.isFile()) {
-          const fm = parseFrontmatter(fs.readFileSync(absRes, 'utf8'));
+          const fm = customParseFrontmatter(fs.readFileSync(absRes, 'utf8'));
           const resLastMod = fm && (fm.timestamp || (fm.generated && fm.generated.at));
           if (resLastMod) {
             const fmDate = new Date(resLastMod);
@@ -960,9 +979,27 @@ function getResourceEffectiveModifiedISO(resourcePath, workspaceRoot, bundleRoot
   }
   return getGitLastModifiedISO(absRes, workspaceRoot);
 }
-// === END OKF SHARED GIT DRIFT CORE ===
 
-// === BEGIN OKF SHARED FRONTIER FILTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
+  return {
+    canonicalPath,
+    resetGitCaches,
+    getGitTopLevel,
+    resolveGitScope,
+    getRepoHeadSha: (scopeKey) => gitRepoHeadByTop.get(scopeKey) || null,
+    getRepoCommitTimeMap,
+    getRepoDirtySet,
+    getRepoDirtyOrigEntries,
+    getGitCommitISO,
+    getGitLastModifiedISO,
+    isPathDirty,
+    isCoModifiedInLatestCommit,
+    getEffectiveConceptTime,
+    getResourceEffectiveModifiedISO
+  };
+}
+
+const defaultGitDrift = createGitDriftCore();
+
 const IGNORED_FRONTIER_EXTENSIONS = new Set([
   '.pyc', '.pyo', '.pyd', '.dll', '.exe', '.so', '.dylib',
   '.class', '.o', '.obj', '.a', '.lib', '.pdb',
@@ -1135,7 +1172,6 @@ function isCoveredByResource(relPath, fullPath, documentedResources) {
   }
   return false;
 }
-// === END OKF SHARED FRONTIER FILTER CORE ===
 
 function collectConceptResourceUris(fm) {
   const uris = [];
@@ -1196,24 +1232,15 @@ module.exports = {
   getConceptBody,
   serializeFrontmatter,
   resolveResourceLocalPath,
+  isLogArchiveFile,
+  isReservedBundleFile,
   collectConceptResourceUris,
   normalizeActor,
   ROOT_HYGIENE_FILES,
   isRootHygieneFile,
   computeTrustTier,
-  canonicalPath,
-  resetGitCaches,
-  getGitTopLevel,
-  resolveGitScope,
-  getRepoCommitTimeMap,
-  getRepoDirtySet,
-  getRepoDirtyOrigEntries,
-  getGitCommitISO,
-  getGitLastModifiedISO,
-  isPathDirty,
-  isCoModifiedInLatestCommit,
-  getEffectiveConceptTime,
-  getResourceEffectiveModifiedISO,
+  createGitDriftCore,
+  ...defaultGitDrift,
   IGNORED_FRONTIER_EXTENSIONS,
   IGNORED_FRONTIER_FILES,
   IGNORED_FRONTIER_DIRS,
