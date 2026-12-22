@@ -194,6 +194,16 @@ This method executes the installer directly from GitHub. It automatically downlo
   curl -fsSL https://raw.githubusercontent.com/eloybar/okf-skills/main/install.sh | bash
   ```
 
+For pinned release tags/SHAs with optional SHA-256 archive verification:
+* **Windows (PowerShell)**:
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\install.ps1 -Ref v1.9.5 -Sha256 <64-char-hex>
+  ```
+* **macOS / Linux (Bash)**:
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/eloybar/okf-skills/v1.9.5/install.sh | bash -s -- --ref v1.9.5 --sha256 <64-char-hex>
+  ```
+
 > [!NOTE]
 > **Common Agent Skills Directories:**
 > * **Google Antigravity / Gemini CLI**: `~/.gemini/config/skills`

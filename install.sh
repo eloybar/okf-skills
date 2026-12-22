@@ -6,6 +6,8 @@ set -e
 ACTION="Install"
 AGENT=""
 NO_SYNC=0
+REF="${OKF_SKILLS_REF:-main}"
+SHA256="${OKF_SKILLS_SHA256:-}"
 
 print_help() {
     cat <<'EOF'
@@ -18,6 +20,8 @@ Usage:
 Options:
   -a, --agent <name>    Target agent: All, Antigravity, Claude, or Codex (default: interactive, or All when piped)
       --action <mode>   Install, Update, or Remove (default: Install)
+      --ref <ref>       Git branch, tag, or commit SHA to download (default: main)
+      --sha256 <hex>    Expected SHA-256 hex checksum of the downloaded tarball
       --no-sync         Skip automatic git fetch/reset when running from a local okf-skills clone
   -h, --help            Show this help message and exit
 EOF
@@ -28,12 +32,24 @@ while [[ "$#" -gt 0 ]]; do
     case $1 in
         --action) ACTION="$2"; shift ;;
         -a|--agent) AGENT="$2"; shift ;;
+        --ref) REF="$2"; shift ;;
+        --sha256) SHA256="$2"; shift ;;
         --no-sync|--offline) NO_SYNC=1 ;;
         -h|--help) print_help; exit 0 ;;
         *) echo "Unknown parameter: $1"; print_help; exit 1 ;;
     esac
     shift
 done
+
+# Validate --ref and --sha256
+if [[ ! "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$REF" == *".."* ]] || [[ "$REF" == -* ]]; then
+    echo "Error: Invalid --ref value '$REF'." >&2
+    exit 1
+fi
+if [ -n "$SHA256" ] && [[ ! "$SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    echo "Error: Invalid --sha256 value '$SHA256'. Must be a 64-character hex SHA-256 digest." >&2
+    exit 1
+fi
 
 # Define default paths
 ANTIGRAVITY_PATH="$HOME/.gemini/config/skills"
@@ -141,7 +157,7 @@ if [ "$ACTION" != "Remove" ] && [ "$ACTION" != "remove" ]; then
     # Require okf/SKILL.md and okf-maintain/SKILL.md so workspaces with an okf/ bundle are never mistaken for okf-skills
     if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/okf/SKILL.md" ] && [ -f "$SCRIPT_DIR/okf-maintain/SKILL.md" ]; then
         # Auto-sync clean local clone to origin/main using fetch + reset --hard (divergent-branch safe)
-        if [ "$NO_SYNC" -eq 0 ] && [ -z "${OKF_INSTALLER_SYNCED:-}" ] && [ -f "$SCRIPT_DIR/.git/HEAD" ] && command -v git >/dev/null 2>&1; then
+        if [ "$NO_SYNC" -eq 0 ] && [ "$REF" = "main" ] && [ -z "${OKF_INSTALLER_SYNCED:-}" ] && [ -f "$SCRIPT_DIR/.git/HEAD" ] && command -v git >/dev/null 2>&1; then
             CUR_BRANCH="$(git -C "$SCRIPT_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || true)"
             DIRTY_STATUS="$(git -C "$SCRIPT_DIR" status --porcelain 2>/dev/null || true)"
             if { [ "$CUR_BRANCH" = "main" ] || [ "$CUR_BRANCH" = "master" ] || [ "$CUR_BRANCH" = "HEAD" ]; } && [ -z "$DIRTY_STATUS" ]; then
@@ -151,7 +167,11 @@ if [ "$ACTION" != "Remove" ] && [ "$ACTION" != "remove" ]; then
                     NEW_HEAD="$(git -C "$SCRIPT_DIR" rev-parse HEAD 2>/dev/null || true)"
                     if [ -n "$NEW_HEAD" ] && [ "$OLD_HEAD" != "$NEW_HEAD" ]; then
                         echo -e "\033[0;32m✔ Updated local clone to $NEW_HEAD; reloading installer...\033[0m"
-                        OKF_INSTALLER_SYNCED=1 exec bash "$SCRIPT_DIR/install.sh" --action "$ACTION" --agent "$AGENT" --no-sync
+                        REEXEC_ARGS=(--action "$ACTION" --agent "$AGENT" --ref "$REF" --no-sync)
+                        if [ -n "$SHA256" ]; then
+                            REEXEC_ARGS+=(--sha256 "$SHA256")
+                        fi
+                        OKF_INSTALLER_SYNCED=1 exec bash "$SCRIPT_DIR/install.sh" "${REEXEC_ARGS[@]}"
                     fi
                 fi
             fi
@@ -159,16 +179,49 @@ if [ "$ACTION" != "Remove" ] && [ "$ACTION" != "remove" ]; then
         SOURCE_ROOT="$SCRIPT_DIR"
         echo -e "\033[0;90mℹ Installing from local repository ($SOURCE_ROOT)...\033[0m"
     else
-        echo -e "\033[0;90mℹ Downloading latest version from GitHub...\033[0m"
+        echo -e "\033[0;90mℹ Downloading okf-skills (ref: $REF) from GitHub...\033[0m"
         TEMP_DIR="$(mktemp -d 2>/dev/null || mktemp -d -t 'okf-skills-temp')"
-        ARCHIVE_URL="${OKF_SKILLS_ARCHIVE_URL:-https://github.com/eloybar/okf-skills/archive/refs/heads/main.tar.gz}"
+        ARCHIVE_FILE="$TEMP_DIR/okf-skills.tar.gz"
+        if [ -n "${OKF_SKILLS_ARCHIVE_URL:-}" ]; then
+            ARCHIVE_URL="$OKF_SKILLS_ARCHIVE_URL"
+        elif [ "$REF" = "main" ]; then
+            ARCHIVE_URL="https://github.com/eloybar/okf-skills/archive/refs/heads/main.tar.gz"
+        else
+            ARCHIVE_URL="https://github.com/eloybar/okf-skills/archive/${REF}.tar.gz"
+        fi
         REPO_URL="${OKF_SKILLS_REPO_URL:-https://github.com/eloybar/okf-skills.git}"
 
-        if command -v curl >/dev/null 2>&1 && command -v tar >/dev/null 2>&1 && curl -fsSL "$ARCHIVE_URL" | tar -xz -C "$TEMP_DIR" 2>/dev/null; then
+        if command -v curl >/dev/null 2>&1 && command -v tar >/dev/null 2>&1 && curl -fsSL "$ARCHIVE_URL" -o "$ARCHIVE_FILE"; then
+            if [ -n "$SHA256" ]; then
+                ACTUAL_SHA=""
+                if command -v sha256sum >/dev/null 2>&1; then
+                    ACTUAL_SHA="$(sha256sum "$ARCHIVE_FILE" | awk '{print tolower($1)}')"
+                elif command -v shasum >/dev/null 2>&1; then
+                    ACTUAL_SHA="$(shasum -a 256 "$ARCHIVE_FILE" | awk '{print tolower($1)}')"
+                else
+                    echo "Error: Neither sha256sum nor shasum is available to verify --sha256." >&2
+                    exit 1
+                fi
+                EXPECTED_SHA="$(echo "$SHA256" | tr '[:upper:]' '[:lower:]')"
+                if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+                    echo "Error: SHA-256 checksum mismatch for $ARCHIVE_URL (expected $EXPECTED_SHA, got $ACTUAL_SHA)." >&2
+                    exit 1
+                fi
+                echo -e "\033[0;32m✔ Verified SHA-256 checksum ($ACTUAL_SHA).\033[0m"
+            fi
+            tar -xzf "$ARCHIVE_FILE" -C "$TEMP_DIR"
             SOURCE_ROOT="$(find "$TEMP_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+        elif [ -n "$SHA256" ]; then
+            echo "Error: Failed to download archive for --sha256 verification; refusing unverified git clone fallback." >&2
+            exit 1
         elif command -v git >/dev/null 2>&1; then
-            git clone --depth 1 "$REPO_URL" "$TEMP_DIR/okf-skills-main" --quiet
-            SOURCE_ROOT="$TEMP_DIR/okf-skills-main"
+            if [[ "$REF" =~ ^[0-9a-fA-F]{40}$ ]]; then
+                git clone "$REPO_URL" "$TEMP_DIR/okf-skills-src" --quiet
+                git -C "$TEMP_DIR/okf-skills-src" checkout "$REF" --quiet
+            else
+                git clone --depth 1 --branch "$REF" "$REPO_URL" "$TEMP_DIR/okf-skills-src" --quiet
+            fi
+            SOURCE_ROOT="$TEMP_DIR/okf-skills-src"
         else
             echo "Error: Either (curl + tar) or git is required to download okf-skills." >&2
             exit 1
