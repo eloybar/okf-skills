@@ -3,6 +3,7 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-22
+- `okf-maintain`: timestamps (2, --ack-no-doc-change: Use .NET ZipFile.ExtractToDirectory in install.ps1 for Windows PowerShell module portability): concepts/skill-catalog-sync.md, concepts/skill-installers.md.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Use .NET SHA256.Create() in install.ps1 for Windows PowerShell module portability): concepts/skill-catalog-sync.md, concepts/skill-installers.md.
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Add flatOkfWs, learnMod, and nestedBundleDir bindings in split lifecycle tests): concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Fix __dirname relative path in split lifecycle-regressions.test.js): concepts/skill-catalog-sync.md.

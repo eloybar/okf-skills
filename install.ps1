@@ -192,7 +192,9 @@ try {
                 }
                 Write-Host "[+] Verified SHA-256 checksum ($actualHash)." -ForegroundColor Green
             }
-            Expand-Archive -Path $TempZip -DestinationPath $TempFolder -Force
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            if (Test-Path $TempFolder) { Remove-Item -Path $TempFolder -Recurse -Force }
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($TempZip, $TempFolder)
             $ExtractedRoot = Get-ChildItem -Path $TempFolder -Directory | Select-Object -First 1 -ExpandProperty FullName
             if (-not $ExtractedRoot) {
                 throw "Failed to locate extracted repository directory inside $TempFolder."
