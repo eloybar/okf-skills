@@ -68,10 +68,12 @@ function isUserCorrectionTurn(cleanedText) {
     .replace(/\bdon't\s+(?:seem|appear)\s+to\b/gi, ' ')
     .replace(/\bit\s+should\s+be\s+something\b/gi, ' ')
     .replace(/\bshould\s+be\s+able\s+to\b/gi, ' ')
+    .replace(/\bshould\s+be\s+(?:fine|good|okay|ok|great|enough|ready)\b/gi, ' ')
+    .replace(/\bdon't\s+(?:forget|worry|hesitate)\b/gi, ' ')
     .replace(/\bwhich\s+(?:\w+\s+){1,4}should\s+be\b/gi, ' ')
     .replace(/\bwhy\s+(?:is|are|was|were|does|do)\b[^.!?\r\n]*?\binstead\s+of\b/gi, ' ')
     .replace(/(?:^|\r?\n)\s*\d+[.)]\s*(?:yes|no)\b[,.]?/gi, ' ');
-  return /(?:^|[.!?]\s+)no(?:,|\s+(?:that|this|it|we|you|do|don't|please|not|actually|wait)\b)|\b(no\s+longer\b|instead\b|don't\b|wrong\b|not working\b|still broken\b|should be\b|why did you\b|why\s+(?:was\s+(?:it|that|this)\s+missed|did\s+(?:you|we)\s+miss)\b)/i.test(normalized);
+  return /(?:^|[.!?]\s+)(?:no(?:,|\s+(?:that|this|it|we|you|do|don't|please|not|actually|wait)\b)|(?:actually|wait|hold on),\s+(?:keep|revert|undo|use|that\s+(?:broke|still|didn't|doesn't|isn't))\b)|\b(?:no\s+longer|instead|don't|wrong|not working|still broken|should be|why did you|rather than|please\s+(?:undo|revert)|you\s+missed|that\s+broke)\b|\bwhy\s+(?:was\s+(?:it|that|this)\s+missed|did\s+(?:you|we)\s+miss)\b/i.test(normalized);
 }
 
 function extractSearchQueryFromCommand(cmd) {
@@ -174,7 +176,7 @@ function createWorkspacePreInferrer(inferWorkspaceFromPath) {
 function hasConceptCitation(text, bundleHints = null) {
   if (!text || typeof text !== 'string') return false;
   if (
-    /OKF Check|OKF Citations|\[Concept:\s*[^\]]+\]|docs[\/\\]okf[\/\\]|[`"'](?:[^`"'\r\n]*[\/\\])?okf[\/\\][`"']|(?:^|[\s\/\\(`"'])okf[\/\\](?!log\.md\b|SKILL\.md\b)[a-z0-9_.-]+(?:[\/\\][a-z0-9_.-]+)*\.md\b/i.test(
+    /OKF Check|OKF Citations|\[Concept:\s*[^\]]+\]|docs[\/\\]okf[\/\\](?!log\.md\b|SKILL\.md\b)|[`"'](?:[^`"'\r\n]*[\/\\])?okf[\/\\][`"']|(?:^|[\s\/\\(`"'])okf[\/\\](?!log\.md\b|SKILL\.md\b)[a-z0-9_.-]+(?:[\/\\][a-z0-9_.-]+)*\.md\b/i.test(
       text
     )
   ) {

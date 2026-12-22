@@ -293,25 +293,35 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
   for (const item of preparedConcepts) {
     let bm25 = 0;
     let stemHits = 0;
+    let headerStemHits = 0;
     for (const st of queryStems) {
       const tf = item.docStemCounts.get(st) || 0;
       if (tf <= 0) continue;
       stemHits++;
+      if (item.headerStemCounts.has(st)) headerStemHits++;
       const df = stemDf.get(st) || 1;
       const idf = Math.log(1 + (docCount - df + 0.5) / (df + 0.5));
       bm25 += idf * ((tf * (k1 + 1)) / (tf + k1 * (1 - b + b * (item.docLen / avgDocLen))));
     }
     item.bm25Score = bm25;
     item.stemHitCount = stemHits;
-    item.weightedScore += Math.round(bm25 * 4 * 100) / 100;
+    item.weightedScore += Math.round((bm25 * 8 + headerStemHits * 5) * 100) / 100;
+    if (String((item.concept.frontmatter && item.concept.frontmatter.status) || '').toLowerCase() === 'deprecated') {
+      item.weightedScore = Math.round(item.weightedScore * 0.6 * 100) / 100;
+    }
 
     if (item.isExactPhrase || (searchTokens.length > 1 && item.tokenHitCount === searchTokens.length)) {
       exactAndFullMatches.push({ concept: item.concept, tokenHitCount: item.tokenHitCount, weightedScore: item.weightedScore });
-    } else if (searchTokens.length >= 2 && item.tokenHitCount >= Math.max(2, Math.ceil(searchTokens.length * 0.5))) {
+    } else if (
+      searchTokens.length >= 2 &&
+      (item.tokenHitCount >= Math.max(2, Math.ceil(searchTokens.length * 0.5)) ||
+        (queryStems.length >= 2 && item.stemHitCount >= Math.max(2, Math.ceil(queryStems.length * 0.5))))
+    ) {
       partialMatches.push({ concept: item.concept, tokenHitCount: item.tokenHitCount, weightedScore: item.weightedScore });
     }
   }
 
+  const usedPartial = exactAndFullMatches.length === 0 && partialMatches.length > 0;
   let chosen = exactAndFullMatches.length > 0 ? exactAndFullMatches : partialMatches;
 
   // Stemmed BM25 rescue when raw substring matching finds 0 matches (e.g. "caching throttling" -> "cache" & "throttle")
@@ -431,7 +441,11 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
     }
   }
 
-  chosen.sort((a, b) => (b.tokenHitCount - a.tokenHitCount) || (b.weightedScore - a.weightedScore));
+  if (usedPartial) {
+    chosen.sort((a, b) => (b.weightedScore - a.weightedScore) || (b.tokenHitCount - a.tokenHitCount));
+  } else {
+    chosen.sort((a, b) => (b.tokenHitCount - a.tokenHitCount) || (b.weightedScore - a.weightedScore));
+  }
   return chosen;
 }
 

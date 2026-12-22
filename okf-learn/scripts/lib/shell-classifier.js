@@ -50,8 +50,28 @@ function splitShellCommandSegments(cmd) {
 
 const SHELL_PLUMBING_SEGMENT_RE = /^(?:(?:cd|Set-Location|pushd|popd|echo|Write-Host|Write-Output|exit|return|true|false|set|export)\b.*|\$[A-Za-z_][A-Za-z0-9_:]*\s*=.*|[A-Za-z_][A-Za-z0-9_]*=\S*\s*)$/i;
 
+function hasUnquotedPipeOrRedirect(segment) {
+  let inSingle = false;
+  let inDouble = false;
+  for (let i = 0; i < segment.length; i++) {
+    const ch = segment[i];
+    if (ch === "'" && !inDouble) { inSingle = !inSingle; continue; }
+    if (ch === '"' && !inSingle) { inDouble = !inDouble; continue; }
+    if (inSingle || inDouble) continue;
+    if (ch === '|' && segment[i + 1] !== '|' && segment[i - 1] !== '|') return true;
+    if (ch === '>') {
+      const prev = segment[i - 1] || '';
+      const rest = segment.slice(i);
+      if (/^>(?:&[12]|\/dev\/null|\$null)\b/i.test(rest) && (i === 0 || /[2*\s]/.test(prev))) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
 function isOkfCliSegment(segment) {
   const trimmed = String(segment || '').trim().replace(/^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S+)\s+)+/, '');
+  if (hasUnquotedPipeOrRedirect(trimmed)) return false;
   if (/^(?:npm|pnpm|yarn|bun)(?:\.cmd)?\s+(?:run\s+)?okf:[a-z0-9:_-]+(?:\s|$)/i.test(trimmed)) {
     return true;
   }
