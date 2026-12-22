@@ -3,6 +3,13 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-22
+- `okf-maintain`: timestamps (6, --ack-no-doc-change: Decouple mirror sync checks, add --install-hooks, harden evals and CI): concepts/git-development-workflow.md, concepts/interactive-simulator.md, concepts/okf-learn-skill.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-installers.md.
+- `okf-maintain`: timestamps (2): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (4): concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/okf-maintain-skill.md, concepts/skill-catalog-sync.md.
+- Hardened test/CI hygiene, deterministic hook adoption, and offline eval headroom:
+  - Decoupled `scripts/sync-skills.js --check` (`npm test` / `npm run okf:sync:check`) from gitignored local mirrors (`.agents/skills/`, `agent/skills/`), adding opt-in `--include-mirrors` / `--mirrors` and auto-syncing `README.md` pinned release tag examples (`v1.9.5` -> `v1.10.0`).
+  - Updated `templates/hooks/antigravity-hooks.json` to Antigravity's native `hooks.json` schema (top-level `okf-enforcement` key, grouped `PreToolUse`, flat `Stop` with `continuationActive` guard) and added standalone zero-dependency `okf-maintain --install-hooks` (`okf-maintain/scripts/lib/hooks-installer.js`, `npm run okf:install-hooks`) with idempotent non-destructive JSON merging and custom Git hook guards.
+  - Expanded `evals/` synthetic fixtures from 6 to 12 concepts (adding >12 KB `observability-telemetry.md` excerpt test and deprecated `legacy-xml-gateway.md` distractor), 45 retrieval cases, and 66 classifier cases with non-saturation checks (`all.rawCompositeScore < 98.5`), and wired `node scripts/eval-okf.js --min-score 80` into `.github/workflows/okf-test.yml`.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Concatenate synthetic redaction fixtures in efficacy-loop.test.js): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Convert eval fixture stubs to CommonJS for check-js): concepts/okf-efficacy-engine.md.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Add Claude Code efficacy proxy coverage in efficacy-loop.test.js): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.

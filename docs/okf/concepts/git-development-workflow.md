@@ -7,7 +7,7 @@ tags: [operations, git, workflow, process, pull-request, rebase]
 status: stable
 generated:
   by: Antigravity/3.8-Flash
-  at: 2026-12-22T15:09:39.055Z
+  at: 2026-12-22T16:22:57.539Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z

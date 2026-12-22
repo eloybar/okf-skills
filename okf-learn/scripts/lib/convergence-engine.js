@@ -44,6 +44,7 @@ function createInitialState() {
     rejectedCount: 0,
     baselineEfficacyScore: null,
     baselineEfficacyStdDev: 0,
+    baselineHoldoutEvalScore: null,
     lastReason: 'Initial active optimization state.',
     lastTransitionAt: new Date().toISOString(),
     updatedAt: new Date().toISOString()
@@ -161,6 +162,13 @@ function evaluateConvergenceStatus({ state, corpusReport, evalReport, experiment
     ? Number(corpusReport.compositeScore.okfUsedStdDev || 0)
     : 0;
 
+  const holdoutRawScore = (
+    evalReport &&
+    evalReport.splits &&
+    evalReport.splits.holdout &&
+    Number.isFinite(evalReport.splits.holdout.rawCompositeScore)
+  ) ? evalReport.splits.holdout.rawCompositeScore : null;
+
   let mode = nextState.mode || 'active';
   let reason = nextState.lastReason || 'Active optimization loop.';
   let wakeupReason = null;
@@ -169,9 +177,11 @@ function evaluateConvergenceStatus({ state, corpusReport, evalReport, experiment
     if (floorStatus.allMet) {
       mode = 'dormant';
       reason = 'Irreducible floor reached across eval score, file misses, truncations, latency, and judge rates.';
+      if (holdoutRawScore !== null) nextState.baselineHoldoutEvalScore = holdoutRawScore;
     } else if (nextState.patienceCount >= cfg.maxPatience) {
       mode = 'dormant';
       reason = `Plateau detected: ${nextState.patienceCount} consecutive non-accepted hypothesis cycles (maxPatience=${cfg.maxPatience}).`;
+      if (holdoutRawScore !== null) nextState.baselineHoldoutEvalScore = holdoutRawScore;
     }
   } else if (mode === 'dormant') {
     const dropThreshold = Math.max(cfg.driftSigmaThreshold * (nextState.baselineEfficacyStdDev || okfStd || 0), 5.0);
@@ -190,11 +200,17 @@ function evaluateConvergenceStatus({ state, corpusReport, evalReport, experiment
       wakeupReason = `Detected ${corpusReport.totals.unrecognizedCount} unrecognized transcript format(s).`;
       reason = wakeupReason;
       nextState.patienceCount = 0;
-    } else if (evalReport && evalReport.splits && evalReport.splits.holdout && evalReport.splits.holdout.rawCompositeScore < cfg.irreducibleFloor.minValEvalScore - 2.0) {
+    } else if (
+      nextState.baselineHoldoutEvalScore !== null &&
+      holdoutRawScore !== null &&
+      (nextState.baselineHoldoutEvalScore - holdoutRawScore) > 2.0
+    ) {
       mode = 'active';
-      wakeupReason = `Holdout eval score fell to ${evalReport.splits.holdout.rawCompositeScore}.`;
+      wakeupReason = `Holdout eval score dropped from ${nextState.baselineHoldoutEvalScore} to ${holdoutRawScore}.`;
       reason = wakeupReason;
       nextState.patienceCount = 0;
+    } else if (nextState.baselineHoldoutEvalScore === null && holdoutRawScore !== null) {
+      nextState.baselineHoldoutEvalScore = holdoutRawScore;
     }
   }
 
