@@ -7,7 +7,7 @@ status: stable
 tags: [efficacy, telemetry, corpus, evaluation, convergence, self-improvement]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-22T16:22:56.848Z
+  at: 2026-12-22T16:36:19.073Z
 verified:
   - by: Antigravity/4.0
     at: 2026-12-22T15:34:56.622Z
@@ -38,7 +38,7 @@ The OKF Efficacy & Convergence Engine upgrades [OKF Learn Skill](/concepts/okf-l
 - `okf-learn/scripts/lib/corpus-warehouse.js` maintains `~/.okf/warehouse/corpus-index.json` keyed by `(conversationId, mtimeMs, analyzerVersion)`, joins archived telemetry events by `conversationId`, assigns chronological/workspace-held-out `train`/`val`/`holdout` splits, computes deterministic `bootstrapMeanCI` and `mannWhitneyU` cohort comparisons, tracks per-concept utility flags (`healthy`, `low-utility`, `oversized`), and ranks `failureClusters` by `frequency * severityWeight`.
 
 ## 3. Offline Golden Eval Suite & Sanitized Miner
-- `scripts/eval-okf.js` (`npm run eval`, gated in `.github/workflows/okf-test.yml` via `--min-score 80`) runs strictly anonymized fixtures in `evals/fixtures/bundle/` (12 concepts including an oversized >12 KB `observability-telemetry.md` exercising section excerpting and a deprecated `legacy-xml-gateway.md` distractor) against `evals/datasets/retrieval.json` (45 cases including adversarial vocabulary mismatches, disambiguation, and empty/hygiene cases) and `evals/datasets/classifier.json` (66 cases covering subtle corrections, false-positive traps, PowerShell/POSIX shell pipelines, and citation edges) across `train`, `val`, and `holdout` splits.
+- `scripts/eval-okf.js` (`npm run eval`, gated in `.github/workflows/okf-test.yml` via `--min-score 88`) runs strictly anonymized fixtures in `evals/fixtures/bundle/` (12 concepts including an oversized >12 KB `observability-telemetry.md` exercising section excerpting and a deprecated `legacy-xml-gateway.md` distractor) against `evals/datasets/retrieval.json` (45 cases including adversarial vocabulary mismatches, disambiguation, and empty/hygiene cases) and `evals/datasets/classifier.json` (66 cases covering subtle corrections, false-positive traps, PowerShell/POSIX shell pipelines, and citation edges) across `train`, `val`, and `holdout` splits.
 - Computes `regularizedScore = rawCompositeScore - lambda * normalizedComplexity`, penalizing `SKILL.md` byte size and heuristic classifier line count to discourage prompt/regex bloat.
 - `scripts/tests/efficacy-loop.test.js` enforces both healthy baseline floors and non-saturation (`all.rawCompositeScore < 98.5`) so the benchmark retains genuine headroom.
 - `okf-learn/scripts/lib/eval-miner.js` exports anonymized query-miss and user-correction candidates to `~/.okf/warehouse/mined-eval-candidates.json` without writing private workspace data into tracked repo files.
