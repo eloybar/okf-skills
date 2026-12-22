@@ -321,7 +321,8 @@ const helpTargets = [
   ['okf-lint/scripts/lint.js', ['--help']],
   ['okf-learn/scripts/learn.js', ['--help']],
   ['okf-visualize/scripts/visualize.js', ['--help']],
-  ['okf-wayfinder/scripts/wayfinder_taxonomy.js', ['--help']]
+  ['okf-wayfinder/scripts/wayfinder_taxonomy.js', ['--help']],
+  ['scripts/check-js.js', ['--help']]
 ];
 for (const [relScript, flagArgs] of helpTargets) {
   const scriptAbs = path.resolve(__dirname, '..', relScript);
