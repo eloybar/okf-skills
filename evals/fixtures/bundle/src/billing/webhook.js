@@ -1,2 +1,3 @@
 // Synthetic eval fixture stub
-export function handleWebhook() {}
+function handleWebhook() {}
+module.exports = { handleWebhook };

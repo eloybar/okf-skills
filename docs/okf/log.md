@@ -3,6 +3,8 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-22
+- `okf-maintain`: timestamps (2, --ack-no-doc-change: Concatenate synthetic redaction fixtures in efficacy-loop.test.js): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (1, --ack-no-doc-change: Convert eval fixture stubs to CommonJS for check-js): concepts/okf-efficacy-engine.md.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Add Claude Code efficacy proxy coverage in efficacy-loop.test.js): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (10, --ack-no-doc-change: v1.10.0 version bump, shared telemetry core sync, index.html refresh, and new efficacy-loop.test.js): concepts/interactive-simulator.md, concepts/okf-efficacy-engine.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-prune-skill.md, concepts/okf-skill.md, concepts/okf-upgrade-skill.md, concepts/okf-visualize-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (4): concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/okf-learn-skill.md, concepts/okf-query-skill.md.

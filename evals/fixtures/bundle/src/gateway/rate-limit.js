@@ -1,2 +1,3 @@
 // Synthetic eval fixture stub
-export function checkRateLimit() {}
+function checkRateLimit() {}
+module.exports = { checkRateLimit };
