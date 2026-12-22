@@ -27,6 +27,6 @@ jobs:
     - name: Run Test Suite
       run: npm test
     - name: Run Offline Golden Eval Suite
-      run: node scripts/eval-okf.js --min-score 80
+      run: node scripts/eval-okf.js --min-score 88
     - name: Run OKF Drift Linter
       run: npm run okf:lint:drift
