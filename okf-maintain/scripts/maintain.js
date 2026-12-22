@@ -567,6 +567,11 @@ function resolveWorkspaceAndBundle(args) {
   return { workspaceRoot: cwd, bundleRoot };
 }
 
+const {
+  installHooks,
+  parseHookTargets
+} = require('./lib/hooks-installer.js');
+
 function findBundlesOnOtherBranches(workspaceRoot) {
   const hints = [];
   try {
@@ -608,6 +613,7 @@ Modes:
   --upgrade [upgrade-options]      Upgrade v0.1 bundles to v0.2 (pass --upgrade --help for details).
   --skills, --upgrade --skills     Pull latest OKF skills from Git and sync all local/global agent skill folders.
   --rotate-log                     Archive older log.md date sections into archive/log-YYYY-MM.md.
+  --install-hooks [targets]        Install deterministic OKF hooks (git|claude|antigravity|all; default: all).
   --evaluate [<id> | --latest]     Audit session transcript and passive CLI telemetry.
 
 Options:
@@ -620,6 +626,7 @@ Options:
   --force                          Rotate log.md even if under --max-kb threshold (with --rotate-log).
   --dry-run                        Alias for --check preview mode.
   --sync-steering                  Rewrite outdated OKF steering notices (AGENTS.md, CLAUDE.md, etc.) to current version.
+  --scope <project|user>           Hook install scope for claude/antigravity (default: project, with --install-hooks).
   --viz                            Regenerate interactive viz.html graph after sync.
   --ack-no-doc-change              Explicitly acknowledge drifted concept(s) require no prose edit and refresh generated.at.
   --ack-reason "<text>"            Optional reason recorded in log.md alongside --ack-no-doc-change.
@@ -694,6 +701,55 @@ async function main() {
       console.log(`${verb} log.md: archived ${res.archivedDates} date(s) into ${res.archiveFiles.join(', ')}; kept ${res.keptDates} date(s) (${(res.beforeBytes / 1024).toFixed(1)} KB -> ${(res.afterBytes / 1024).toFixed(1)} KB).`);
     }
     process.exit(0);
+  }
+
+  if (args.includes('--install-hooks')) {
+    const { workspaceRoot } = resolveWorkspaceAndBundle(args);
+    const ihIdx = args.indexOf('--install-hooks');
+    const targetIdx = args.indexOf('--target');
+    let rawTargets = null;
+    if (args[ihIdx + 1] && !args[ihIdx + 1].startsWith('--')) {
+      rawTargets = args[ihIdx + 1];
+    } else if (targetIdx !== -1 && args[targetIdx + 1] && !args[targetIdx + 1].startsWith('--')) {
+      rawTargets = args[targetIdx + 1];
+    }
+    const scopeIdx = args.indexOf('--scope');
+    const scope = (scopeIdx !== -1 && args[scopeIdx + 1] && !args[scopeIdx + 1].startsWith('--'))
+      ? args[scopeIdx + 1]
+      : 'project';
+    const hooksCheck = isCheckMode || args.includes('--dry-run');
+    const hooksForce = args.includes('--force');
+
+    try {
+      const targets = parseHookTargets(rawTargets);
+      const res = installHooks({
+        workspaceRoot,
+        targets,
+        scope,
+        checkOnly: hooksCheck,
+        force: hooksForce
+      });
+      if (isJson) {
+        console.log(JSON.stringify(res, null, 2));
+      } else {
+        console.log(`OKF Hook Installation (${hooksCheck ? 'Dry Run' : 'Applied'}, scope: ${scope})`);
+        console.log('----------------------------------------');
+        for (const r of res.results) {
+          console.log(`  - [${r.target}] ${r.status}: ${r.path}`);
+          if (r.warning) console.log(`    ⚠️  ${r.warning}`);
+          if (r.reason) console.log(`    ℹ️  ${r.reason}`);
+        }
+        console.log('----------------------------------------');
+      }
+      process.exit(res.success ? 0 : 1);
+    } catch (err) {
+      if (isJson) {
+        console.log(JSON.stringify({ success: false, error: err.message }));
+      } else {
+        console.error(`Error: ${err.message}`);
+      }
+      process.exit(1);
+    }
   }
 
   if (args.includes('--verify') || args.includes('--stale-after') || args.includes('--clear-stale')) {
@@ -1250,5 +1306,7 @@ module.exports = {
   isAcknowledgedInBundle,
   isBoilerplateFrontierFile,
   rotateLogFile,
-  isLogArchiveFile
+  isLogArchiveFile,
+  installHooks,
+  parseHookTargets
 };

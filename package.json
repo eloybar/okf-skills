@@ -14,6 +14,7 @@
     "okf:lint:strict": "node okf-lint/scripts/lint.js --strict-links",
     "okf:maintain": "node okf-maintain/scripts/maintain.js",
     "okf:maintain:check": "node okf-maintain/scripts/maintain.js --check",
+    "okf:install-hooks": "node okf-maintain/scripts/maintain.js --install-hooks",
     "okf:viz": "node okf-visualize/scripts/visualize.js --bundle docs/okf",
     "okf:query": "node okf-query/scripts/query.js",
     "okf:wayfinder": "node okf-wayfinder/scripts/wayfinder_taxonomy.js",

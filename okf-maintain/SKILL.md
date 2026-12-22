@@ -37,7 +37,10 @@ node okf-maintain/scripts/maintain.js --rotate-log [--keep-dates 10] [--max-kb 3
 # 6. Session & Telemetry Self-Improvement Audit
 node okf-maintain/scripts/maintain.js --evaluate --latest
 
-# 7. CLI Help Reference (or when invoked as /okf-maintain --help)
+# 7. Deterministic Hook Installation (Git pre-commit, Claude Code, Antigravity)
+node okf-maintain/scripts/maintain.js --install-hooks [git|claude|antigravity|all] [--scope project|user] [--check]
+
+# 8. CLI Help Reference (or when invoked as /okf-maintain --help)
 node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
