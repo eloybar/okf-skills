@@ -362,27 +362,31 @@ assert.strictEqual(hooksInstaller.PRE_COMMIT_TEMPLATE, preCommitContent, 'hooks-
 assert.deepStrictEqual(hooksInstaller.CLAUDE_HOOKS_TEMPLATE, claudeHookParsed, 'hooks-installer CLAUDE_HOOKS_TEMPLATE must match templates/hooks/claude-settings.hooks.json');
 assert.deepStrictEqual(hooksInstaller.ANTIGRAVITY_HOOKS_TEMPLATE, agHookParsed, 'hooks-installer ANTIGRAVITY_HOOKS_TEMPLATE must match templates/hooks/antigravity-hooks.json');
 
-const { buildSyncedCoreFile, SHARED_CORE_BLOCKS, getSuiteVersion, getSteeringTemplateVersion, shouldSyncLocalMirrors, buildSyncedReadmeMd } = require('./sync-skills.js');
+const { SHARED_CORE_MODULE_TARGETS, getSuiteVersion, getSteeringTemplateVersion, shouldSyncLocalMirrors, buildSyncedReadmeMd } = require('./sync-skills.js');
 assert.strictEqual(shouldSyncLocalMirrors(true, false), false, 'sync-skills --check must skip local gitignored mirrors by default');
 assert.strictEqual(shouldSyncLocalMirrors(true, true), true, 'sync-skills --check --include-mirrors must include local mirrors');
 assert.strictEqual(shouldSyncLocalMirrors(false, false), true, 'sync-skills write mode must sync local mirrors if present');
 const readmePinSample = 'install.ps1 -Ref v1.0.0\nhttps://raw.githubusercontent.com/eloybar/okf-skills/v1.0.0/install.sh | bash -s -- --ref v1.0.0\n';
 const readmePinSynced = buildSyncedReadmeMd(readmePinSample, '1.10.0');
 assert.ok(readmePinSynced.includes('-Ref v1.10.0') && readmePinSynced.includes('/v1.10.0/install.sh') && readmePinSynced.includes('--ref v1.10.0'), 'buildSyncedReadmeMd must synchronize pinned release tag examples');
-const fmBlockDef = SHARED_CORE_BLOCKS.find(b => b.name === 'frontmatter');
-const syncedSample = buildSyncedCoreFile(
-  `${fmBlockDef.beginMarker}\n// stale\n${fmBlockDef.endMarker}\n`,
-  `${fmBlockDef.beginMarker}\n// canonical\n${fmBlockDef.endMarker}`,
-  fmBlockDef.beginMarker,
-  fmBlockDef.endMarker
-);
-assert.ok(syncedSample && syncedSample.includes('// canonical') && !syncedSample.includes('// stale'), 'buildSyncedCoreFile must replace marked shared core block');
-assert.ok(
-  SHARED_CORE_BLOCKS.some(b => b.name === 'resource-path') &&
-  SHARED_CORE_BLOCKS.some(b => b.name === 'git-drift') &&
-  SHARED_CORE_BLOCKS.some(b => b.name === 'frontier-filter'),
-  'SHARED_CORE_BLOCKS must register resource-path, git-drift, and frontier-filter sync blocks'
-);
+const canonicalCoreBuf = fsMod.readFileSync(path.resolve(__dirname, 'lib', 'okf-core.js'));
+for (const skill of ['okf-lint', 'okf-maintain', 'okf-query', 'okf-wayfinder', 'okf-learn', 'okf-visualize']) {
+  assert.ok(SHARED_CORE_MODULE_TARGETS.includes(`${skill}/scripts/lib/okf-core.js`), `SHARED_CORE_MODULE_TARGETS must include ${skill}`);
+}
+for (const relTarget of SHARED_CORE_MODULE_TARGETS) {
+  const absTarget = path.resolve(__dirname, '..', relTarget);
+  assert.ok(fsMod.existsSync(absTarget), `Synced core module missing: ${relTarget}`);
+  assert.ok(canonicalCoreBuf.equals(fsMod.readFileSync(absTarget)), `Synced core module out of parity: ${relTarget}`);
+}
+const shellClassifier = require('../okf-learn/scripts/lib/shell-classifier.js');
+assert.strictEqual(shellClassifier.isPureOkfShellCommand('node okf-query/scripts/query.js --file src/a.js | Select-String auth'), false, 'shell-classifier must reject piped OKF commands');
+assert.strictEqual(shellClassifier.isPureOkfShellCommand('node okf-query/scripts/query.js --search jwt > out.txt'), false, 'shell-classifier must reject redirected OKF commands');
+assert.strictEqual(shellClassifier.isPureOkfShellCommand('node okf-lint/scripts/lint.js --drift 2>&1'), true, 'shell-classifier must allow benign stderr redirects (2>&1)');
+assert.strictEqual(shellClassifier.isPureOkfShellCommand('node okf-lint/scripts/lint.js --drift 2>/dev/null'), true, 'shell-classifier must allow benign stderr redirects (2>/dev/null)');
+const transcriptHelpers = require('../okf-learn/scripts/lib/transcript-helpers.js');
+assert.strictEqual(transcriptHelpers.hasConceptCitation('Reviewed docs/okf/log.md for recent entries.'), false, 'hasConceptCitation must exclude docs/okf/log.md');
+assert.strictEqual(transcriptHelpers.isUserCorrectionTurn("Don't forget to run npm test before pushing."), false, 'isUserCorrectionTurn must ignore benign reminders');
+assert.strictEqual(transcriptHelpers.isUserCorrectionTurn('Actually, keep the original retry backoff rather than changing it.'), true, 'isUserCorrectionTurn must catch polite corrections');
 assert.strictEqual(okfCore.isBoilerplateFrontierFile('App/Main.Designer.cs'), true);
 assert.strictEqual(okfCore.isBoilerplateFrontierFile('src/app.cs'), false);
 assert.strictEqual(okfCore.IGNORED_FRONTIER_DIRS.has('conductor'), true);

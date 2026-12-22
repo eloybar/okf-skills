@@ -88,120 +88,58 @@ const SKILLS = [
   'okf-learn'
 ];
 
-const SHARED_CORE_BLOCKS = [
-  {
-    name: 'frontmatter',
-    beginMarker: '// === BEGIN OKF SHARED FRONTMATTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===',
-    endMarker: '// === END OKF SHARED FRONTMATTER CORE ===',
-    targets: [
-      'okf-lint/scripts/lint.js',
-      'okf-maintain/scripts/maintain.js',
-      'okf-maintain/scripts/prune.js',
-      'okf-maintain/scripts/upgrade.js',
-      'okf-query/scripts/query.js',
-      'okf-wayfinder/scripts/wayfinder_taxonomy.js',
-      'okf-learn/scripts/learn.js',
-      'okf-visualize/scripts/visualize.js'
-    ]
-  },
-  {
-    name: 'telemetry',
-    beginMarker: '// === BEGIN OKF SHARED TELEMETRY CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===',
-    endMarker: '// === END OKF SHARED TELEMETRY CORE ===',
-    targets: [
-      'okf-lint/scripts/lint.js',
-      'okf-maintain/scripts/maintain.js',
-      'okf-query/scripts/query.js',
-      'okf-learn/scripts/learn.js'
-    ]
-  },
-  {
-    name: 'resource-path',
-    beginMarker: '// === BEGIN OKF SHARED RESOURCE PATH CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===',
-    endMarker: '// === END OKF SHARED RESOURCE PATH CORE ===',
-    targets: [
-      'okf-lint/scripts/lint.js',
-      'okf-maintain/scripts/maintain.js',
-      'okf-maintain/scripts/prune.js',
-      'okf-query/scripts/query.js',
-      'okf-wayfinder/scripts/wayfinder_taxonomy.js'
-    ]
-  },
-  {
-    name: 'git-drift',
-    beginMarker: '// === BEGIN OKF SHARED GIT DRIFT CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===',
-    endMarker: '// === END OKF SHARED GIT DRIFT CORE ===',
-    targets: [
-      'okf-lint/scripts/lint.js',
-      'okf-maintain/scripts/lib/git-drift.js'
-    ]
-  },
-  {
-    name: 'frontier-filter',
-    beginMarker: '// === BEGIN OKF SHARED FRONTIER FILTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===',
-    endMarker: '// === END OKF SHARED FRONTIER FILTER CORE ===',
-    targets: [
-      'okf-maintain/scripts/lib/frontier.js',
-      'okf-wayfinder/scripts/wayfinder_taxonomy.js'
-    ]
-  }
+const SHARED_CORE_MODULE_TARGETS = [
+  'okf-lint/scripts/lib/okf-core.js',
+  'okf-maintain/scripts/lib/okf-core.js',
+  'okf-query/scripts/lib/okf-core.js',
+  'okf-wayfinder/scripts/lib/okf-core.js',
+  'okf-learn/scripts/lib/okf-core.js',
+  'okf-visualize/scripts/lib/okf-core.js'
 ];
 
-function extractMarkedBlock(sourceText, beginMarker, endMarker) {
-  const normalized = sourceText.replace(/\r\n/g, '\n');
-  const startIdx = normalized.indexOf(beginMarker);
-  if (startIdx === -1) return null;
-  const endIdx = normalized.indexOf(endMarker, startIdx);
-  if (endIdx === -1) return null;
-  return normalized.slice(startIdx, endIdx + endMarker.length);
-}
-
-function buildSyncedCoreFile(targetText, canonicalBlock, beginMarker, endMarker) {
-  const eol = targetText.includes('\r\n') ? '\r\n' : '\n';
-  const normalized = targetText.replace(/\r\n/g, '\n');
-  const startIdx = normalized.indexOf(beginMarker);
-  const endIdx = startIdx !== -1 ? normalized.indexOf(endMarker, startIdx) : -1;
-  if (startIdx === -1 || endIdx === -1) {
-    return null;
-  }
-  const updated = normalized.slice(0, startIdx) + canonicalBlock + normalized.slice(endIdx + endMarker.length);
-  return eol === '\r\n' ? updated.replace(/\n/g, '\r\n') : updated;
-}
-
-function syncSharedCoreBlocks(rootDir = workspaceRoot, checkOnly = isCheck, driftItems = []) {
+function syncSharedCoreModules(rootDir = workspaceRoot, checkOnly = isCheck, driftItems = []) {
   const corePath = path.join(rootDir, 'scripts', 'lib', 'okf-core.js');
   if (!fs.existsSync(corePath)) {
     throw new Error(`Canonical shared core not found at ${corePath}`);
   }
-  const coreSource = fs.readFileSync(corePath, 'utf8');
-  const missingMarkerErrors = [];
+  const coreSource = fs.readFileSync(corePath);
+  const errors = [];
 
-  for (const blockDef of SHARED_CORE_BLOCKS) {
-    const canonicalBlock = extractMarkedBlock(coreSource, blockDef.beginMarker, blockDef.endMarker);
-    if (!canonicalBlock) {
-      throw new Error(`Missing canonical '${blockDef.name}' block markers in scripts/lib/okf-core.js`);
+  for (const relTarget of SHARED_CORE_MODULE_TARGETS) {
+    const absTarget = path.join(rootDir, relTarget);
+    const exists = fs.existsSync(absTarget);
+    const current = exists ? fs.readFileSync(absTarget) : null;
+    if (!exists || !coreSource.equals(current)) {
+      if (!driftItems.includes(relTarget)) driftItems.push(relTarget);
+      if (!checkOnly) {
+        fs.mkdirSync(path.dirname(absTarget), { recursive: true });
+        fs.writeFileSync(absTarget, coreSource);
+      }
     }
-    for (const relTarget of blockDef.targets) {
-      const absTarget = path.join(rootDir, relTarget);
-      if (!fs.existsSync(absTarget)) {
-        missingMarkerErrors.push(`Shared core target '${relTarget}' does not exist on disk.`);
-        continue;
-      }
-      const currentContent = fs.readFileSync(absTarget, 'utf8');
-      const syncedContent = buildSyncedCoreFile(currentContent, canonicalBlock, blockDef.beginMarker, blockDef.endMarker);
-      if (syncedContent === null) {
-        missingMarkerErrors.push(`Shared core target '${relTarget}' is missing '${blockDef.name}' auto-sync markers.`);
-        continue;
-      }
-      if (currentContent !== syncedContent) {
-        if (!driftItems.includes(relTarget)) driftItems.push(relTarget);
-        if (!checkOnly) {
-          fs.writeFileSync(absTarget, syncedContent, 'utf8');
+  }
+
+  for (const skill of SKILLS) {
+    const scriptsDir = path.join(rootDir, skill, 'scripts');
+    if (!fs.existsSync(scriptsDir)) continue;
+    const stack = [scriptsDir];
+    while (stack.length > 0) {
+      const dir = stack.pop();
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          stack.push(full);
+        } else if (entry.isFile() && entry.name.endsWith('.js')) {
+          const text = fs.readFileSync(full, 'utf8');
+          if (text.includes('// === BEGIN OKF SHARED')) {
+            const rel = path.relative(rootDir, full).replace(/\\/g, '/');
+            errors.push(`Legacy inline shared-core marker block found in '${rel}'. Import from scripts/lib/okf-core.js instead.`);
+          }
         }
       }
     }
   }
-  return missingMarkerErrors;
+
+  return errors;
 }
 
 const PANEL_MAPPINGS = [
@@ -500,9 +438,9 @@ function copyRecursive(srcDir, destDir, driftItems) {
 function main() {
   const driftItems = [];
 
-  // 0. Sync shared core blocks (parseFrontmatter, telemetry, resource-path, git-drift) and canonical package.json version across all skill scripts
+  // 0. Sync shared core modules (per-skill scripts/lib/okf-core.js) and canonical package.json version across all skill scripts
   const sharedCoreErrors = [
-    ...syncSharedCoreBlocks(workspaceRoot, isCheck, driftItems),
+    ...syncSharedCoreModules(workspaceRoot, isCheck, driftItems),
     ...syncSuiteVersions(workspaceRoot, isCheck, driftItems)
   ];
 
@@ -587,14 +525,12 @@ if (require.main === module) {
 
 module.exports = {
   SKILLS,
-  SHARED_CORE_BLOCKS,
+  SHARED_CORE_MODULE_TARGETS,
   PANEL_MAPPINGS,
   getSuiteVersion,
   getSteeringTemplateVersion,
   syncSuiteVersions,
-  extractMarkedBlock,
-  buildSyncedCoreFile,
-  syncSharedCoreBlocks,
+  syncSharedCoreModules,
   shouldSyncLocalMirrors,
   buildSyncedIndexHtml,
   buildSyncedReadmeMd,
