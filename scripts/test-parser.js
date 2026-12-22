@@ -345,11 +345,30 @@ const preCommitHookPath = path.resolve(__dirname, '..', 'templates', 'hooks', 'p
 const preCommitContent = fsMod.readFileSync(preCommitHookPath, 'utf8');
 assert.ok(preCommitContent.startsWith('#!/usr/bin/env sh\n'), 'templates/hooks/pre-commit must start with POSIX sh shebang and LF');
 assert.ok(!preCommitContent.includes('\r\n'), 'templates/hooks/pre-commit must use pure LF line endings');
-for (const hookJsonRel of ['templates/hooks/claude-settings.hooks.json', 'templates/hooks/antigravity-hooks.json']) {
-  const parsedHook = JSON.parse(fsMod.readFileSync(path.resolve(__dirname, '..', hookJsonRel), 'utf8'));
-  assert.ok(parsedHook && parsedHook.hooks && parsedHook.hooks.PreToolUse && parsedHook.hooks.Stop, `${hookJsonRel} must define PreToolUse and Stop hooks`);
-}
-const { buildSyncedCoreFile, SHARED_CORE_BLOCKS, getSuiteVersion, getSteeringTemplateVersion } = require('./sync-skills.js');
+const claudeHookParsed = JSON.parse(fsMod.readFileSync(path.resolve(__dirname, '..', 'templates/hooks/claude-settings.hooks.json'), 'utf8'));
+assert.ok(claudeHookParsed && claudeHookParsed.hooks && claudeHookParsed.hooks.PreToolUse && claudeHookParsed.hooks.Stop, 'templates/hooks/claude-settings.hooks.json must define hooks.PreToolUse and hooks.Stop');
+const agHookParsed = JSON.parse(fsMod.readFileSync(path.resolve(__dirname, '..', 'templates/hooks/antigravity-hooks.json'), 'utf8'));
+assert.ok(
+  agHookParsed &&
+  agHookParsed['okf-enforcement'] &&
+  Array.isArray(agHookParsed['okf-enforcement'].PreToolUse) &&
+  Array.isArray(agHookParsed['okf-enforcement'].PreToolUse[0].hooks) &&
+  Array.isArray(agHookParsed['okf-enforcement'].Stop) &&
+  agHookParsed['okf-enforcement'].Stop.every(h => typeof h.command === 'string' && !h.hooks),
+  'templates/hooks/antigravity-hooks.json must use top-level okf-enforcement key with grouped PreToolUse and flat Stop handlers'
+);
+const hooksInstaller = require('../okf-maintain/scripts/lib/hooks-installer.js');
+assert.strictEqual(hooksInstaller.PRE_COMMIT_TEMPLATE, preCommitContent, 'hooks-installer PRE_COMMIT_TEMPLATE must match templates/hooks/pre-commit byte-for-byte');
+assert.deepStrictEqual(hooksInstaller.CLAUDE_HOOKS_TEMPLATE, claudeHookParsed, 'hooks-installer CLAUDE_HOOKS_TEMPLATE must match templates/hooks/claude-settings.hooks.json');
+assert.deepStrictEqual(hooksInstaller.ANTIGRAVITY_HOOKS_TEMPLATE, agHookParsed, 'hooks-installer ANTIGRAVITY_HOOKS_TEMPLATE must match templates/hooks/antigravity-hooks.json');
+
+const { buildSyncedCoreFile, SHARED_CORE_BLOCKS, getSuiteVersion, getSteeringTemplateVersion, shouldSyncLocalMirrors, buildSyncedReadmeMd } = require('./sync-skills.js');
+assert.strictEqual(shouldSyncLocalMirrors(true, false), false, 'sync-skills --check must skip local gitignored mirrors by default');
+assert.strictEqual(shouldSyncLocalMirrors(true, true), true, 'sync-skills --check --include-mirrors must include local mirrors');
+assert.strictEqual(shouldSyncLocalMirrors(false, false), true, 'sync-skills write mode must sync local mirrors if present');
+const readmePinSample = 'install.ps1 -Ref v1.0.0\nhttps://raw.githubusercontent.com/eloybar/okf-skills/v1.0.0/install.sh | bash -s -- --ref v1.0.0\n';
+const readmePinSynced = buildSyncedReadmeMd(readmePinSample, '1.10.0');
+assert.ok(readmePinSynced.includes('-Ref v1.10.0') && readmePinSynced.includes('/v1.10.0/install.sh') && readmePinSynced.includes('--ref v1.10.0'), 'buildSyncedReadmeMd must synchronize pinned release tag examples');
 const fmBlockDef = SHARED_CORE_BLOCKS.find(b => b.name === 'frontmatter');
 const syncedSample = buildSyncedCoreFile(
   `${fmBlockDef.beginMarker}\n// stale\n${fmBlockDef.endMarker}\n`,

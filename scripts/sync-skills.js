@@ -5,6 +5,11 @@ const { execSync } = require('child_process');
 
 const workspaceRoot = path.resolve(__dirname, '..');
 const isCheck = process.argv.includes('--check');
+const includeMirrors = process.argv.includes('--include-mirrors') || process.argv.includes('--mirrors');
+
+function shouldSyncLocalMirrors(checkMode = isCheck, includeMirrorsFlag = includeMirrors) {
+  return !checkMode || Boolean(includeMirrorsFlag);
+}
 
 function getSuiteVersion(rootDir = workspaceRoot) {
   const pkgPath = path.join(rootDir, 'package.json');
@@ -253,7 +258,7 @@ function buildSyncedIndexHtml(originalHtml) {
   return eol === '\r\n' ? html.replace(/\n/g, '\r\n') : html;
 }
 
-function buildSyncedReadmeMd(originalReadme) {
+function buildSyncedReadmeMd(originalReadme, suiteVersion = getSuiteVersion()) {
   const eol = originalReadme.includes('\r\n') ? '\r\n' : '\n';
   let md = originalReadme.replace(/\r\n/g, '\n');
   const skillListStr = SKILLS.join(' ');
@@ -265,6 +270,11 @@ function buildSyncedReadmeMd(originalReadme) {
     /^(\s*npx skills@latest remove\s+).*$/m,
     `$1${skillListStr}`
   );
+  if (suiteVersion && /^\d+\.\d+\.\d+$/.test(suiteVersion)) {
+    md = md.replace(/(-Ref\s+v)\d+\.\d+\.\d+/g, `$1${suiteVersion}`);
+    md = md.replace(/(raw\.githubusercontent\.com\/eloybar\/okf-skills\/v)\d+\.\d+\.\d+(\/install\.sh)/g, `$1${suiteVersion}$2`);
+    md = md.replace(/(--ref\s+v)\d+\.\d+\.\d+/g, `$1${suiteVersion}`);
+  }
   return eol === '\r\n' ? md.replace(/\n/g, '\r\n') : md;
 }
 
@@ -522,19 +532,22 @@ function main() {
     }
   }
 
-  // 3. Sync .agents/skills/* and agent/skills/* mirrors if present
-  const mirrorRoots = [
-    path.join(workspaceRoot, '.agents', 'skills'),
-    path.join(workspaceRoot, 'agent', 'skills')
-  ];
-  for (const mirrorDir of mirrorRoots) {
-    if (fs.existsSync(mirrorDir)) {
-      for (const skill of SKILLS) {
-        copyRecursive(
-          path.join(workspaceRoot, skill),
-          path.join(mirrorDir, skill),
-          driftItems
-        );
+  // 3. Sync .agents/skills/* and agent/skills/* mirrors when writing (or explicitly requested via --include-mirrors)
+  const syncMirrors = shouldSyncLocalMirrors(isCheck, includeMirrors);
+  if (syncMirrors) {
+    const mirrorRoots = [
+      path.join(workspaceRoot, '.agents', 'skills'),
+      path.join(workspaceRoot, 'agent', 'skills')
+    ];
+    for (const mirrorDir of mirrorRoots) {
+      if (fs.existsSync(mirrorDir)) {
+        for (const skill of SKILLS) {
+          copyRecursive(
+            path.join(workspaceRoot, skill),
+            path.join(mirrorDir, skill),
+            driftItems
+          );
+        }
       }
     }
   }
@@ -558,7 +571,10 @@ function main() {
       console.error('Run "npm run okf:sync" (or "node scripts/sync-skills.js") to synchronize.');
       process.exit(1);
     }
-    console.log('✓ OKF Skill Sync Check Passed (index.html, README.md, installers, and skill mirrors are 100% synchronized).');
+    const scopeNote = syncMirrors
+      ? 'index.html, README.md, installers, and local skill mirrors'
+      : 'tracked index.html, README.md, and installers';
+    console.log(`✓ OKF Skill Sync Check Passed (${scopeNote} are 100% synchronized).`);
     return;
   }
 
@@ -579,6 +595,7 @@ module.exports = {
   extractMarkedBlock,
   buildSyncedCoreFile,
   syncSharedCoreBlocks,
+  shouldSyncLocalMirrors,
   buildSyncedIndexHtml,
   buildSyncedReadmeMd,
   verifyCatalogInvariants,

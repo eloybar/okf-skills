@@ -197,11 +197,11 @@ This method executes the installer directly from GitHub. It automatically downlo
 For pinned release tags/SHAs with optional SHA-256 archive verification:
 * **Windows (PowerShell)**:
   ```powershell
-  powershell -ExecutionPolicy Bypass -File .\install.ps1 -Ref v1.9.5 -Sha256 <64-char-hex>
+  powershell -ExecutionPolicy Bypass -File .\install.ps1 -Ref v1.10.0 -Sha256 <64-char-hex>
   ```
 * **macOS / Linux (Bash)**:
   ```bash
-  curl -fsSL https://raw.githubusercontent.com/eloybar/okf-skills/v1.9.5/install.sh | bash -s -- --ref v1.9.5 --sha256 <64-char-hex>
+  curl -fsSL https://raw.githubusercontent.com/eloybar/okf-skills/v1.10.0/install.sh | bash -s -- --ref v1.10.0 --sha256 <64-char-hex>
   ```
 
 > [!NOTE]
@@ -263,7 +263,7 @@ This repository implements the above pipeline via the following custom agent ski
 * **[okf-lint/](okf-lint/)**: Statically analyzes the bundle to check conformance, link integrity, and concept drift.
 * **[okf-query/](okf-query/)**: Performs keyword search and codebase-resource context retrieval.
 * **[okf-learn/](okf-learn/)**: Audits session transcripts and passive CLI telemetry to extract qualitative lessons and auto-remediate bundle and skill friction.
-* **[templates/hooks/](templates/hooks/README.md)**: Optional deterministic enforcement templates (Git `pre-commit` drift gate and native Claude Code / Antigravity `PreToolUse` + `Stop` hook configs).
+* **[templates/hooks/](templates/hooks/README.md)**: Optional deterministic enforcement templates (Git `pre-commit` drift gate and native Claude Code / Antigravity `PreToolUse` + `Stop` hook configs; install via `node okf-maintain/scripts/maintain.js --install-hooks`).
 * **[index.html](index.html)**: The visual playbook and token simulator.
 
 
