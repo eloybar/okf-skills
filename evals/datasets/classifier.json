@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    { "id": "c01", "split": "train", "task": "userCorrection", "input": "No, that's wrong, use token-service instead.", "expected": true },
+    { "id": "c02", "split": "train", "task": "userCorrection", "input": "Why did you edit router.js instead of middleware.js?", "expected": true },
+    { "id": "c03", "split": "train", "task": "userCorrection", "input": "Still broken on Windows after your patch.", "expected": true },
+    { "id": "c04", "split": "train", "task": "userCorrection", "input": "Don't touch billing-ledger.md when changing auth routes.", "expected": true },
+    { "id": "c05", "split": "train", "task": "userCorrection", "input": "Why is rate-limit configured per route instead of globally?", "expected": false },
+    { "id": "c06", "split": "train", "task": "userCorrection", "input": "I don't have access to staging right now.", "expected": false },
+    { "id": "c07", "split": "train", "task": "userCorrection", "input": "1. yes\n2. no", "expected": false },
+    { "id": "c08", "split": "train", "task": "userCorrection", "input": "/okf-learn --latest", "expected": false },
+    { "id": "c09", "split": "train", "task": "pureOkfShell", "input": "node okf-lint/scripts/lint.js --drift", "expected": true },
+    { "id": "c10", "split": "train", "task": "pureOkfShell", "input": "node okf-query/scripts/query.js --file src/auth/middleware.js", "expected": true },
+    { "id": "c11", "split": "train", "task": "pureOkfShell", "input": "node okf-lint/scripts/lint.js --drift; node okf-query/scripts/query.js --search jwt", "expected": true },
+    { "id": "c12", "split": "train", "task": "pureOkfShell", "input": "node okf-lint/scripts/lint.js --drift; npm test", "expected": false },
+    { "id": "c13", "split": "train", "task": "pureOkfShell", "input": "git add . && git commit -m \"feat: update auth\"", "expected": false },
+    { "id": "c14", "split": "train", "task": "conceptCitation", "input": "Grounded in docs/okf/concepts/auth-service.md before editing.", "expected": true },
+    { "id": "c15", "split": "train", "task": "conceptCitation", "input": "OKF Check: no matching concept for src/scratch/demo.js", "expected": true },
+    { "id": "c16", "split": "train", "task": "conceptCitation", "input": "Updated the layout padding and ran unit checks.", "expected": false },
+    { "id": "c17", "split": "train", "task": "conceptCitation", "input": "Checking the billing-ledger concept for invoice behavior.", "expected": true },
+    { "id": "c18", "split": "train", "task": "conceptCitation", "input": "All tests pass now.", "expected": false },
+
+    { "id": "c19", "split": "val", "task": "userCorrection", "input": "No, revert that change and keep the existing schema.", "expected": true },
+    { "id": "c20", "split": "val", "task": "userCorrection", "input": "That endpoint no longer accepts unsigned tokens.", "expected": true },
+    { "id": "c21", "split": "val", "task": "userCorrection", "input": "It should be something configurable in env vars.", "expected": false },
+    { "id": "c22", "split": "val", "task": "userCorrection", "input": "I don't think we need a migration for this.", "expected": false },
+    { "id": "c23", "split": "val", "task": "pureOkfShell", "input": "node okf-maintain/scripts/maintain.js", "expected": true },
+    { "id": "c24", "split": "val", "task": "pureOkfShell", "input": "npm run okf:lint:drift; gh pr create --title \"fix\"", "expected": false },
+    { "id": "c25", "split": "val", "task": "conceptCitation", "input": "Per [API Gateway](/concepts/api-gateway.md), route limits override defaults.", "expected": true },
+    { "id": "c26", "split": "val", "task": "conceptCitation", "input": "Refactored helper utilities for clarity.", "expected": false },
+    { "id": "c27", "split": "val", "task": "conceptCitation", "input": "See deploy-playbook.md for rollback commands.", "expected": true },
+
+    { "id": "c28", "split": "holdout", "task": "userCorrection", "input": "Not working yet, the webhook signature check still fails.", "expected": true },
+    { "id": "c29", "split": "holdout", "task": "userCorrection", "input": "Why was it missed during the initial scan?", "expected": true },
+    { "id": "c30", "split": "holdout", "task": "userCorrection", "input": "Which concept should be updated for the new router?", "expected": false },
+    { "id": "c31", "split": "holdout", "task": "userCorrection", "input": "They don't seem to overlap in production.", "expected": false },
+    { "id": "c32", "split": "holdout", "task": "pureOkfShell", "input": "npm run okf:query -- --file deploy/release.sh", "expected": true },
+    { "id": "c33", "split": "holdout", "task": "pureOkfShell", "input": "node okf-query/scripts/query.js --file src/a.js; git push -u origin HEAD", "expected": false },
+    { "id": "c34", "split": "holdout", "task": "pureOkfShell", "input": "node okf-learn/scripts/learn.js --latest --json", "expected": true },
+    { "id": "c35", "split": "holdout", "task": "conceptCitation", "input": "Using the db-migrations concept rules to keep scripts forward-only.", "expected": true },
+    { "id": "c36", "split": "holdout", "task": "conceptCitation", "input": "Renamed the local variable and saved the file.", "expected": false }
+  ]
+}

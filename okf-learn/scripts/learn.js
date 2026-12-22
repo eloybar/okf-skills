@@ -269,6 +269,59 @@ function parseFrontmatter(content) {
 // === END OKF SHARED FRONTMATTER CORE ===
 
 // === BEGIN OKF SHARED TELEMETRY CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
+let _okfCachedVersion;
+
+function detectRuntimeMetadata() {
+  if (_okfCachedVersion === undefined) {
+    _okfCachedVersion = null;
+    try {
+      const pkgCandidates = [
+        path.resolve(__dirname, '..', '..', 'package.json'),
+        path.resolve(__dirname, '..', 'package.json')
+      ];
+      for (const pkgPath of pkgCandidates) {
+        if (fs.existsSync(pkgPath)) {
+          const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+          if (pkg && pkg.version) {
+            _okfCachedVersion = String(pkg.version).trim();
+            break;
+          }
+        }
+      }
+      if (!_okfCachedVersion) {
+        const skillMd = path.resolve(__dirname, '..', 'SKILL.md');
+        if (fs.existsSync(skillMd)) {
+          const m = fs.readFileSync(skillMd, 'utf8').match(/^version:\s*([0-9.]+)/m);
+          if (m) _okfCachedVersion = m[1];
+        }
+      }
+    } catch (e) {}
+  }
+
+  const conversationId =
+    process.env.ANTIGRAVITY_CONVERSATION_ID ||
+    process.env.CLAUDE_SESSION_ID ||
+    process.env.OKF_CONVERSATION_ID ||
+    null;
+  const runtime = (process.env.ANTIGRAVITY_CONVERSATION_ID || process.env.ANTIGRAVITY_LS_ADDRESS)
+    ? 'antigravity'
+    : ((process.env.CLAUDE_SESSION_ID || process.env.CLAUDE_CONFIG_DIR || process.env.CLAUDECODE)
+      ? 'claude-code'
+      : 'cli');
+  const model =
+    process.env.OKF_MODEL ||
+    process.env.ANTIGRAVITY_MODEL ||
+    process.env.ANTHROPIC_MODEL ||
+    null;
+
+  return {
+    conversationId,
+    runtime,
+    model,
+    okfVersion: _okfCachedVersion
+  };
+}
+
 function resolveTelemetryPath(args = []) {
   if (process.env.OKF_DISABLE_TELEMETRY === '1' || process.env.OKF_INTERNAL_CALL === '1') return null;
   const idx = args.indexOf('--telemetry');
@@ -282,18 +335,48 @@ function resolveTelemetryPath(args = []) {
   return path.join(os.homedir(), '.okf', 'telemetry.jsonl');
 }
 
+function resolveTelemetryArchivePath(args = []) {
+  if (
+    process.env.OKF_DISABLE_TELEMETRY === '1' ||
+    process.env.OKF_INTERNAL_CALL === '1' ||
+    process.env.OKF_DISABLE_TELEMETRY_ARCHIVE === '1'
+  ) return null;
+  const idx = args.indexOf('--telemetry-archive');
+  if (idx !== -1 && args[idx + 1]) return path.resolve(args[idx + 1]);
+  if (process.env.OKF_TELEMETRY_ARCHIVE_PATH) return path.resolve(process.env.OKF_TELEMETRY_ARCHIVE_PATH);
+  const telPath = resolveTelemetryPath(args);
+  if (!telPath) return null;
+  return path.join(path.dirname(telPath), 'warehouse', 'telemetry-archive.jsonl');
+}
+
 function recordTelemetry(entry, args = []) {
   const telPath = resolveTelemetryPath(args);
-  if (!telPath) return;
-  try {
-    const dir = path.dirname(telPath);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    const payload = {
-      timestamp: new Date().toISOString(),
-      ...entry
-    };
-    fs.appendFileSync(telPath, JSON.stringify(payload) + '\n', 'utf8');
-  } catch (e) {}
+  const archivePath = resolveTelemetryArchivePath(args);
+  if (!telPath && !archivePath) return;
+
+  const meta = detectRuntimeMetadata();
+  const payload = { timestamp: new Date().toISOString() };
+  if (meta.conversationId) payload.conversationId = meta.conversationId;
+  if (meta.runtime) payload.runtime = meta.runtime;
+  if (meta.model) payload.model = meta.model;
+  if (meta.okfVersion) payload.okfVersion = meta.okfVersion;
+  Object.assign(payload, entry);
+  const line = JSON.stringify(payload) + '\n';
+
+  if (telPath) {
+    try {
+      const dir = path.dirname(telPath);
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(telPath, line, 'utf8');
+    } catch (e) {}
+  }
+  if (archivePath && archivePath !== telPath) {
+    try {
+      const archDir = path.dirname(archivePath);
+      if (!fs.existsSync(archDir)) fs.mkdirSync(archDir, { recursive: true });
+      fs.appendFileSync(archivePath, line, 'utf8');
+    } catch (e) {}
+  }
 }
 // === END OKF SHARED TELEMETRY CORE ===
 
@@ -373,6 +456,30 @@ function resolveWorkspaceAndBundle(args) {
 const { isPureOkfShellCommand } = require('./lib/shell-classifier.js');
 const { createBundleRemediation } = require('./lib/bundle-remediation.js');
 const { createTranscriptAnalyzer } = require('./lib/transcript-analyzer.js');
+const {
+  resolveWarehouseDir,
+  indexCorpus,
+  computeCohortReport,
+  bootstrapMeanCI,
+  mannWhitneyU,
+  computeSessionEfficacyScore,
+  assignDatasetSplits
+} = require('./lib/corpus-warehouse.js');
+const {
+  loadJudgments,
+  recordJudgment,
+  buildStratifiedJudgeQueue,
+  runExternalJudge
+} = require('./lib/judge-pipeline.js');
+const {
+  loadConvergenceState,
+  loadExperiments,
+  evaluateConvergenceStatus
+} = require('./lib/convergence-engine.js');
+const {
+  sanitizeTextForPublicEval,
+  mineEvalCandidates
+} = require('./lib/eval-miner.js');
 
 const {
   inferWorkspaceFromPath,
@@ -736,11 +843,18 @@ Modes:
   --note "<msg>" [--skill <name>]  Append a cross-repo skill improvement item to ~/.okf/skill-learnings.jsonl.
   --clear-notes                    Clear queued notes in ~/.okf/skill-learnings.jsonl.
   --reset                          Clear telemetry, skill notes, and advance the ~/.okf/learn-state.json watermark.
+  --corpus                         Incrementally index all conversations and emit cohort efficacy & cluster report.
+  --index-corpus [--quiet]         Incrementally update ~/.okf/warehouse/corpus-index.json only.
+  --judge-queue [--limit N]        Emit stratified LLM-as-a-Judge evidence packets (or run --judge-cmd "<cmd>").
+  --record-judgment <json|file>    Validate and append a judgment record into ~/.okf/warehouse/judgments.jsonl.
+  --mine-eval [--out <path>]       Export sanitized eval candidates to ~/.okf/warehouse/mined-eval-candidates.json.
 
 Options:
   --bundle <path>                  Custom OKF bundle path (default: 'docs/okf' or 'okf').
   --workspace <path>               Filter --latest / --recent and telemetry to a specific workspace path.
   --all-workspaces                 Discover transcripts across all workspaces (default outside okf-skills is current workspace).
+  --warehouse <dir>                Custom warehouse directory (default: ~/.okf/warehouse).
+  --force-reindex                  Re-analyze all transcripts instead of using cached mtime entries.
   --brain-dir <path>               Custom transcript root directory.
   --exclude <conversation-id>      Exclude a specific conversation ID from --latest / --recent discovery.
   --json                           Emit structured JSON report.
@@ -835,7 +949,140 @@ function main() {
   const bindIdx = args.indexOf('--bind');
   const conceptIdx = args.indexOf('--concept');
   if (bindIdx !== -1 && args[bindIdx + 1] && conceptIdx !== -1 && args[conceptIdx + 1]) {
-    const { workspaceRoot, bundleRoot } = resolveWorkspaceAndBundle(args);
+    const warehouseDir = resolveWarehouseDir(args);
+  const getOptVal = (flag) => {
+    const idx = args.indexOf(flag);
+    return (idx !== -1 && args[idx + 1] !== undefined) ? args[idx + 1] : null;
+  };
+
+  if (args.includes('--record-judgment')) {
+    const rawArg = getOptVal('--record-judgment');
+    if (!rawArg) {
+      console.error('Missing JSON string or file path for --record-judgment.');
+      process.exit(1);
+    }
+    const payloadText = fs.existsSync(rawArg) ? fs.readFileSync(rawArg, 'utf8') : rawArg;
+    const saved = recordJudgment(warehouseDir, JSON.parse(payloadText));
+    if (isJson) console.log(JSON.stringify({ success: true, judgment: saved }, null, 2));
+    else console.log(`✓ Recorded judgment for ${saved.conversationId}: ${saved.okfAttribution} / ${saved.rootCauseBucket}`);
+    return;
+  }
+
+  if (args.includes('--index-corpus') || args.includes('--corpus') || args.includes('--judge-queue') || args.includes('--mine-eval')) {
+    const quiet = args.includes('--quiet');
+    const brainArg = getOptVal('--brain-dir');
+    const wsArg = getOptVal('--workspace');
+    const corpusRes = indexCorpus({
+      warehouseDir,
+      brainDir: brainArg ? path.resolve(brainArg) : undefined,
+      telemetryPath: telPath,
+      workspaceFilter: wsArg ? path.resolve(wsArg) : undefined,
+      allWorkspaces: args.includes('--all-workspaces') || !wsArg,
+      forceReindex: args.includes('--force-reindex'),
+      analyzeSingleTranscript,
+      discoverTranscriptCandidates
+    });
+
+    if (args.includes('--index-corpus')) {
+      if (!quiet) {
+        if (isJson) {
+          console.log(JSON.stringify({
+            success: true,
+            warehouseDir: corpusRes.warehouseDir,
+            indexPath: corpusRes.indexPath,
+            indexedCount: corpusRes.indexedCount,
+            cachedCount: corpusRes.cachedCount,
+            totalEntries: corpusRes.totalEntries
+          }, null, 2));
+        } else {
+          console.log(`✓ Corpus indexed: ${corpusRes.totalEntries} conversations (+${corpusRes.indexedCount} new, ${corpusRes.cachedCount} cached) -> ${corpusRes.indexPath}`);
+        }
+      }
+      return;
+    }
+
+    if (args.includes('--mine-eval')) {
+      assignDatasetSplits(corpusRes.entries);
+      const outPath = getOptVal('--out')
+        ? path.resolve(getOptVal('--out'))
+        : path.join(warehouseDir, 'mined-eval-candidates.json');
+      const mined = mineEvalCandidates({ entries: corpusRes.entries, outPath });
+      if (isJson) console.log(JSON.stringify({ success: true, outPath, mined }, null, 2));
+      else console.log(`✓ Mined ${mined.retrievalCandidates.length} retrieval and ${mined.correctionCandidates.length} correction candidates -> ${outPath}`);
+      return;
+    }
+
+    const judgments = loadJudgments(warehouseDir);
+    if (args.includes('--judge-queue')) {
+      const limitVal = parseInt(getOptVal('--limit') || '10', 10) || 10;
+      const queue = buildStratifiedJudgeQueue({ entries: corpusRes.entries, judgments, limit: limitVal });
+      const judgeCmd = getOptVal('--judge-cmd');
+      if (judgeCmd) {
+        const execRes = runExternalJudge({ packets: queue.packets, judgeCmd, warehouseDir });
+        if (isJson) console.log(JSON.stringify({ success: execRes.errors.length === 0, queue, ...execRes }, null, 2));
+        else console.log(`✓ External judge completed: ${execRes.recorded.length} recorded, ${execRes.errors.length} error(s).`);
+        return;
+      }
+      if (isJson) console.log(JSON.stringify({ success: true, ...queue }, null, 2));
+      else {
+        console.log(`Stratified Judge Queue: ${queue.packets.length} packet(s) (${queue.totalUnjudged} unjudged substantive sessions)`);
+        for (const p of queue.packets) {
+          console.log(`  - [${p.stratum}] ${p.conversationId} | score=${p.efficacyScore} | usedOkf=${p.efficacy.usedOkf} | misses=${p.friction.queryMisses.length}`);
+        }
+      }
+      return;
+    }
+
+    // --corpus full cohort efficacy report
+    const cohortReport = computeCohortReport(corpusRes.entries, corpusRes.telemetryArchiveEvents, judgments);
+    const convergence = evaluateConvergenceStatus({
+      state: loadConvergenceState(warehouseDir),
+      corpusReport: cohortReport,
+      evalReport: null,
+      experiments: loadExperiments(warehouseDir)
+    });
+    if (isJson) {
+      console.log(JSON.stringify({
+        success: true,
+        warehouseDir: corpusRes.warehouseDir,
+        indexedCount: corpusRes.indexedCount,
+        cachedCount: corpusRes.cachedCount,
+        cohortReport,
+        convergence: {
+          mode: convergence.mode,
+          reason: convergence.reason,
+          patienceCount: convergence.patienceCount,
+          maxPatience: convergence.maxPatience
+        }
+      }, null, 2));
+      return;
+    }
+    const uvn = cohortReport.cohorts.okfUsedVsNotUsed;
+    const wOkf = cohortReport.cohorts.withinOkfWorkspaces;
+    console.log('==========================================================');
+    console.log('OKF System-Wide Corpus Efficacy Report');
+    console.log('==========================================================');
+    console.log(`Corpus:          ${cohortReport.totals.totalConversations} conversations (${cohortReport.totals.substantiveConversations} substantive | +${corpusRes.indexedCount} new, ${corpusRes.cachedCount} cached)`);
+    console.log(`Workspaces:      ${cohortReport.totals.workspaceCount} total (${cohortReport.totals.okfEnabledWorkspaces} OKF-enabled) | Telemetry archive: ${cohortReport.totals.telemetryArchiveEvents} events`);
+    console.log(`Splits:          train=${cohortReport.totals.splits.train} | val=${cohortReport.totals.splits.val} | holdout=${cohortReport.totals.splits.holdout}`);
+    console.log(`Convergence:     ${convergence.mode.toUpperCase()} (patience ${convergence.patienceCount}/${convergence.maxPatience})`);
+    console.log('----------------------------------------------------------');
+    console.log(`OKF Used vs Not: used=${uvn.groupA.efficacyScore.mean} (n=${uvn.groupA.count}) | notUsed=${uvn.groupB.efficacyScore.mean} (n=${uvn.groupB.count}) | delta=${uvn.efficacyScoreDelta}`);
+    console.log(`In OKF Repos:    grounded=${wOkf.groupA.efficacyScore.mean} (n=${wOkf.groupA.count}) | skipped=${wOkf.groupB.efficacyScore.mean} (n=${wOkf.groupB.count}) | delta=${wOkf.efficacyScoreDelta}`);
+    if (cohortReport.conceptUtility.length > 0) {
+      console.log(`Concept Utility: ${cohortReport.conceptUtility.length} tracked (oversized: ${cohortReport.conceptUtility.filter(c => c.flag === 'oversized').length}, low-utility: ${cohortReport.conceptUtility.filter(c => c.flag === 'low-utility').length})`);
+    }
+    if (cohortReport.failureClusters.length > 0) {
+      console.log('Top Failure Clusters:');
+      for (const fc of cohortReport.failureClusters.slice(0, 5)) {
+        console.log(`  - [${fc.track}] ${fc.id}: freq=${fc.frequency}, impact=${fc.impactScore} — ${fc.label}`);
+      }
+    }
+    console.log('==========================================================');
+    return;
+  }
+
+  const { workspaceRoot, bundleRoot } = resolveWorkspaceAndBundle(args);
     const res = bindSourceToConcept({
       workspaceRoot,
       bundleRoot,
@@ -849,6 +1096,139 @@ function main() {
     } else {
       console.log(`ℹ '${res.file}' is already bound in '${res.concept}'.`);
     }
+    return;
+  }
+
+  const warehouseDir = resolveWarehouseDir(args);
+  const getOptVal = (flag) => {
+    const idx = args.indexOf(flag);
+    return (idx !== -1 && args[idx + 1] !== undefined) ? args[idx + 1] : null;
+  };
+
+  if (args.includes('--record-judgment')) {
+    const rawArg = getOptVal('--record-judgment');
+    if (!rawArg) {
+      console.error('Missing JSON string or file path for --record-judgment.');
+      process.exit(1);
+    }
+    const payloadText = fs.existsSync(rawArg) ? fs.readFileSync(rawArg, 'utf8') : rawArg;
+    const saved = recordJudgment(warehouseDir, JSON.parse(payloadText));
+    if (isJson) console.log(JSON.stringify({ success: true, judgment: saved }, null, 2));
+    else console.log(`✓ Recorded judgment for ${saved.conversationId}: ${saved.okfAttribution} / ${saved.rootCauseBucket}`);
+    return;
+  }
+
+  if (args.includes('--index-corpus') || args.includes('--corpus') || args.includes('--judge-queue') || args.includes('--mine-eval')) {
+    const quiet = args.includes('--quiet');
+    const brainArg = getOptVal('--brain-dir');
+    const wsArg = getOptVal('--workspace');
+    const corpusRes = indexCorpus({
+      warehouseDir,
+      brainDir: brainArg ? path.resolve(brainArg) : undefined,
+      telemetryPath: telPath,
+      workspaceFilter: wsArg ? path.resolve(wsArg) : undefined,
+      allWorkspaces: args.includes('--all-workspaces') || !wsArg,
+      forceReindex: args.includes('--force-reindex'),
+      analyzeSingleTranscript,
+      discoverTranscriptCandidates
+    });
+
+    if (args.includes('--index-corpus')) {
+      if (!quiet) {
+        if (isJson) {
+          console.log(JSON.stringify({
+            success: true,
+            warehouseDir: corpusRes.warehouseDir,
+            indexPath: corpusRes.indexPath,
+            indexedCount: corpusRes.indexedCount,
+            cachedCount: corpusRes.cachedCount,
+            totalEntries: corpusRes.totalEntries
+          }, null, 2));
+        } else {
+          console.log(`✓ Corpus indexed: ${corpusRes.totalEntries} conversations (+${corpusRes.indexedCount} new, ${corpusRes.cachedCount} cached) -> ${corpusRes.indexPath}`);
+        }
+      }
+      return;
+    }
+
+    if (args.includes('--mine-eval')) {
+      assignDatasetSplits(corpusRes.entries);
+      const outPath = getOptVal('--out')
+        ? path.resolve(getOptVal('--out'))
+        : path.join(warehouseDir, 'mined-eval-candidates.json');
+      const mined = mineEvalCandidates({ entries: corpusRes.entries, outPath });
+      if (isJson) console.log(JSON.stringify({ success: true, outPath, mined }, null, 2));
+      else console.log(`✓ Mined ${mined.retrievalCandidates.length} retrieval and ${mined.correctionCandidates.length} correction candidates -> ${outPath}`);
+      return;
+    }
+
+    const judgments = loadJudgments(warehouseDir);
+    if (args.includes('--judge-queue')) {
+      const limitVal = parseInt(getOptVal('--limit') || '10', 10) || 10;
+      const queue = buildStratifiedJudgeQueue({ entries: corpusRes.entries, judgments, limit: limitVal });
+      const judgeCmd = getOptVal('--judge-cmd');
+      if (judgeCmd) {
+        const execRes = runExternalJudge({ packets: queue.packets, judgeCmd, warehouseDir });
+        if (isJson) console.log(JSON.stringify({ success: execRes.errors.length === 0, queue, ...execRes }, null, 2));
+        else console.log(`✓ External judge completed: ${execRes.recorded.length} recorded, ${execRes.errors.length} error(s).`);
+        return;
+      }
+      if (isJson) console.log(JSON.stringify({ success: true, ...queue }, null, 2));
+      else {
+        console.log(`Stratified Judge Queue: ${queue.packets.length} packet(s) (${queue.totalUnjudged} unjudged substantive sessions)`);
+        for (const p of queue.packets) {
+          console.log(`  - [${p.stratum}] ${p.conversationId} | score=${p.efficacyScore} | usedOkf=${p.efficacy.usedOkf} | misses=${p.friction.queryMisses.length}`);
+        }
+      }
+      return;
+    }
+
+    // --corpus full cohort efficacy report
+    const cohortReport = computeCohortReport(corpusRes.entries, corpusRes.telemetryArchiveEvents, judgments);
+    const convergence = evaluateConvergenceStatus({
+      state: loadConvergenceState(warehouseDir),
+      corpusReport: cohortReport,
+      evalReport: null,
+      experiments: loadExperiments(warehouseDir)
+    });
+    if (isJson) {
+      console.log(JSON.stringify({
+        success: true,
+        warehouseDir: corpusRes.warehouseDir,
+        indexedCount: corpusRes.indexedCount,
+        cachedCount: corpusRes.cachedCount,
+        cohortReport,
+        convergence: {
+          mode: convergence.mode,
+          reason: convergence.reason,
+          patienceCount: convergence.patienceCount,
+          maxPatience: convergence.maxPatience
+        }
+      }, null, 2));
+      return;
+    }
+    const uvn = cohortReport.cohorts.okfUsedVsNotUsed;
+    const wOkf = cohortReport.cohorts.withinOkfWorkspaces;
+    console.log('==========================================================');
+    console.log('OKF System-Wide Corpus Efficacy Report');
+    console.log('==========================================================');
+    console.log(`Corpus:          ${cohortReport.totals.totalConversations} conversations (${cohortReport.totals.substantiveConversations} substantive | +${corpusRes.indexedCount} new, ${corpusRes.cachedCount} cached)`);
+    console.log(`Workspaces:      ${cohortReport.totals.workspaceCount} total (${cohortReport.totals.okfEnabledWorkspaces} OKF-enabled) | Telemetry archive: ${cohortReport.totals.telemetryArchiveEvents} events`);
+    console.log(`Splits:          train=${cohortReport.totals.splits.train} | val=${cohortReport.totals.splits.val} | holdout=${cohortReport.totals.splits.holdout}`);
+    console.log(`Convergence:     ${convergence.mode.toUpperCase()} (patience ${convergence.patienceCount}/${convergence.maxPatience})`);
+    console.log('----------------------------------------------------------');
+    console.log(`OKF Used vs Not: used=${uvn.groupA.efficacyScore.mean} (n=${uvn.groupA.count}) | notUsed=${uvn.groupB.efficacyScore.mean} (n=${uvn.groupB.count}) | delta=${uvn.efficacyScoreDelta}`);
+    console.log(`In OKF Repos:    grounded=${wOkf.groupA.efficacyScore.mean} (n=${wOkf.groupA.count}) | skipped=${wOkf.groupB.efficacyScore.mean} (n=${wOkf.groupB.count}) | delta=${wOkf.efficacyScoreDelta}`);
+    if (cohortReport.conceptUtility.length > 0) {
+      console.log(`Concept Utility: ${cohortReport.conceptUtility.length} tracked (oversized: ${cohortReport.conceptUtility.filter(c => c.flag === 'oversized').length}, low-utility: ${cohortReport.conceptUtility.filter(c => c.flag === 'low-utility').length})`);
+    }
+    if (cohortReport.failureClusters.length > 0) {
+      console.log('Top Failure Clusters:');
+      for (const fc of cohortReport.failureClusters.slice(0, 5)) {
+        console.log(`  - [${fc.track}] ${fc.id}: freq=${fc.frequency}, impact=${fc.impactScore} — ${fc.label}`);
+      }
+    }
+    console.log('==========================================================');
     return;
   }
 
@@ -889,7 +1269,12 @@ function main() {
       '--skill',
       '--category',
       '--exclude',
-      '--workspace'
+      '--workspace',
+      '--warehouse',
+      '--limit',
+      '--judge-cmd',
+      '--record-judgment',
+      '--out'
     ]);
     for (let i = 0; i < args.length; i++) {
       if (flagsWithVal.has(args[i])) {
@@ -1008,5 +1393,17 @@ module.exports = {
   bindSourceToConcept,
   recordTelemetry,
   recordSkillLearning,
-  resolveSkillLearningsPath
+  resolveSkillLearningsPath,
+  resolveWarehouseDir,
+  indexCorpus,
+  computeCohortReport,
+  bootstrapMeanCI,
+  mannWhitneyU,
+  computeSessionEfficacyScore,
+  assignDatasetSplits,
+  loadJudgments,
+  recordJudgment,
+  buildStratifiedJudgeQueue,
+  sanitizeTextForPublicEval,
+  mineEvalCandidates
 };

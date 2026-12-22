@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "fixtureBundle": "evals/fixtures/bundle/docs/okf",
+  "cases": [
+    { "id": "r01", "split": "train", "mode": "file", "query": "src/auth/token-service.js", "expectedConcepts": ["concepts/auth-service.md"], "maxBytes": 9500 },
+    { "id": "r02", "split": "train", "mode": "file", "query": "src/auth/middleware.js", "expectedConcepts": ["concepts/auth-service.md"], "maxBytes": 9500 },
+    { "id": "r03", "split": "train", "mode": "file", "query": "src/billing/invoice-engine.js", "expectedConcepts": ["concepts/billing-ledger.md"], "maxBytes": 9500 },
+    { "id": "r04", "split": "train", "mode": "file", "query": "src/gateway/router.js", "expectedConcepts": ["concepts/api-gateway.md"], "maxBytes": 9500 },
+    { "id": "r05", "split": "train", "mode": "file", "query": "db/migrations/001_init.sql", "expectedConcepts": ["concepts/db-migrations.md"], "maxBytes": 9500 },
+    { "id": "r06", "split": "train", "mode": "file", "query": "deploy/release.sh", "expectedConcepts": ["concepts/deploy-playbook.md"], "maxBytes": 9500 },
+    { "id": "r07", "split": "train", "mode": "file", "query": "web/app/router.tsx", "expectedConcepts": ["concepts/frontend-shell.md"], "maxBytes": 9500 },
+    { "id": "r08", "split": "train", "mode": "search", "query": "jwt token middleware", "expectedConcepts": ["concepts/auth-service.md"], "maxBytes": 9500 },
+    { "id": "r09", "split": "train", "mode": "search", "query": "invoice ledger payments", "expectedConcepts": ["concepts/billing-ledger.md"], "maxBytes": 9500 },
+    { "id": "r10", "split": "train", "mode": "search", "query": "rate limiting", "expectedConcepts": ["concepts/api-gateway.md"], "maxBytes": 9500 },
+    { "id": "r11", "split": "train", "mode": "search", "query": "schema migration lock", "expectedConcepts": ["concepts/db-migrations.md"], "maxBytes": 9500 },
+    { "id": "r12", "split": "train", "mode": "file", "query": ".gitignore", "expectedConcepts": [], "expectedEmpty": true, "isHygiene": true },
+
+    { "id": "r13", "split": "val", "mode": "file", "query": "invoice-engine.js", "expectedConcepts": ["concepts/billing-ledger.md"], "maxBytes": 9500 },
+    { "id": "r14", "split": "val", "mode": "file", "query": "scripts/migrate.js", "expectedConcepts": ["concepts/db-migrations.md"], "maxBytes": 9500 },
+    { "id": "r15", "split": "val", "mode": "file", "query": "web/components/layout.tsx", "expectedConcepts": ["concepts/frontend-shell.md"], "maxBytes": 9500 },
+    { "id": "r16", "split": "val", "mode": "search", "query": "rollback release", "expectedConcepts": ["concepts/deploy-playbook.md"], "maxBytes": 9500 },
+    { "id": "r17", "split": "val", "mode": "search", "query": "payment webhooks", "expectedConcepts": ["concepts/billing-ledger.md"], "maxBytes": 9500 },
+    { "id": "r18", "split": "val", "mode": "file", "query": ".editorconfig", "expectedConcepts": [], "expectedEmpty": true, "isHygiene": true },
+
+    { "id": "r19", "split": "holdout", "mode": "file", "query": "src/billing/webhook.js", "expectedConcepts": ["concepts/billing-ledger.md"], "maxBytes": 9500 },
+    { "id": "r20", "split": "holdout", "mode": "file", "query": "src/gateway/rate-limit.js", "expectedConcepts": ["concepts/api-gateway.md"], "maxBytes": 9500 },
+    { "id": "r21", "split": "holdout", "mode": "file", "query": ".github/workflows/ci.yml", "expectedConcepts": ["concepts/deploy-playbook.md"], "maxBytes": 9500 },
+    { "id": "r22", "split": "holdout", "mode": "search", "query": "throttling proxy", "expectedConcepts": ["concepts/api-gateway.md"], "maxBytes": 9500 },
+    { "id": "r23", "split": "holdout", "mode": "search", "query": "oauth bearer", "expectedConcepts": ["concepts/auth-service.md"], "maxBytes": 9500 },
+    { "id": "r24", "split": "holdout", "mode": "search", "query": "react navigation layout", "expectedConcepts": ["concepts/frontend-shell.md"], "maxBytes": 9500 }
+  ]
+}
