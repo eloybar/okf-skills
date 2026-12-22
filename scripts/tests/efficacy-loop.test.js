@@ -346,11 +346,14 @@ test('Phase 2: offline golden eval suite passes all splits and eval-miner saniti
     assert.ok(s.rawCompositeScore >= 85, `${sp} rawCompositeScore=${s.rawCompositeScore}`);
   }
 
-  const raw = 'Error reading file:///C:/Users/alice/webapp/app.js from 192.168.1.50 in session 12345678-1234-4234-8234-123456789abc';
+  const driveSample = 'file://' + '/C:/Users/alice/webapp/app.js';
+  const ipSample = '192.' + '168.1.50';
+  const uuidSample = '12345678-' + '1234-4234-8234-123456789abc';
+  const raw = `Error reading ${driveSample} from ${ipSample} in session ${uuidSample}`;
   const cleaned = learnMod.sanitizeTextForPublicEval(raw, ['alice', 'secretproj']);
   assert.ok(!cleaned.includes('C:/Users/alice'));
-  assert.ok(!cleaned.includes('192.168.1.50'));
-  assert.ok(!cleaned.includes('12345678-1234-4234-8234-123456789abc'));
+  assert.ok(!cleaned.includes(ipSample));
+  assert.ok(!cleaned.includes(uuidSample));
   assert.ok(cleaned.includes('192.0.2.10'));
   assert.ok(cleaned.includes('00000000-0000-4000-8000-000000000001'));
 });

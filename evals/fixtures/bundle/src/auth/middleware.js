@@ -1,2 +1,3 @@
 // Synthetic eval fixture stub
-export function authMiddleware() {}
+function authMiddleware() {}
+module.exports = { authMiddleware };

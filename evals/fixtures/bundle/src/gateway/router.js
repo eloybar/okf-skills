@@ -1,2 +1,3 @@
 // Synthetic eval fixture stub
-export function routeRequest() {}
+function routeRequest() {}
+module.exports = { routeRequest };

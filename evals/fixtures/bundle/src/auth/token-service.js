@@ -1,2 +1,3 @@
 // Synthetic eval fixture stub
-export function issueToken() {}
+function issueToken() {}
+module.exports = { issueToken };

@@ -1,2 +1,3 @@
 // Synthetic eval fixture stub
-export function buildInvoice() {}
+function buildInvoice() {}
+module.exports = { buildInvoice };
