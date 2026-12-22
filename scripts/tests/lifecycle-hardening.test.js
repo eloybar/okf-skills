@@ -292,3 +292,127 @@ test('install.sh validates --ref/--sha256, documents flags in --help, and verifi
     cleanupDir(tmp);
   }
 });
+
+test('okf-maintain --install-hooks installs idempotently, preserves custom configs, guards custom git hooks, and supports user scope', () => {
+  const tmp = createTempDir('okf-install-hooks-');
+  const tmpHome = createTempDir('okf-install-hooks-home-');
+  try {
+    initGitRepo(tmp, 'main');
+
+    // 1. Dry-run --check creates nothing
+    const checkRes = JSON.parse(
+      execFileSync(process.execPath, [SCRIPTS.maintain, '--install-hooks', 'all', '--check', '--json'], {
+        cwd: tmp,
+        encoding: 'utf8'
+      })
+    );
+    assert.equal(checkRes.success, true);
+    assert.equal(checkRes.checkOnly, true);
+    assert.equal(checkRes.results.every(r => r.status === 'would_install'), true);
+    assert.equal(fs.existsSync(path.join(tmp, '.githooks', 'pre-commit')), false);
+    assert.equal(fs.existsSync(path.join(tmp, '.claude', 'settings.json')), false);
+    assert.equal(fs.existsSync(path.join(tmp, '.agents', 'hooks.json')), false);
+
+    // 2. Seed pre-existing custom configs before real install
+    fs.mkdirSync(path.join(tmp, '.claude'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, '.claude', 'settings.json'),
+      JSON.stringify({
+        permissions: { allow: ['Read'] },
+        hooks: {
+          PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo custom-bash-hook' }] }]
+        }
+      }, null, 2),
+      'utf8'
+    );
+    fs.mkdirSync(path.join(tmp, '.agents'), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmp, '.agents', 'hooks.json'),
+      JSON.stringify({
+        'custom-guard': { PreInvocation: [{ type: 'command', command: 'echo custom-ag-hook' }] }
+      }, null, 2),
+      'utf8'
+    );
+
+    // 3. Install all hooks at project scope
+    const instRes = JSON.parse(
+      execFileSync(process.execPath, [SCRIPTS.maintain, '--install-hooks', 'all', '--json'], {
+        cwd: tmp,
+        encoding: 'utf8'
+      })
+    );
+    assert.equal(instRes.success, true);
+    assert.equal(instRes.results.every(r => r.status === 'installed'), true);
+
+    const preCommitPath = path.join(tmp, '.githooks', 'pre-commit');
+    const preCommitText = fs.readFileSync(preCommitPath, 'utf8');
+    assert.equal(preCommitText.includes('\r\n'), false, 'Installed pre-commit hook must use pure LF');
+    const hooksPath = execFileSync('git', ['config', '--local', '--get', 'core.hooksPath'], {
+      cwd: tmp,
+      encoding: 'utf8'
+    }).trim();
+    assert.equal(hooksPath, '.githooks');
+
+    const claudeCfg = JSON.parse(fs.readFileSync(path.join(tmp, '.claude', 'settings.json'), 'utf8'));
+    assert.deepEqual(claudeCfg.permissions, { allow: ['Read'] });
+    assert.equal(claudeCfg.hooks.PreToolUse.length, 2, 'Custom Bash hook must be preserved alongside OKF hook');
+    assert.equal(claudeCfg.hooks.PreToolUse[0].matcher, 'Bash');
+    assert.equal(claudeCfg.hooks.Stop.length, 1);
+
+    const agCfg = JSON.parse(fs.readFileSync(path.join(tmp, '.agents', 'hooks.json'), 'utf8'));
+    assert.ok(agCfg['custom-guard'], 'Custom Antigravity hook must be preserved');
+    assert.ok(agCfg['okf-enforcement'], 'OKF Antigravity hook must be installed');
+    assert.equal(Array.isArray(agCfg['okf-enforcement'].Stop), true);
+    assert.equal(agCfg['okf-enforcement'].Stop.every(h => typeof h.command === 'string' && !h.hooks), true);
+
+    // 4. Idempotent re-run reports unchanged with no duplicates
+    const rerunRes = JSON.parse(
+      execFileSync(process.execPath, [SCRIPTS.maintain, '--install-hooks', 'all', '--json'], {
+        cwd: tmp,
+        encoding: 'utf8'
+      })
+    );
+    assert.equal(rerunRes.results.every(r => r.status === 'unchanged'), true);
+    const claudeAfter = JSON.parse(fs.readFileSync(path.join(tmp, '.claude', 'settings.json'), 'utf8'));
+    assert.equal(claudeAfter.hooks.PreToolUse.length, 2);
+
+    // 5. Custom pre-commit hook and custom core.hooksPath are guarded unless --force
+    fs.writeFileSync(preCommitPath, '#!/usr/bin/env sh\necho custom-hook\n', 'utf8');
+    const skipRes = JSON.parse(
+      execFileSync(process.execPath, [SCRIPTS.maintain, '--install-hooks', 'git', '--json'], {
+        cwd: tmp,
+        encoding: 'utf8'
+      })
+    );
+    assert.equal(skipRes.results[0].status, 'skipped_custom');
+    assert.ok(fs.readFileSync(preCommitPath, 'utf8').includes('custom-hook'));
+
+    execFileSync('git', ['config', 'core.hooksPath', '.custom-hooks'], { cwd: tmp, stdio: 'ignore' });
+    const forceRes = JSON.parse(
+      execFileSync(process.execPath, [SCRIPTS.maintain, '--install-hooks', 'git', '--force', '--json'], {
+        cwd: tmp,
+        encoding: 'utf8'
+      })
+    );
+    assert.equal(forceRes.results[0].status, 'updated');
+    assert.equal(
+      execFileSync('git', ['config', '--local', '--get', 'core.hooksPath'], { cwd: tmp, encoding: 'utf8' }).trim(),
+      '.githooks'
+    );
+
+    // 6. User scope targets homeDir cleanly
+    const { installHooks } = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hooks-installer.js'));
+    const userRes = installHooks({
+      workspaceRoot: tmp,
+      targets: ['claude', 'antigravity'],
+      scope: 'user',
+      homeDir: tmpHome
+    });
+    assert.equal(userRes.success, true);
+    assert.equal(fs.existsSync(path.join(tmpHome, '.claude', 'settings.json')), true);
+    assert.equal(fs.existsSync(path.join(tmpHome, '.gemini', 'config', 'hooks.json')), true);
+  } finally {
+    cleanupDir(tmp);
+    cleanupDir(tmpHome);
+  }
+});

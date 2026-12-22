@@ -1,12 +1,24 @@
 # Optional Deterministic OKF Enforcement Hooks
 
-`AGENTS.md` provides **advisory** steering for coding agents. When your team wants **deterministic** enforcement—so commits and agent turns cannot silently skip Pre-Work grounding or Pre-Completion drift checks—drop in the ready-made hook templates in this directory.
+`AGENTS.md` provides **advisory** steering for coding agents. When your team wants **deterministic** enforcement—so commits and agent turns cannot silently skip Pre-Work grounding or Pre-Completion drift checks—install the ready-made hook templates in this directory.
+
+## Quick Install (One Command)
+
+Use `okf-maintain --install-hooks` to install or preview hooks non-destructively (preserving unrelated settings and custom hooks):
+
+```bash
+node okf-maintain/scripts/maintain.js --install-hooks                        # Install git, claude, and antigravity (project scope)
+node okf-maintain/scripts/maintain.js --install-hooks git,claude --check     # Preview without modifying files
+node okf-maintain/scripts/maintain.js --install-hooks claude,antigravity --scope user  # Install user-global configs
+```
+
+Re-running `--install-hooks` is idempotent. Existing non-OKF `.githooks/pre-commit` scripts or custom `core.hooksPath` values are skipped unless `--force` is passed.
 
 ## 1. Git Pre-Commit Drift Gate (`pre-commit`)
 
 Blocks `git commit` whenever `okf-lint --drift` reports conformance errors, concept drift, or unmapped modified code files. Automatically discovers `okf-lint` from the repo or global agent skill directories (`~/.agents/skills`, `~/.gemini/config/skills`, `~/.claude/skills`, `~/.codex/skills`).
 
-### Setup
+### Manual Setup
 ```bash
 mkdir -p .githooks
 cp templates/hooks/pre-commit .githooks/pre-commit
@@ -28,10 +40,10 @@ Merge the `"hooks"` block from `templates/hooks/claude-settings.hooks.json` into
 
 ## 3. Antigravity Native Hooks (`antigravity-hooks.json`)
 
-Merge the `"hooks"` block from `templates/hooks/antigravity-hooks.json` into your Antigravity hooks configuration:
+Merge the `"okf-enforcement"` key from `templates/hooks/antigravity-hooks.json` into `.agents/hooks.json` (project-scoped) or `~/.gemini/config/hooks.json` (user-scoped):
 
-- **`PreToolUse` (`edit_file|write_file`)**: Auto-injects OKF context for the target file before writing.
-- **`Stop`**: Enforces `okf-lint --drift --json` before the turn completes, then runs a non-blocking `okf-learn --index-corpus --quiet` call to refresh the local corpus warehouse.
+- **`PreToolUse` (`edit_file|write_file`)**: Grouped matcher reading `toolCall.args.Path` + `cwd`, running `okf-query --file <target>` and returning valid Antigravity JSON (`{}` or `{"decision": "allow", "reason": "..."}`).
+- **`Stop`**: Flat handler list that checks `!continuationActive`, runs `okf-lint --drift --json` in `cwd`, and returns `{"decision": "continue", "reason": "..."}` when errors or drift warnings remain, followed by a non-blocking `okf-learn --index-corpus --quiet` handler returning `{}`.
 
 ## 4. Pairing with the `okf-maintain` Drift Guard
 
