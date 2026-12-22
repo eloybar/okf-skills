@@ -178,7 +178,14 @@ try {
 
             Invoke-WebRequest -Uri $ArchiveUrl -OutFile $TempZip -UseBasicParsing
             if ($Sha256) {
-                $actualHash = (Get-FileHash -Path $TempZip -Algorithm SHA256).Hash.ToLowerInvariant()
+                $shaAlg = [System.Security.Cryptography.SHA256]::Create()
+                $zipStream = [System.IO.File]::OpenRead($TempZip)
+                try {
+                    $actualHash = ([System.BitConverter]::ToString($shaAlg.ComputeHash($zipStream))).Replace('-', '').ToLowerInvariant()
+                } finally {
+                    $zipStream.Dispose()
+                    $shaAlg.Dispose()
+                }
                 $expectedHash = $Sha256.ToLowerInvariant()
                 if ($actualHash -ne $expectedHash) {
                     throw "SHA-256 checksum mismatch for $ArchiveUrl (expected $expectedHash, got $actualHash)."
