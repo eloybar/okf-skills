@@ -42,7 +42,23 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
     stepCount: 0,
     userTurnCount: 0,
     durationMinutes: 0,
+    firstTimestampIso: null,
+    lastTimestampIso: null,
     tokens: { inputTokens: 0, cacheReadTokens: 0, outputTokens: 0 },
+    efficacy: {
+      readsBeforeFirstEdit: null,
+      totalNonOkfReads: 0,
+      filesModified: 0,
+      reworkEdits: 0,
+      okfContextBytes: 0,
+      injectedConcepts: [],
+      citedInjectedConcepts: 0,
+      conceptUtilizationRate: null,
+      hasOkfBundleInWorkspace: false,
+      usedOkf: false,
+      userCorrectionRate: 0,
+      toolErrorRate: 0
+    },
     gateCompliance: {
       sessionStartLint: false,
       preWorkQueries: 0,
@@ -91,11 +107,54 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
   let firstTimeMs = null;
   let lastTimeMs = null;
   let hasFileModifications = false;
+  let rawObservedLint = false;
+  let rawObservedMaintain = false;
+  const modifiedFilesSet = new Set();
+  const previouslyEditedFiles = new Set();
+  let lastHadError = false;
+  const injectedConceptsSet = new Set();
+  const assistantTextChunks = [];
   let recordsToAnalyze = parsedRecords;
   let preSessionQueries = 0;
   let preSessionCitations = 0;
   const initialWorkspace = preInferWorkspaceFromRecords(parsedRecords) || options.workspaceRoot || null;
   const bundleHints = collectWorkspaceConceptHints(initialWorkspace);
+
+  function recordInjectedFromOutput(text) {
+    if (!text || !text.includes('=== OKF CONTEXT BLOCK')) return;
+    const blockBytes = measureOkfContextBlockBytes(text);
+    if (blockBytes > 0) {
+      conversation.efficacy.okfContextBytes += blockBytes;
+    }
+    const startIdx = text.indexOf('=== OKF CONTEXT BLOCK');
+    const slice = text.slice(startIdx);
+    const fileRe = /^File:\s*([^\r\n]+)$/gm;
+    let m;
+    while ((m = fileRe.exec(slice)) !== null) {
+      const f = m[1].trim().replace(/\\/g, '/');
+      if (f && /\.md$/i.test(f)) {
+        injectedConceptsSet.add(f);
+      }
+    }
+  }
+
+  function recordEditTarget(targetPath) {
+    hasFileModifications = true;
+    if (conversation.efficacy.readsBeforeFirstEdit === null) {
+      conversation.efficacy.readsBeforeFirstEdit = conversation.efficacy.totalNonOkfReads;
+    }
+    const norm = targetPath && typeof targetPath === 'string'
+      ? targetPath.replace(/\\+/g, '/').toLowerCase()
+      : '';
+    if (norm) {
+      modifiedFilesSet.add(norm);
+      if (lastHadError && previouslyEditedFiles.has(norm)) {
+        conversation.efficacy.reworkEdits++;
+      }
+      previouslyEditedFiles.add(norm);
+    }
+    lastHadError = false;
+  }
 
   if (resetAtMs) {
     const postRecords = [];
@@ -232,6 +291,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
         for (const block of blocks) {
           if (!block || typeof block !== 'object') continue;
           if (block.type === 'text' && typeof block.text === 'string') {
+            assistantTextChunks.push(block.text);
             if (!citedAssistantMsgIds.has(msgKey) && hasConceptCitation(block.text, bundleHints)) {
               citedAssistantMsgIds.add(msgKey);
               conversation.gateCompliance.conceptCitations++;
@@ -242,10 +302,15 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
             if (block.id) {
               toolUseById.set(block.id, { name: toolName, input });
             }
-            if (/^(?:Edit|Write|MultiEdit|NotebookEdit|edit_file|write_file)$/i.test(toolName)) {
-              hasFileModifications = true;
-            }
             const filePath = input.file_path || input.path || input.Path || '';
+            if (/^(?:Edit|Write|MultiEdit|NotebookEdit|edit_file|write_file)$/i.test(toolName)) {
+              recordEditTarget(filePath);
+            }
+            if (/^(?:Read|read_file|Grep|grep|Glob|grep_search|find_by_name|list_dir)$/i.test(toolName)) {
+              if (!filePath || !isOkfBundleReadPath(filePath)) {
+                conversation.efficacy.totalNonOkfReads++;
+              }
+            }
             if (filePath && typeof filePath === 'string') {
               if (!conversation.inferredWorkspace) {
                 const inferred = inferWorkspaceFromPath(filePath);
@@ -259,10 +324,12 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
               const cmd = String(input.command || input.CommandLine || '');
               if (/lint\.js\b/.test(cmd) && /--drift\b/.test(cmd)) {
                 conversation.gateCompliance.sessionStartLint = true;
+                rawObservedLint = true;
               }
               conversation.gateCompliance.preWorkQueries += countCommandPreWorkQueries(cmd);
               if (/maintain\.js\b/.test(cmd)) {
                 conversation.gateCompliance.preCompletionMaintain = true;
+                rawObservedMaintain = true;
                 hasFileModifications = true;
               }
               if (/\b(?:prune|upgrade)\.js\b|\blearn\.js\b[^\r\n]*--bind\b|\bgit\s+(?:commit|merge|cherry-pick|revert)\b|\bsed\s+-i\b|\btee\s+|\bSet-Content\b|\bOut-File\b|\bAdd-Content\b/i.test(cmd)) {
@@ -308,6 +375,8 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
                 });
               }
 
+              recordInjectedFromOutput(toolText);
+
               const outBytes = measureOkfContextBlockBytes(toolText);
               if (outBytes > 40000) {
                 conversation.friction.contextBloat.push({
@@ -319,6 +388,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
             }
 
             if (tr.is_error === true && !/^The user doesn't want to proceed with this tool use\b/i.test(toolText.trim())) {
+              lastHadError = true;
               conversation.friction.toolErrors.total++;
               if (/target content not found|String to replace not found|old_string not found/i.test(toolText)) {
                 conversation.friction.toolErrors.editFileTargetNotFound++;
@@ -327,6 +397,8 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
               } else {
                 conversation.friction.toolErrors.other++;
               }
+            } else if (/Command exited with code [1-9]\d*/.test(toolText)) {
+              lastHadError = true;
             }
           }
         } else if (!rec.isMeta && !rec.isSidechain && !rec.isCompactSummary) {
@@ -385,14 +457,22 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
         conversation.tokens.cacheReadTokens += Number(step.cache_read_tokens || 0);
         conversation.tokens.outputTokens += Number(step.output_tokens || 0);
         const content = String(step.content || '');
+        if (content) assistantTextChunks.push(content);
         if (hasConceptCitation(content, bundleHints)) {
           conversation.gateCompliance.conceptCitations++;
         }
         if (Array.isArray(step.tool_calls)) {
           for (const tc of step.tool_calls) {
             const tcArgs = (tc && tc.args) || {};
-            if (tc && /^(?:edit_file|write_file|Edit|Write|MultiEdit|NotebookEdit)$/i.test(String(tc.name || ''))) {
-              hasFileModifications = true;
+            const tcName = String((tc && tc.name) || '');
+            const tcPath = tcArgs.Path || tcArgs.file_path || tcArgs.path || tcArgs.SearchPath || tcArgs.SearchDirectory || tcArgs.DirectoryPath || '';
+            if (tc && /^(?:edit_file|write_file|Edit|Write|MultiEdit|NotebookEdit)$/i.test(tcName)) {
+              recordEditTarget(tcPath);
+            }
+            if (tc && /^(?:read_file|Read|grep_search|find_by_name|list_dir|Grep|Glob)$/i.test(tcName)) {
+              if (!tcPath || !isOkfBundleReadPath(tcPath)) {
+                conversation.efficacy.totalNonOkfReads++;
+              }
             }
             if (tcArgs.Path && typeof tcArgs.Path === 'string') {
               if (!conversation.inferredWorkspace) {
@@ -409,10 +489,12 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
             }
             if (/lint\.js\b/.test(cmd) && /--drift\b/.test(cmd)) {
               conversation.gateCompliance.sessionStartLint = true;
+              rawObservedLint = true;
             }
             conversation.gateCompliance.preWorkQueries += countCommandPreWorkQueries(cmd);
             if (/maintain\.js\b/.test(cmd)) {
               conversation.gateCompliance.preCompletionMaintain = true;
+              rawObservedMaintain = true;
               hasFileModifications = true;
             }
             if (/\b(?:prune|upgrade)\.js\b|\blearn\.js\b[^\r\n]*--bind\b|\bgit\s+(?:commit|merge|cherry-pick|revert)\b|\bsed\s+-i\b|\bSet-Content\b|\bOut-File\b|\bAdd-Content\b/i.test(cmd)) {
@@ -425,6 +507,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
       const stepContent = String(step.content || '');
       const isReadFileOutput = /\n(?:Showing lines \d+-\d+ of \d+|Partial read \(lines \d+-\d+ of \d+\))\r?\n/.test(stepContent);
       if (!isReadFileOutput) {
+        recordInjectedFromOutput(stepContent);
         const hasMatchedConcepts = stepContent.includes('OKF CONTEXT BLOCK') || /^\[Concept:/m.test(stepContent);
         const missFileMatch = stepContent.match(/^No matching OKF concepts found for file:\s*([^\r\n]+)$/m);
         const missSearchMatch = stepContent.match(/^No matching OKF concepts found for search:\s*([^\r\n]+)$/m);
@@ -496,6 +579,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
       }
 
       if (step.status === 'ERROR') {
+        lastHadError = true;
         conversation.friction.toolErrors.total++;
         if (stepContent.includes('target content not found in the file')) {
           conversation.friction.toolErrors.editFileTargetNotFound++;
@@ -504,6 +588,8 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
         } else {
           conversation.friction.toolErrors.other++;
         }
+      } else if (/Command exited with code [1-9]\d*/.test(stepContent)) {
+        lastHadError = true;
       }
     }
   }
@@ -511,6 +597,45 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
   if (firstTimeMs !== null && lastTimeMs !== null && lastTimeMs >= firstTimeMs) {
     conversation.durationMinutes = Math.round(((lastTimeMs - firstTimeMs) / 60000) * 10) / 10;
   }
+  if (firstTimeMs !== null) {
+    conversation.firstTimestampIso = new Date(firstTimeMs).toISOString();
+  }
+  if (lastTimeMs !== null) {
+    conversation.lastTimestampIso = new Date(lastTimeMs).toISOString();
+  }
+
+  const injectedArr = Array.from(injectedConceptsSet);
+  const allAssistantText = assistantTextChunks.join('\n').toLowerCase();
+  let citedInjected = 0;
+  for (const cFile of injectedArr) {
+    const base = path.basename(cFile).toLowerCase();
+    const slug = base.replace(/\.md$/i, '');
+    if (allAssistantText.includes(base) || (slug.length >= 4 && allAssistantText.includes(slug))) {
+      citedInjected++;
+    }
+  }
+  const round3 = (n) => Math.round(n * 1000) / 1000;
+  const resolvedHints = conversation.inferredWorkspace
+    ? (bundleHints || collectWorkspaceConceptHints(conversation.inferredWorkspace))
+    : bundleHints;
+  conversation.efficacy.filesModified = modifiedFilesSet.size;
+  conversation.efficacy.injectedConcepts = injectedArr;
+  conversation.efficacy.citedInjectedConcepts = citedInjected;
+  conversation.efficacy.conceptUtilizationRate = injectedArr.length > 0 ? round3(citedInjected / injectedArr.length) : null;
+  conversation.efficacy.hasOkfBundleInWorkspace = Boolean(resolvedHints !== null);
+  conversation.efficacy.usedOkf = Boolean(
+    rawObservedLint ||
+    rawObservedMaintain ||
+    conversation.gateCompliance.preWorkQueries > 0 ||
+    preSessionQueries > 0 ||
+    conversation.efficacy.okfContextBytes > 0
+  );
+  conversation.efficacy.userCorrectionRate = conversation.userTurnCount > 0
+    ? round3(userCorrections.length / conversation.userTurnCount)
+    : 0;
+  conversation.efficacy.toolErrorRate = conversation.stepCount > 0
+    ? round3(conversation.friction.toolErrors.total / conversation.stepCount)
+    : 0;
 
   if (conversation.stepCount > 0 && !hasFileModifications) {
     conversation.gateCompliance.preCompletionMaintain = true;
