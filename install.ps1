@@ -7,10 +7,23 @@ param(
     [string]$Agent,
 
     [Parameter(Mandatory=$false)]
+    [string]$Ref,
+
+    [Parameter(Mandatory=$false)]
+    [string]$Sha256,
+
+    [Parameter(Mandatory=$false)]
     [switch]$NoSync
 )
 
 $ErrorActionPreference = "Stop"
+
+if (-not $Ref) {
+    $Ref = if ($env:OKF_SKILLS_REF) { $env:OKF_SKILLS_REF } else { "main" }
+}
+if (-not $Sha256 -and $env:OKF_SKILLS_SHA256) {
+    $Sha256 = $env:OKF_SKILLS_SHA256
+}
 
 # Validate inputs manually to avoid iex metadata validation errors
 if ($Action -notin @("Install", "Update", "Remove")) {
@@ -18,6 +31,12 @@ if ($Action -notin @("Install", "Update", "Remove")) {
 }
 if ($Agent -and $Agent -notin @("Antigravity", "Claude", "Codex", "All")) {
     throw "Invalid Agent: $Agent. Must be 'Antigravity', 'Claude', 'Codex', or 'All'."
+}
+if ($Ref -notmatch '^[A-Za-z0-9._/-]+$' -or $Ref.Contains('..') -or $Ref.StartsWith('-')) {
+    throw "Invalid Ref: $Ref."
+}
+if ($Sha256 -and $Sha256 -notmatch '^[0-9a-fA-F]{64}$') {
+    throw "Invalid Sha256: $Sha256. Must be a 64-character hex SHA-256 digest."
 }
 
 # Define default paths
@@ -116,7 +135,7 @@ try {
         $isLocal = $scriptDir -and (Test-Path (Join-Path $scriptDir "okf\SKILL.md")) -and (Test-Path (Join-Path $scriptDir "okf-maintain\SKILL.md"))
 
         if ($isLocal) {
-            if (-not $NoSync -and (Test-Path (Join-Path $scriptDir ".git\HEAD")) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+            if (-not $NoSync -and ($Ref -eq "main") -and (Test-Path (Join-Path $scriptDir ".git\HEAD")) -and (Get-Command git -ErrorAction SilentlyContinue)) {
                 $prevEap = $ErrorActionPreference
                 $ErrorActionPreference = "Continue"
                 try {
@@ -131,7 +150,9 @@ try {
                             $newHead = (git -C $scriptDir rev-parse HEAD 2>$null)
                             if ($oldHead -and $newHead -and ($oldHead -ne $newHead)) {
                                 $ErrorActionPreference = $prevEap
-                                & $scriptPath -Action $Action -Agent $Agent -NoSync
+                                $reloadArgs = @{ Action = $Action; Agent = $Agent; Ref = $Ref; NoSync = $true }
+                                if ($Sha256) { $reloadArgs["Sha256"] = $Sha256 }
+                                & $scriptPath @reloadArgs
                                 exit $LASTEXITCODE
                             }
                         }
@@ -143,13 +164,33 @@ try {
             $SourceRoot = $scriptDir
             Write-Host "[i] Installing from local repository ($SourceRoot)..." -ForegroundColor Gray
         } else {
-            Write-Host "[i] Downloading latest version from GitHub..." -ForegroundColor Gray
+            Write-Host "[i] Downloading okf-skills (ref: $Ref) from GitHub..." -ForegroundColor Gray
             $TempZip = [System.IO.Path]::GetTempFileName() + ".zip"
             $TempFolder = Join-Path $env:TEMP ("okf-skills-temp-" + [Guid]::NewGuid().ToString("N"))
 
-            Invoke-RestMethod -Uri "https://github.com/eloybar/okf-skills/archive/refs/heads/main.zip" -OutFile $TempZip
+            if ($env:OKF_SKILLS_ARCHIVE_URL) {
+                $ArchiveUrl = $env:OKF_SKILLS_ARCHIVE_URL
+            } elseif ($Ref -eq "main") {
+                $ArchiveUrl = "https://github.com/eloybar/okf-skills/archive/refs/heads/main.zip"
+            } else {
+                $ArchiveUrl = "https://github.com/eloybar/okf-skills/archive/$Ref.zip"
+            }
+
+            Invoke-WebRequest -Uri $ArchiveUrl -OutFile $TempZip -UseBasicParsing
+            if ($Sha256) {
+                $actualHash = (Get-FileHash -Path $TempZip -Algorithm SHA256).Hash.ToLowerInvariant()
+                $expectedHash = $Sha256.ToLowerInvariant()
+                if ($actualHash -ne $expectedHash) {
+                    throw "SHA-256 checksum mismatch for $ArchiveUrl (expected $expectedHash, got $actualHash)."
+                }
+                Write-Host "[+] Verified SHA-256 checksum ($actualHash)." -ForegroundColor Green
+            }
             Expand-Archive -Path $TempZip -DestinationPath $TempFolder -Force
-            $SourceRoot = Join-Path $TempFolder "okf-skills-main"
+            $ExtractedRoot = Get-ChildItem -Path $TempFolder -Directory | Select-Object -First 1 -ExpandProperty FullName
+            if (-not $ExtractedRoot) {
+                throw "Failed to locate extracted repository directory inside $TempFolder."
+            }
+            $SourceRoot = $ExtractedRoot
         }
     }
 
