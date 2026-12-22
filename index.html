@@ -2877,10 +2877,13 @@ node okf-maintain/scripts/maintain.js --prune --delete # Permanently deletes pru
 node okf-maintain/scripts/maintain.js --upgrade [--bundle &lt;path&gt;] # Upgrades v0.1 timestamps, # Citations, bare links, and actor formats
 node okf-maintain/scripts/maintain.js --upgrade --skills          # Self-updates all 7 OKF skills across Antigravity, Claude, Codex, and Universal
 
-# 5. Session &amp; Telemetry Self-Improvement Audit
+# 5. Log Rotation (Archive older log.md date sections into archive/log-YYYY-MM.md)
+node okf-maintain/scripts/maintain.js --rotate-log [--keep-dates 10] [--max-kb 32] [--check|--force]
+
+# 6. Session &amp; Telemetry Self-Improvement Audit
 node okf-maintain/scripts/maintain.js --evaluate --latest
 
-# 6. CLI Help Reference (or when invoked as /okf-maintain --help)
+# 7. CLI Help Reference (or when invoked as /okf-maintain --help)
 node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
@@ -4439,10 +4442,13 @@ node okf-maintain/scripts/maintain.js --prune --delete # Permanently deletes pru
 node okf-maintain/scripts/maintain.js --upgrade [--bundle &lt;path&gt;] # Upgrades v0.1 timestamps, # Citations, bare links, and actor formats
 node okf-maintain/scripts/maintain.js --upgrade --skills          # Self-updates all 7 OKF skills across Antigravity, Claude, Codex, and Universal
 
-# 5. Session &amp; Telemetry Self-Improvement Audit
+# 5. Log Rotation (Archive older log.md date sections into archive/log-YYYY-MM.md)
+node okf-maintain/scripts/maintain.js --rotate-log [--keep-dates 10] [--max-kb 32] [--check|--force]
+
+# 6. Session &amp; Telemetry Self-Improvement Audit
 node okf-maintain/scripts/maintain.js --evaluate --latest
 
-# 6. CLI Help Reference (or when invoked as /okf-maintain --help)
+# 7. CLI Help Reference (or when invoked as /okf-maintain --help)
 node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
@@ -4602,10 +4608,13 @@ node okf-maintain/scripts/maintain.js --prune --delete # Permanently deletes pru
 node okf-maintain/scripts/maintain.js --upgrade [--bundle &lt;path&gt;] # Upgrades v0.1 timestamps, # Citations, bare links, and actor formats
 node okf-maintain/scripts/maintain.js --upgrade --skills          # Self-updates all 7 OKF skills across Antigravity, Claude, Codex, and Universal
 
-# 5. Session &amp; Telemetry Self-Improvement Audit
+# 5. Log Rotation (Archive older log.md date sections into archive/log-YYYY-MM.md)
+node okf-maintain/scripts/maintain.js --rotate-log [--keep-dates 10] [--max-kb 32] [--check|--force]
+
+# 6. Session &amp; Telemetry Self-Improvement Audit
 node okf-maintain/scripts/maintain.js --evaluate --latest
 
-# 6. CLI Help Reference (or when invoked as /okf-maintain --help)
+# 7. CLI Help Reference (or when invoked as /okf-maintain --help)
 node okf-maintain/scripts/maintain.js --help
 node okf-maintain/scripts/maintain.js --prune --help
 node okf-maintain/scripts/maintain.js --upgrade --help
