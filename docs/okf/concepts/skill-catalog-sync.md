@@ -7,7 +7,7 @@ status: stable
 tags: [synchronization, documentation, skills, simulator, readme, invariants]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-21T17:23:59.403Z
+  at: 2026-12-22T15:13:29.835Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -20,6 +20,8 @@ sources:
   - okf-maintain/scripts/upgrade.js
   - scripts/test-parser.js
   - scripts/test-lifecycle.js
+  - scripts/check-js.js
+  - scripts/tests/
   - docs/okf/index.md
   - okf-maintain/SKILL.md
   - course.html

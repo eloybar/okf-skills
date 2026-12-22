@@ -7,17 +7,19 @@ tags: [upgrade, migration, automation]
 status: stable
 generated:
   by: Antigravity/4.0
-  at: 2026-12-21T17:21:03.093Z
+  at: 2026-12-22T15:09:30.637Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
 sources:
   - okf-maintain/SKILL.md
   - okf-maintain/scripts/maintain.js
+  - okf-maintain/scripts/lib/skill-updater.js
+  - okf-maintain/scripts/lib/log-normalizer.js
 ---
 
 # Overview
-Consolidated into [OKF Maintain Skill](/concepts/okf-maintain-skill.md) (`node okf-maintain/scripts/maintain.js --upgrade` or `node okf-maintain/scripts/upgrade.js`), the OKF Upgrade engine automates the migration of legacy OKF bundles to the v0.2 specification, upgrading metadata formats, actor identifiers, and provenance citations while preserving existing v0.2 fields, and synchronizes installed OKF skills across all agent environments (`--skills`).
+Consolidated into [OKF Maintain Skill](/concepts/okf-maintain-skill.md) (`node okf-maintain/scripts/maintain.js --upgrade` or `node okf-maintain/scripts/upgrade.js`), the OKF Upgrade engine automates the migration of legacy OKF bundles to the v0.2 specification (using [`okf-maintain/scripts/lib/log-normalizer.js`](/okf-maintain/scripts/lib/log-normalizer.js)), upgrading metadata formats, actor identifiers, and provenance citations while preserving existing v0.2 fields, and synchronizes installed OKF skills across all agent environments (`--skills`, via [`okf-maintain/scripts/lib/skill-updater.js`](/okf-maintain/scripts/lib/skill-updater.js)).
 
 # Key Functions
 - Converts legacy `timestamp` keys into structured `generated: { by, at }` properties (defaulting `generated.by` to `process:okf-upgrade` unless `--user <id>` is explicitly passed, prefixing bare IDs with `human:`) and normalizes actor strings (stripping prohibited `agent:` prefixes in `generated.by`, `verified.by`, `executor.by`, `attester.by`, and `sources[].author` per §5.1, §7).
