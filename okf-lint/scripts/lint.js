@@ -6,6 +6,7 @@ const {
   stripCodeFromBody,
   extractLinks,
   extractFootnoteRefs,
+  isLogArchiveFile,
   isReservedBundleFile
 } = require('./lib/link-parser.js');
 const {
@@ -888,7 +889,7 @@ function scanAndLint(dir, bundleRoot, workspaceRoot, checkDrift, strictLinks = f
         }
         continue;
       }
-      if (file === 'log.md') {
+      if (file === 'log.md' || isLogArchiveFile(fullPath, bundleRoot)) {
         const relativePath = path.relative(bundleRoot, fullPath).replace(/\\/g, '/');
         const content = fs.readFileSync(fullPath, 'utf8');
         const lines = content.split(/\r?\n/);

@@ -35,8 +35,20 @@ function extractFootnoteRefs(content) {
   return Array.from(refs);
 }
 
+const LOG_ARCHIVE_NAME_RE = /^log-\d{4}(?:-\d{2})?\.md$/i;
+
+function isLogArchiveFile(filePath, bundleRoot) {
+  if (!filePath || !bundleRoot) return false;
+  const absFile = path.resolve(filePath);
+  const absArchive = path.resolve(bundleRoot, 'archive');
+  if (!absFile.toLowerCase().startsWith(absArchive.toLowerCase() + path.sep)) return false;
+  const rel = path.relative(absArchive, absFile).replace(/\\/g, '/');
+  return !rel.includes('/') && LOG_ARCHIVE_NAME_RE.test(rel);
+}
+
 function isReservedBundleFile(filePath, bundleRoot) {
   if (!filePath || !bundleRoot) return false;
+  if (isLogArchiveFile(filePath, bundleRoot)) return true;
   const absFile = path.resolve(filePath).toLowerCase();
   const absBundle = path.resolve(bundleRoot).toLowerCase();
   if (!absFile.startsWith(absBundle + path.sep)) return false;
@@ -48,5 +60,6 @@ module.exports = {
   stripCodeFromBody,
   extractLinks,
   extractFootnoteRefs,
+  isLogArchiveFile,
   isReservedBundleFile
 };

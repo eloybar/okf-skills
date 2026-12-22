@@ -2,6 +2,30 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { execSync, execFileSync } = require('child_process');
+const { createSkillUpdater } = require('./lib/skill-updater.js');
+const { findLogFiles, normalizeLogFile, autoFixBareLinks } = require('./lib/log-normalizer.js');
+
+function walkConcepts(dir, list = []) {
+  if (!fs.existsSync(dir)) return list;
+  const files = fs.readdirSync(dir);
+  for (const file of files) {
+    const fullPath = path.join(dir, file);
+    const stat = fs.statSync(fullPath);
+    if (stat.isDirectory()) {
+      if (file.toLowerCase() === 'archive') continue;
+      walkConcepts(fullPath, list);
+    } else if (stat.isFile() && file.endsWith('.md')) {
+      const lower = file.toLowerCase();
+      if (lower === 'log.md') continue;
+      list.push(fullPath);
+    }
+  }
+  return list;
+}
+
+function getConceptBody(content) {
+  return content.replace(/^---[\s\S]*?---\r?\n/, '');
+}
 
 // === BEGIN OKF SHARED FRONTMATTER CORE (AUTO-SYNCED FROM scripts/lib/okf-core.js) ===
 function parseFrontmatter(content) {
@@ -347,191 +371,6 @@ function serializeFrontmatter(fm) {
   return lines.join('\n');
 }
 
-function findLogFiles(dir, list = []) {
-  if (!fs.existsSync(dir)) return list;
-  const files = fs.readdirSync(dir);
-  for (const file of files) {
-    const fullPath = path.join(dir, file);
-    const stat = fs.statSync(fullPath);
-    if (stat.isDirectory()) {
-      if (file.toLowerCase() === 'archive') continue;
-      findLogFiles(fullPath, list);
-    } else if (stat.isFile() && file.toLowerCase() === 'log.md') {
-      list.push(fullPath);
-    }
-  }
-  return list;
-}
-
-function normalizeLogFile(logPath) {
-  if (!fs.existsSync(logPath)) return false;
-  const content = fs.readFileSync(logPath, 'utf8');
-  const eol = content.includes('\r\n') ? '\r\n' : '\n';
-  const lines = content.split(/\r?\n/);
-  let modified = false;
-
-  const headerLines = [];
-  const dateSections = [];
-  let currentDate = null;
-  let currentItems = [];
-  let inDateSections = false;
-
-  for (let i = 0; i < lines.length; i++) {
-    let line = lines[i];
-    if (/`agent:([^`\s]+)`/.test(line)) {
-      line = line.replace(/`agent:([^`\s]+)`/g, '`$1`');
-      modified = true;
-    }
-
-    const headingMatch = line.match(/^##\s*(\d{4}-\d{2}-\d{2})(?:T[0-9:Z\+\.\-]+)?(.*)$/);
-    const bulletDateMatch = line.match(/^[\-\*]\s*(?:\*\*|\[)?(\d{4}-\d{2}-\d{2})(?:T[0-9:Z\+\.\-]+)?(?:\*\*|\])?\s*(?:—|--|-|:)\s*(.+)$/);
-
-    if (headingMatch) {
-      inDateSections = true;
-      if (line !== `## ${headingMatch[1]}`) {
-        modified = true;
-      }
-      if (currentDate) {
-        dateSections.push({ date: currentDate, items: currentItems });
-      }
-      currentDate = headingMatch[1];
-      currentItems = [];
-    } else if (bulletDateMatch) {
-      inDateSections = true;
-      modified = true;
-      const bDate = bulletDateMatch[1];
-      const bBody = bulletDateMatch[2].trim();
-      if (currentDate === bDate) {
-        currentItems.push(`- ${bBody}`);
-      } else {
-        if (currentDate) {
-          dateSections.push({ date: currentDate, items: currentItems });
-        }
-        currentDate = bDate;
-        currentItems = [`- ${bBody}`];
-      }
-    } else if (inDateSections) {
-      currentItems.push(line);
-    } else {
-      headerLines.push(line);
-    }
-  }
-  if (currentDate) {
-    dateSections.push({ date: currentDate, items: currentItems });
-  }
-
-  // Check if any consecutive sections share the same date
-  const hasDuplicateConsecutiveDates = dateSections.some((sec, idx) => idx > 0 && sec.date === dateSections[idx - 1].date);
-  if (!modified && !hasDuplicateConsecutiveDates) {
-    return false;
-  }
-
-  // Merge consecutive sections with identical dates
-  const mergedSections = [];
-  for (const sec of dateSections) {
-    const last = mergedSections[mergedSections.length - 1];
-    const cleanSecItems = sec.items.join('\n').trim();
-    if (last && last.date === sec.date) {
-      if (cleanSecItems) {
-        last.items = (last.items + '\n\n' + cleanSecItems).trim();
-      }
-      modified = true;
-    } else {
-      mergedSections.push({ date: sec.date, items: cleanSecItems });
-    }
-  }
-
-  let out = headerLines.join('\n').trim() + '\n\n';
-  for (let i = 0; i < mergedSections.length; i++) {
-    const sec = mergedSections[i];
-    out += `## ${sec.date}\n`;
-    if (sec.items) {
-      out += sec.items + '\n\n';
-    } else {
-      out += '\n';
-    }
-  }
-
-  const finalOut = out.trimEnd() + '\n';
-  fs.writeFileSync(logPath, eol === '\r\n' ? finalOut.replace(/\n/g, '\r\n') : finalOut, 'utf8');
-  return true;
-}
-
-function walkConcepts(dir, list = []) {
-  if (!fs.existsSync(dir)) return list;
-  const files = fs.readdirSync(dir);
-  for (const file of files) {
-    const fullPath = path.join(dir, file);
-    const stat = fs.statSync(fullPath);
-    if (stat.isDirectory()) {
-      if (file.toLowerCase() === 'archive') continue;
-      walkConcepts(fullPath, list);
-    } else if (stat.isFile() && file.endsWith('.md')) {
-      const lower = file.toLowerCase();
-      if (lower === 'log.md') continue;
-      list.push(fullPath);
-    }
-  }
-  return list;
-}
-
-function getConceptBody(content) {
-  return content.replace(/^---[\s\S]*?---\r?\n/, '');
-}
-
-function autoFixBareLinks(body, bundleRoot, currentFilePath) {
-  // Split body by code blocks (```...```) to avoid modifying code blocks
-  const parts = body.split(/(```[\s\S]*?```)/g);
-  let modified = false;
-
-  for (let i = 0; i < parts.length; i++) {
-    // If the part is a code block, skip it
-    if (parts[i].startsWith('```')) {
-      continue;
-    }
-
-    // Replace links in non-code parts
-    parts[i] = parts[i].replace(/\[([^\]]*)\]\(([^)\s]+\.md)(#[A-Za-z0-9_\-]*)?\)/g, (match, label, target, hash) => {
-      const cleanLabel = label.replace(/`/g, '').trim();
-      const labelLower = cleanLabel.toLowerCase();
-      const targetName = path.basename(target).toLowerCase();
-      const isBare = !cleanLabel ||
-                     labelLower === targetName ||
-                     labelLower === target.toLowerCase() ||
-                     labelLower.endsWith('.md') ||
-                     labelLower.startsWith('/') ||
-                     /^https?:\/\//i.test(cleanLabel);
-      
-      if (isBare) {
-        let targetPath;
-        if (target.startsWith('/')) {
-          targetPath = path.join(bundleRoot, target.slice(1));
-        } else {
-          targetPath = path.join(path.dirname(currentFilePath), target);
-        }
-
-        if (fs.existsSync(targetPath)) {
-          try {
-            const targetContent = fs.readFileSync(targetPath, 'utf8');
-            const targetFm = parseFrontmatter(targetContent);
-            if (targetFm && targetFm.title) {
-              modified = true;
-              const cleanHash = hash || '';
-              console.log(`[+] ${path.basename(currentFilePath)}: Auto-fixed bare link [${label}](${target}${cleanHash}) -> [${targetFm.title}](${target}${cleanHash})`);
-              return `[${targetFm.title}](${target}${cleanHash})`;
-            }
-          } catch (e) {
-            // Ignore errors reading target file
-          }
-        }
-      }
-      return match;
-    });
-  }
-
-  return { newBody: parts.join(''), modified };
-}
-
 const OKF_SKILLS = [
   'okf',
   'okf-maintain',
@@ -548,220 +387,13 @@ const DEPRECATED_OKF_SKILLS = [
   'okf-skills'
 ];
 
-const DEFAULT_SKILLS_REPO_URL = 'https://github.com/eloybar/okf-skills.git';
-
-function hasAllOkfSkills(dirPath) {
-  if (!dirPath || !fs.existsSync(dirPath)) return false;
-  return OKF_SKILLS.every(s => fs.existsSync(path.join(dirPath, s, 'SKILL.md')));
-}
-
-function discoverPrefixedProfileSkillDirs(homeDir, prefix, defaultPath, envDir) {
-  const dirs = [defaultPath];
-  if (envDir) {
-    const envSkills = path.join(envDir, 'skills');
-    if (!dirs.some(d => path.resolve(d).toLowerCase() === path.resolve(envSkills).toLowerCase())) {
-      dirs.push(envSkills);
-    }
-  }
-  if (fs.existsSync(homeDir)) {
-    try {
-      for (const entry of fs.readdirSync(homeDir, { withFileTypes: true })) {
-        if (entry.isDirectory() && entry.name.startsWith(prefix)) {
-          const profSkills = path.join(homeDir, entry.name, 'skills');
-          if (!dirs.some(d => path.resolve(d).toLowerCase() === path.resolve(profSkills).toLowerCase())) {
-            dirs.push(profSkills);
-          }
-        }
-      }
-    } catch (e) {}
-  }
-  return dirs;
-}
-
-function discoverAgentSkillDirs(homeDir, agentFilter = 'All') {
-  const antigravityDir = path.join(homeDir, '.gemini', 'config', 'skills');
-  const claudeDirs = discoverPrefixedProfileSkillDirs(
-    homeDir,
-    '.claude-',
-    path.join(homeDir, '.claude', 'skills'),
-    process.env.CLAUDE_CONFIG_DIR
-  );
-  const codexDirs = discoverPrefixedProfileSkillDirs(
-    homeDir,
-    '.codex-',
-    path.join(homeDir, '.codex', 'skills'),
-    process.env.CODEX_HOME
-  );
-  const universalDir = path.join(homeDir, '.agents', 'skills');
-
-  const normAgent = (agentFilter || 'All').toLowerCase();
-  let candidates = [];
-  if (normAgent === 'antigravity' || normAgent === 'gemini') {
-    candidates = [antigravityDir];
-  } else if (normAgent === 'claude') {
-    candidates = claudeDirs;
-  } else if (normAgent === 'codex') {
-    candidates = codexDirs;
-  } else if (normAgent === 'universal' || normAgent === 'agents') {
-    candidates = [universalDir];
-  } else {
-    candidates = [antigravityDir, ...claudeDirs, ...codexDirs, universalDir];
-  }
-
-  const seen = new Set();
-  const unique = [];
-  for (const dir of candidates) {
-    const key = path.resolve(dir).toLowerCase();
-    if (!seen.has(key)) {
-      seen.add(key);
-      unique.push(dir);
-    }
-  }
-  return unique;
-}
-
-function tryGitFastForward(repoDir) {
-  if (!repoDir || !fs.existsSync(path.join(repoDir, '.git'))) return false;
-  try {
-    const dirty = execFileSync('git', ['status', '--porcelain'], {
-      cwd: repoDir,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore']
-    }).trim();
-    if (dirty) return false;
-    try {
-      execFileSync('git', ['pull', '--ff-only'], {
-        cwd: repoDir,
-        stdio: ['ignore', 'pipe', 'ignore']
-      });
-    } catch {
-      execFileSync('git', ['fetch', 'origin', 'main'], {
-        cwd: repoDir,
-        stdio: ['ignore', 'pipe', 'ignore']
-      });
-      execFileSync('git', ['reset', '--hard', 'origin/main'], {
-        cwd: repoDir,
-        stdio: ['ignore', 'pipe', 'ignore']
-      });
-    }
-    return true;
-  } catch (e) {
-    return false;
-  }
-}
-
-function copyDirContentsSync(srcDir, destDir) {
-  fs.mkdirSync(destDir, { recursive: true });
-  for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-    const srcEntry = path.join(srcDir, entry.name);
-    const destEntry = path.join(destDir, entry.name);
-    if (entry.isDirectory()) {
-      copyDirContentsSync(srcEntry, destEntry);
-    } else if (entry.isFile()) {
-      fs.copyFileSync(srcEntry, destEntry);
-    }
-  }
-}
-
-function upgradeInstalledSkills(options = {}) {
-  const homeDir = options.homeDir || process.env.OKF_SKILLS_HOME || os.homedir();
-  const agentFilter = options.agent || 'All';
-  const explicitSource = options.source || process.env.OKF_SKILLS_SOURCE || null;
-
-  let sourceDir = null;
-  let tempCloneDir = null;
-
-  try {
-    if (explicitSource && fs.existsSync(explicitSource) && hasAllOkfSkills(explicitSource)) {
-      sourceDir = path.resolve(explicitSource);
-    } else {
-      const homeCloneDir = path.join(homeDir, 'okf-skills');
-      if (fs.existsSync(path.join(homeCloneDir, '.git'))) {
-        console.log(`[i] Pulling latest OKF skills in ${homeCloneDir}...`);
-        tryGitFastForward(homeCloneDir);
-      }
-
-      const scriptRepoRoot = path.resolve(__dirname, '..', '..');
-      const allAgentSkillDirs = discoverAgentSkillDirs(homeDir, 'All').map(d => path.resolve(d).toLowerCase());
-      const isScriptInsideAgentSkills = allAgentSkillDirs.includes(path.resolve(path.dirname(scriptRepoRoot)).toLowerCase());
-      if (
-        !isScriptInsideAgentSkills &&
-        fs.existsSync(path.join(scriptRepoRoot, '.git')) &&
-        hasAllOkfSkills(scriptRepoRoot) &&
-        path.resolve(scriptRepoRoot).toLowerCase() !== path.resolve(homeCloneDir).toLowerCase()
-      ) {
-        tryGitFastForward(scriptRepoRoot);
-      }
-
-      if (!isScriptInsideAgentSkills && hasAllOkfSkills(scriptRepoRoot) && fs.existsSync(path.join(scriptRepoRoot, '.git'))) {
-        sourceDir = scriptRepoRoot;
-      } else if (hasAllOkfSkills(homeCloneDir)) {
-        sourceDir = homeCloneDir;
-      } else {
-        const repoUrl = explicitSource || DEFAULT_SKILLS_REPO_URL;
-        tempCloneDir = fs.mkdtempSync(path.join(os.tmpdir(), 'okf-skills-update-'));
-        console.log(`[i] Fetching latest OKF skills from ${repoUrl}...`);
-        execFileSync('git', ['clone', '--depth', '1', repoUrl, tempCloneDir], {
-          stdio: ['ignore', 'pipe', 'pipe']
-        });
-        sourceDir = tempCloneDir;
-      }
-    }
-
-    const targetDirs = discoverAgentSkillDirs(homeDir, agentFilter);
-    console.log(`==========================================`);
-    console.log(`     OKF Skills Multi-Agent Updater       `);
-    console.log(`==========================================`);
-    console.log(`Source: ${sourceDir}`);
-
-    for (const targetDir of targetDirs) {
-      console.log(`Installing/Updating OKF skills in ${targetDir}...`);
-      fs.mkdirSync(targetDir, { recursive: true });
-      for (const skill of OKF_SKILLS) {
-        const srcPath = path.join(sourceDir, skill);
-        const destPath = path.join(targetDir, skill);
-        let effectiveDest = destPath;
-        try {
-          const lstat = fs.lstatSync(destPath);
-          if (lstat.isSymbolicLink()) {
-            if (fs.existsSync(destPath) && fs.statSync(destPath).isDirectory()) {
-              effectiveDest = fs.realpathSync(destPath);
-            } else {
-              fs.rmSync(destPath, { recursive: true, force: true });
-            }
-          }
-        } catch (e) {}
-        if (path.resolve(srcPath).toLowerCase() === path.resolve(effectiveDest).toLowerCase()) {
-          continue;
-        }
-        copyDirContentsSync(srcPath, effectiveDest);
-        console.log(`[+] Copied ${skill}`);
-      }
-      for (const deprecatedSkill of DEPRECATED_OKF_SKILLS) {
-        const depPath = path.join(targetDir, deprecatedSkill);
-        if (
-          fs.existsSync(depPath) &&
-          path.resolve(sourceDir).toLowerCase() !== path.resolve(depPath).toLowerCase() &&
-          path.resolve(sourceDir, deprecatedSkill).toLowerCase() !== path.resolve(depPath).toLowerCase()
-        ) {
-          try {
-            fs.rmSync(depPath, { recursive: true, force: true });
-            console.log(`[-] Removed consolidated legacy skill ${deprecatedSkill}`);
-          } catch (e) {}
-        }
-      }
-    }
-
-    console.log(`Operation complete!`);
-    return { success: true, sourceDir, targetDirs };
-  } finally {
-    if (tempCloneDir && fs.existsSync(tempCloneDir)) {
-      try {
-        fs.rmSync(tempCloneDir, { recursive: true, force: true });
-      } catch (e) {}
-    }
-  }
-}
+const {
+  discoverAgentSkillDirs,
+  upgradeInstalledSkills
+} = createSkillUpdater({
+  okfSkills: OKF_SKILLS,
+  deprecatedSkills: DEPRECATED_OKF_SKILLS
+});
 
 function printHelp() {
   console.log(`
@@ -961,7 +593,7 @@ function main() {
     }
 
     // 3. Auto-fix bare links in body
-    const fixResult = autoFixBareLinks(body, bundleRoot, mdPath);
+    const fixResult = autoFixBareLinks(body, bundleRoot, mdPath, parseFrontmatter);
     if (fixResult.modified) {
       body = fixResult.newBody;
       modified = true;

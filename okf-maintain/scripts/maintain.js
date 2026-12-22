@@ -36,6 +36,8 @@ const { createTelemetryNudge } = require('./lib/telemetry-nudge.js');
 const { createGitDrift } = require('./lib/git-drift.js');
 const { createFrontier } = require('./lib/frontier.js');
 const { createVerifier } = require('./lib/verify.js');
+const { createDriftAnalyzer } = require('./lib/drift-analyzer.js');
+const { isLogArchiveFile, rotateLogFile } = require('./lib/log-rotation.js');
 const {
   TARGET_STEERING_VERSION,
   compareVersions,
@@ -359,6 +361,7 @@ function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null)
 
 function isReservedBundleFile(filePath, bundleRoot) {
   if (!filePath || !bundleRoot) return false;
+  if (isLogArchiveFile(filePath, bundleRoot)) return true;
   const absFile = path.resolve(filePath).toLowerCase();
   const absBundle = path.resolve(bundleRoot).toLowerCase();
   if (!absFile.startsWith(absBundle + path.sep)) return false;
@@ -418,6 +421,19 @@ const {
   verifyConcepts
 } = createVerifier({ parseFrontmatter, walkConceptFiles, appendLogEntry });
 
+const {
+  analyzeConceptDrift,
+  resolveDriftGuardApprovals
+} = createDriftAnalyzer({
+  parseFrontmatter,
+  resolveResourceLocalPath,
+  isReservedBundleFile,
+  getEffectiveConceptTime,
+  isCoModifiedInLatestCommit,
+  getResourceEffectiveModifiedISO,
+  hasConceptSemanticEdit
+});
+
 function resolveWorkspaceAndBundle(args) {
   const cwd = process.cwd();
   const bundleIdx = args.indexOf('--bundle');
@@ -428,7 +444,8 @@ function resolveWorkspaceAndBundle(args) {
   if (!rawBundleArg && !hasPositionalModeFlag) {
     const valueFlags = new Set([
       '--bundle', '--actor', '--by', '--stale-after', '--telemetry',
-      '--brain-dir', '--user', '--agent', '--home', '--source', '--ack-reason'
+      '--brain-dir', '--user', '--agent', '--home', '--source', '--ack-reason',
+      '--keep-dates', '--max-kb'
     ]);
     for (let i = 0; i < args.length; i++) {
       if (valueFlags.has(args[i])) {
@@ -507,6 +524,7 @@ Modes:
   --prune [prune-options]          Delegate to lifecycle garbage collection (pass --prune --help for details).
   --upgrade [upgrade-options]      Upgrade v0.1 bundles to v0.2 (pass --upgrade --help for details).
   --skills, --upgrade --skills     Pull latest OKF skills from Git and sync all local/global agent skill folders.
+  --rotate-log                     Archive older log.md date sections into archive/log-YYYY-MM.md.
   --evaluate [<id> | --latest]     Audit session transcript and passive CLI telemetry.
 
 Options:
@@ -514,6 +532,10 @@ Options:
   --all-stale                      Target all concepts whose stale_after deadline has expired (with --verify).
   --all                            Target all active concepts in the bundle (with --verify).
   --clear-stale                    Remove stale_after from target concept frontmatter.
+  --keep-dates <N>                 Number of newest date sections to retain in log.md (default: 10, with --rotate-log).
+  --max-kb <N>                     Byte threshold in KB before --rotate-log rotates (default: 32).
+  --force                          Rotate log.md even if under --max-kb threshold (with --rotate-log).
+  --dry-run                        Alias for --check preview mode.
   --sync-steering                  Rewrite outdated OKF steering notices (AGENTS.md, CLAUDE.md, etc.) to current version.
   --viz                            Regenerate interactive viz.html graph after sync.
   --ack-no-doc-change              Explicitly acknowledge drifted concept(s) require no prose edit and refresh generated.at.
@@ -563,6 +585,31 @@ async function main() {
 
   if (args.includes('-h') || args.includes('--help')) {
     printHelp();
+    process.exit(0);
+  }
+
+  if (args.includes('--rotate-log')) {
+    const { bundleRoot } = resolveWorkspaceAndBundle(args);
+    const keepIdx = args.indexOf('--keep-dates');
+    const keepDates = (keepIdx !== -1 && args[keepIdx + 1]) ? parseInt(args[keepIdx + 1], 10) : 10;
+    const maxKbIdx = args.indexOf('--max-kb');
+    const maxBytes = (maxKbIdx !== -1 && args[maxKbIdx + 1]) ? parseInt(args[maxKbIdx + 1], 10) * 1024 : 32768;
+    const rotCheck = isCheckMode || args.includes('--dry-run');
+    const rotForce = args.includes('--force');
+    const res = rotateLogFile(bundleRoot, {
+      keepDates: Number.isFinite(keepDates) && keepDates >= 1 ? keepDates : 10,
+      maxBytes: Number.isFinite(maxBytes) && maxBytes > 0 ? maxBytes : 32768,
+      force: rotForce,
+      checkOnly: rotCheck
+    });
+    if (isJson) {
+      console.log(JSON.stringify({ success: true, bundleRoot, ...res }, null, 2));
+    } else if (!res.rotated) {
+      console.log(`OKF log.md rotation skipped (${res.reason}; ${Math.round(res.beforeBytes / 1024 * 10) / 10} KB, ${res.keptDates} date(s)).`);
+    } else {
+      const verb = rotCheck ? 'Would rotate' : 'Rotated';
+      console.log(`${verb} log.md: archived ${res.archivedDates} date(s) into ${res.archiveFiles.join(', ')}; kept ${res.keptDates} date(s) (${(res.beforeBytes / 1024).toFixed(1)} KB -> ${(res.afterBytes / 1024).toFixed(1)} KB).`);
+    }
     process.exit(0);
   }
 
@@ -775,212 +822,20 @@ async function main() {
 
   const conceptFiles = walkConceptFiles(bundleRoot);
   const healedAssetConcepts = !isCheckMode ? healStaleHashedAssetBindings(conceptFiles, workspaceRoot, bundleRoot) : [];
-  const documentedResources = new Set();
-  const driftedConcepts = [];
-  const staleConcepts = [];
-  const allConceptRecords = [];
-
   // 1. Analyze concepts for drift and documented resources
-  for (const cFile of conceptFiles) {
-    const content = fs.readFileSync(cFile, 'utf8');
-    const fm = parseFrontmatter(content);
-    if (!fm) continue;
-
-    const relConcept = path.relative(bundleRoot, cFile).replace(/\\/g, '/');
-
-    // Track stale_after
-    if (fm.stale_after) {
-      const sDate = new Date(fm.stale_after);
-      if (!isNaN(sDate.getTime()) && Date.now() >= sDate.getTime()) {
-        staleConcepts.push({ file: relConcept, staleAfter: fm.stale_after });
-      }
-    }
-
-    const resourcesToCheck = [];
-    const addCheckedResource = (rawResource, explicitTitle = null) => {
-      if (!rawResource || /^https?:\/\//i.test(rawResource)) return;
-      const local = resolveResourceLocalPath(rawResource, workspaceRoot, bundleRoot);
-      if (!local) return;
-      const relSource = path.relative(workspaceRoot, local).replace(/\\/g, '/');
-      documentedResources.add(relSource.toLowerCase());
-      documentedResources.add(path.resolve(local).toLowerCase());
-      const baseLabel = path.basename(local);
-      const displaySource = !/^file:/i.test(rawResource) ? rawResource.replace(/\\/g, '/') : (relSource || baseLabel);
-      resourcesToCheck.push({
-        path: local,
-        label: explicitTitle || baseLabel,
-        fullLabel: displaySource,
-        hasExplicitTitle: Boolean(explicitTitle)
-      });
-    };
-    if (fm.resource) addCheckedResource(fm.resource);
-    if (Array.isArray(fm.sources)) {
-      fm.sources.forEach(src => {
-        const rawResource = typeof src === 'string' ? src : (src && src.resource);
-        const explicitTitle = (src && typeof src === 'object' && src.title) ? src.title : null;
-        addCheckedResource(rawResource, explicitTitle);
-      });
-    }
-    if (fm.computation) addCheckedResource(fm.computation);
-    if (fm.executor && fm.executor.resource) addCheckedResource(fm.executor.resource);
-    if (fm.attester && fm.attester.resource) addCheckedResource(fm.attester.resource);
-
-    const baseNameCounts = new Map();
-    for (const r of resourcesToCheck) {
-      if (r.hasExplicitTitle) continue;
-      const key = path.basename(r.path).toLowerCase();
-      baseNameCounts.set(key, (baseNameCounts.get(key) || 0) + 1);
-    }
-    for (const r of resourcesToCheck) {
-      if (!r.hasExplicitTitle && (baseNameCounts.get(path.basename(r.path).toLowerCase()) || 0) > 1) {
-        r.label = r.fullLabel;
-      }
-    }
-
-    const lastModified = fm.timestamp || (fm.generated && fm.generated.at);
-    const conceptTime = lastModified ? new Date(lastModified) : null;
-    const effectiveConceptTime = getEffectiveConceptTime(cFile, lastModified, workspaceRoot);
-    allConceptRecords.push({
-      file: relConcept,
-      fullPath: cFile,
-      title: fm.title || path.basename(cFile, '.md'),
-      status: fm.status || 'stable',
-      absKey: path.resolve(cFile).toLowerCase(),
-      conceptTimeIso: (conceptTime && !isNaN(conceptTime.getTime())) ? conceptTime.toISOString() : null,
-      effectiveConceptTime,
-      resourcesToCheck
-    });
-  }
-
-  const recordByAbsKey = new Map(allConceptRecords.map(r => [r.absKey, r]));
-
-  for (const rec of allConceptRecords) {
-    if (!rec.effectiveConceptTime || isNaN(rec.effectiveConceptTime.getTime())) continue;
-    const driftedNonConcepts = [];
-    const driftedUpstreamConcepts = [];
-
-    for (const res of rec.resourcesToCheck) {
-      if (!fs.existsSync(res.path) || isReservedBundleFile(res.path, bundleRoot)) continue;
-      if (isCoModifiedInLatestCommit(rec.fullPath, res.path, workspaceRoot)) continue;
-      const gitTimeStr = getResourceEffectiveModifiedISO(res.path, workspaceRoot, bundleRoot);
-      if (!gitTimeStr) continue;
-      const gitTime = new Date(gitTimeStr);
-      if (isNaN(gitTime.getTime()) || gitTime <= rec.effectiveConceptTime) continue;
-
-      const resKey = path.resolve(res.path).toLowerCase();
-      if (resKey !== rec.absKey && recordByAbsKey.has(resKey)) {
-        driftedUpstreamConcepts.push({
-          absKey: resKey,
-          label: res.label,
-          gitTimeIso: gitTime.toISOString(),
-          gitTimeMs: gitTime.getTime()
-        });
-      } else {
-        driftedNonConcepts.push({
-          label: res.label,
-          gitTimeIso: gitTime.toISOString(),
-          gitTimeMs: gitTime.getTime()
-        });
-      }
-    }
-
-    if (driftedNonConcepts.length > 0) {
-      const latestDirect = driftedNonConcepts.reduce((best, cur) => (cur.gitTimeMs > best.gitTimeMs ? cur : best), driftedNonConcepts[0]);
-      driftedConcepts.push({
-        file: rec.file,
-        fullPath: rec.fullPath,
-        resource: latestDirect.label,
-        gitTime: latestDirect.gitTimeIso,
-        conceptTime: rec.conceptTimeIso,
-        transitive: false
-      });
-    } else if (driftedUpstreamConcepts.length > 0) {
-      const latestUpstream = driftedUpstreamConcepts.reduce((best, cur) => (cur.gitTimeMs > best.gitTimeMs ? cur : best), driftedUpstreamConcepts[0]);
-      const upstreamAbsKeys = Array.from(new Set(driftedUpstreamConcepts.map(u => u.absKey)));
-      driftedConcepts.push({
-        file: rec.file,
-        fullPath: rec.fullPath,
-        resource: driftedUpstreamConcepts[0].label,
-        gitTime: latestUpstream.gitTimeIso,
-        conceptTime: rec.conceptTimeIso,
-        transitive: true,
-        upstreamAbsKey: upstreamAbsKeys[0],
-        upstreamAbsKeys
-      });
-    }
-  }
-
-  // Propagate drift transitively when Concept B references Concept A in resource/sources and Concept A is drifted
-  for (const hc of healedAssetConcepts) {
-    if (!driftedConcepts.some(d => d.file === hc.file)) {
-      driftedConcepts.push({
-        file: hc.file,
-        fullPath: hc.fullPath,
-        resource: hc.resource,
-        gitTime: new Date().toISOString(),
-        conceptTime: new Date(0).toISOString(),
-        autoHealedAsset: true
-      });
-    } else {
-      const existing = driftedConcepts.find(d => d.file === hc.file);
-      if (existing) existing.autoHealedAsset = true;
-    }
-  }
-  const driftedByAbsKey = new Map(driftedConcepts.map(d => [path.resolve(d.fullPath).toLowerCase(), d]));
-  let addedTransitive = true;
-  while (addedTransitive) {
-    addedTransitive = false;
-    for (const rec of allConceptRecords) {
-      const matchedUpstream = [];
-      for (const res of rec.resourcesToCheck) {
-        const resKey = path.resolve(res.path).toLowerCase();
-        if (resKey !== rec.absKey && driftedByAbsKey.has(resKey)) {
-          matchedUpstream.push({ resKey, label: res.label, upstream: driftedByAbsKey.get(resKey) });
-        }
-      }
-      if (matchedUpstream.length === 0) continue;
-
-      if (driftedByAbsKey.has(rec.absKey)) {
-        const existing = driftedByAbsKey.get(rec.absKey);
-        if (existing && existing.transitive === true) {
-          if (!Array.isArray(existing.upstreamAbsKeys)) {
-            existing.upstreamAbsKeys = existing.upstreamAbsKey ? [existing.upstreamAbsKey] : [];
-          }
-          for (const m of matchedUpstream) {
-            if (!existing.upstreamAbsKeys.includes(m.resKey)) {
-              existing.upstreamAbsKeys.push(m.resKey);
-              addedTransitive = true;
-            }
-          }
-          if (!existing.upstreamAbsKey && existing.upstreamAbsKeys.length > 0) {
-            existing.upstreamAbsKey = existing.upstreamAbsKeys[0];
-          }
-        }
-        continue;
-      }
-
-      let latestUpstreamGitTime = matchedUpstream[0].upstream.gitTime;
-      for (const m of matchedUpstream) {
-        if (new Date(m.upstream.gitTime) > new Date(latestUpstreamGitTime)) {
-          latestUpstreamGitTime = m.upstream.gitTime;
-        }
-      }
-      const upstreamAbsKeys = Array.from(new Set(matchedUpstream.map(m => m.resKey)));
-      const transDrift = {
-        file: rec.file,
-        fullPath: rec.fullPath,
-        resource: matchedUpstream[0].label,
-        gitTime: latestUpstreamGitTime,
-        conceptTime: rec.conceptTimeIso || matchedUpstream[0].upstream.conceptTime,
-        transitive: true,
-        upstreamAbsKey: upstreamAbsKeys[0],
-        upstreamAbsKeys
-      };
-      driftedConcepts.push(transDrift);
-      driftedByAbsKey.set(rec.absKey, transDrift);
-      addedTransitive = true;
-    }
-  }
+  const {
+    documentedResources,
+    driftedConcepts,
+    staleConcepts,
+    allConceptRecords,
+    recordByAbsKey,
+    driftedByAbsKey
+  } = analyzeConceptDrift({
+    conceptFiles,
+    bundleRoot,
+    workspaceRoot,
+    healedAssetConcepts
+  });
 
   // 2. Scan workspace for undocumented frontier files
   const frontierList = scanWorkspaceFiles(workspaceRoot, workspaceRoot, documentedResources, [], null, bundleRoot);
@@ -1086,47 +941,14 @@ async function main() {
 
   // 3b. Update timestamps for drifted concepts — guard against silent rubber-stamping unless concept was edited or --ack-no-doc-change was passed
   const updatedConceptPaths = [];
-  const allowedAbsKeys = new Set();
-  const semanticEditCache = new Map();
   const skippedUneditedDrift = [];
-
-  function isSemanticallyEdited(absKey, fullPath) {
-    if (!semanticEditCache.has(absKey)) {
-      semanticEditCache.set(absKey, hasConceptSemanticEdit(fullPath, workspaceRoot, { useCachedDirtySet: true }));
-    }
-    return semanticEditCache.get(absKey);
-  }
-
-  function isUpstreamSatisfied(uKey) {
-    if (allowedAbsKeys.has(uKey)) return true;
-    if (!driftedByAbsKey.has(uKey) && recordByAbsKey.has(uKey)) {
-      return isSemanticallyEdited(uKey, recordByAbsKey.get(uKey).fullPath);
-    }
-    return false;
-  }
-
-  for (const drift of driftedConcepts) {
-    const absKey = path.resolve(drift.fullPath).toLowerCase();
-    if (ackNoDocChange || Boolean(drift.autoHealedAsset) || isSemanticallyEdited(absKey, drift.fullPath)) {
-      allowedAbsKeys.add(absKey);
-    }
-  }
-
-  let grewAllowed = true;
-  while (grewAllowed) {
-    grewAllowed = false;
-    for (const drift of driftedConcepts) {
-      const absKey = path.resolve(drift.fullPath).toLowerCase();
-      if (allowedAbsKeys.has(absKey) || !drift.transitive) continue;
-      const upKeys = Array.isArray(drift.upstreamAbsKeys) && drift.upstreamAbsKeys.length > 0
-        ? drift.upstreamAbsKeys
-        : (drift.upstreamAbsKey ? [drift.upstreamAbsKey] : []);
-      if (upKeys.length > 0 && upKeys.every(isUpstreamSatisfied)) {
-        allowedAbsKeys.add(absKey);
-        grewAllowed = true;
-      }
-    }
-  }
+  const allowedAbsKeys = resolveDriftGuardApprovals({
+    driftedConcepts,
+    driftedByAbsKey,
+    recordByAbsKey,
+    workspaceRoot,
+    ackNoDocChange
+  });
 
   for (const drift of driftedConcepts) {
     const absKey = path.resolve(drift.fullPath).toLowerCase();
@@ -1298,6 +1120,14 @@ async function main() {
     if (nudgeLine) {
       console.log(nudgeLine);
     }
+    if (fs.existsSync(logPath)) {
+      try {
+        const logSize = fs.statSync(logPath).size;
+        if (logSize > 50 * 1024) {
+          console.log(`ℹ️  log.md is ${(logSize / 1024).toFixed(1)} KB. Consider running 'node okf-maintain/scripts/maintain.js --rotate-log' to archive older entries.`);
+        }
+      } catch (e) {}
+    }
   }
 
   recordTelemetry({
@@ -1335,5 +1165,7 @@ module.exports = {
   verifyConcepts,
   loadGitignorePatterns,
   isAcknowledgedInBundle,
-  isBoilerplateFrontierFile
+  isBoilerplateFrontierFile,
+  rotateLogFile,
+  isLogArchiveFile
 };
