@@ -14,6 +14,13 @@
     { "id": "r10", "split": "train", "mode": "search", "query": "rate limiting", "expectedConcepts": ["concepts/api-gateway.md"], "maxBytes": 9500 },
     { "id": "r11", "split": "train", "mode": "search", "query": "schema migration lock", "expectedConcepts": ["concepts/db-migrations.md"], "maxBytes": 9500 },
     { "id": "r12", "split": "train", "mode": "file", "query": ".gitignore", "expectedConcepts": [], "expectedEmpty": true, "isHygiene": true },
+    { "id": "r25", "split": "train", "mode": "file", "query": "src/auth/session-store.js", "expectedConcepts": ["concepts/session-store.md"], "maxBytes": 9500 },
+    { "id": "r26", "split": "train", "mode": "file", "query": "src/telemetry/tracer.js", "expectedConcepts": ["concepts/observability-telemetry.md"], "maxBytes": 9500 },
+    { "id": "r27", "split": "train", "mode": "search", "query": "csrf cookie invalidation", "expectedConcepts": ["concepts/session-store.md"], "maxBytes": 9500 },
+    { "id": "r28", "split": "train", "mode": "search", "query": "dead letter exponential backoff email", "expectedConcepts": ["concepts/notification-dispatcher.md"], "maxBytes": 9500 },
+    { "id": "r29", "split": "train", "mode": "search", "query": "prevent duplicate charge on network retry", "expectedConcepts": ["concepts/billing-ledger.md"], "maxBytes": 9500 },
+    { "id": "r30", "split": "train", "mode": "search", "query": "blue green traffic drain abort", "expectedConcepts": ["concepts/deploy-playbook.md"], "maxBytes": 9500 },
+    { "id": "r31", "split": "train", "mode": "file", "query": "src/experimental/unmapped-scratch.js", "expectedConcepts": [], "expectedEmpty": true },
 
     { "id": "r13", "split": "val", "mode": "file", "query": "invoice-engine.js", "expectedConcepts": ["concepts/billing-ledger.md"], "maxBytes": 9500 },
     { "id": "r14", "split": "val", "mode": "file", "query": "scripts/migrate.js", "expectedConcepts": ["concepts/db-migrations.md"], "maxBytes": 9500 },
@@ -21,12 +28,26 @@
     { "id": "r16", "split": "val", "mode": "search", "query": "rollback release", "expectedConcepts": ["concepts/deploy-playbook.md"], "maxBytes": 9500 },
     { "id": "r17", "split": "val", "mode": "search", "query": "payment webhooks", "expectedConcepts": ["concepts/billing-ledger.md"], "maxBytes": 9500 },
     { "id": "r18", "split": "val", "mode": "file", "query": ".editorconfig", "expectedConcepts": [], "expectedEmpty": true, "isHygiene": true },
+    { "id": "r32", "split": "val", "mode": "file", "query": "src/billing/metering.js", "expectedConcepts": ["concepts/subscription-plans.md"], "maxBytes": 9500 },
+    { "id": "r33", "split": "val", "mode": "file", "query": "src/notify/retry-worker.js", "expectedConcepts": ["concepts/notification-dispatcher.md"], "maxBytes": 9500 },
+    { "id": "r34", "split": "val", "mode": "search", "query": "seat proration trial tier", "expectedConcepts": ["concepts/subscription-plans.md"], "maxBytes": 9500 },
+    { "id": "r35", "split": "val", "mode": "search", "query": "pii redaction prometheus slo", "expectedConcepts": ["concepts/observability-telemetry.md"], "maxBytes": 9500 },
+    { "id": "r36", "split": "val", "mode": "search", "query": "compromised login forced logout across devices", "expectedConcepts": ["concepts/session-store.md"], "maxBytes": 9500 },
+    { "id": "r37", "split": "val", "mode": "search", "query": "browser sidebar breadcrumb state", "expectedConcepts": ["concepts/frontend-shell.md"], "maxBytes": 9500 },
+    { "id": "r38", "split": "val", "mode": "search", "query": "quantum blockchain compiler", "expectedConcepts": [], "expectedEmpty": true },
 
     { "id": "r19", "split": "holdout", "mode": "file", "query": "src/billing/webhook.js", "expectedConcepts": ["concepts/billing-ledger.md"], "maxBytes": 9500 },
     { "id": "r20", "split": "holdout", "mode": "file", "query": "src/gateway/rate-limit.js", "expectedConcepts": ["concepts/api-gateway.md"], "maxBytes": 9500 },
     { "id": "r21", "split": "holdout", "mode": "file", "query": ".github/workflows/ci.yml", "expectedConcepts": ["concepts/deploy-playbook.md"], "maxBytes": 9500 },
     { "id": "r22", "split": "holdout", "mode": "search", "query": "throttling proxy", "expectedConcepts": ["concepts/api-gateway.md"], "maxBytes": 9500 },
     { "id": "r23", "split": "holdout", "mode": "search", "query": "oauth bearer", "expectedConcepts": ["concepts/auth-service.md"], "maxBytes": 9500 },
-    { "id": "r24", "split": "holdout", "mode": "search", "query": "react navigation layout", "expectedConcepts": ["concepts/frontend-shell.md"], "maxBytes": 9500 }
+    { "id": "r24", "split": "holdout", "mode": "search", "query": "react navigation layout", "expectedConcepts": ["concepts/frontend-shell.md"], "maxBytes": 9500 },
+    { "id": "r39", "split": "holdout", "mode": "file", "query": "scripts/kill-switch.js", "expectedConcepts": ["concepts/incident-runbook.md"], "maxBytes": 9500 },
+    { "id": "r40", "split": "holdout", "mode": "file", "query": "src/auth/cookie-parser.js", "expectedConcepts": ["concepts/session-store.md"], "maxBytes": 9500 },
+    { "id": "r41", "split": "holdout", "mode": "file", "query": "src/billing/plans.js", "expectedConcepts": ["concepts/subscription-plans.md"], "maxBytes": 9500 },
+    { "id": "r42", "split": "holdout", "mode": "search", "query": "sev1 kill switch escalation", "expectedConcepts": ["concepts/incident-runbook.md"], "maxBytes": 9500 },
+    { "id": "r43", "split": "holdout", "mode": "search", "query": "outbound event delivery failure queue", "expectedConcepts": ["concepts/notification-dispatcher.md"], "maxBytes": 9500 },
+    { "id": "r44", "split": "holdout", "mode": "search", "query": "preventing api abuse burst traffic", "expectedConcepts": ["concepts/api-gateway.md"], "maxBytes": 9500 },
+    { "id": "r45", "split": "holdout", "mode": "file", "query": "LICENSE", "expectedConcepts": [], "expectedEmpty": true, "isHygiene": true }
   ]
 }

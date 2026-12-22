@@ -7,7 +7,7 @@ tags: [pruning, cleanup, lifecycle, archiving, automation]
 status: stable
 generated:
   by: Antigravity/4.0
-  at: 2026-12-22T15:35:31.843Z
+  at: 2026-12-22T16:22:57.539Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z

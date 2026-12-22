@@ -7,7 +7,7 @@ status: stable
 tags: [synchronization, documentation, skills, simulator, readme, invariants]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-22T15:39:49.584Z
+  at: 2026-12-22T16:22:56.848Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -44,8 +44,8 @@ Running `node scripts/sync-skills.js` (automatically invoked by [OKF Maintain Sk
      - `frontier-filter` (`IGNORED_FRONTIER_EXTENSIONS`, `IGNORED_FRONTIER_FILES`, `IGNORED_FRONTIER_DIRS`, `isBoilerplateFrontierFile`, `isHashedBuildAsset`, `compileGitignorePattern`, `loadGitignorePatterns`, `isOkfBundleDir`, `isCoveredByResource`) across `okf-maintain/scripts/lib/frontier.js` and `okf-wayfinder/scripts/wayfinder_taxonomy.js`.
    - **Single-Source Version Sync (`syncSuiteVersions` / `getSuiteVersion` / `getSteeringTemplateVersion`)**: Reads the canonical suite semver from `package.json` to synchronize `INSTALLED_VERSION` (`okf-lint/scripts/lint.js`) and `version:` frontmatter across all 7 `<skill>/SKILL.md` manifests, while reading `TARGET_STEERING_VERSION` canonically from `okf-maintain/scripts/lib/steering.js` (`getSteeringTemplateVersion`) so `lint.js` and the `index.html` steering panel (`#details-panel-4`) only advance when the steering template text itself changes, preventing false steering-outdated warnings on non-template suite releases.
    - **`index.html` ([Interactive Simulator & Playbook](/concepts/interactive-simulator.md))**: Injects the live `SKILL.md` and script contents for all pipeline steps (`#details-panel-2` through `#details-panel-11`, mapped via `PANEL_MAPPINGS`) directly into `<pre><code>` blocks in `index.html`.
-   - **`README.md` ([The Knowledge Loop Lifecycle](/concepts/knowledge-loop.md))**: Rewrites the `npx skills@latest update <SKILLS>` and `npx skills@latest remove <SKILLS>` command lines from the canonical `SKILLS` array (`buildSyncedReadmeMd`).
-   - **Local Skill Mirrors**: Synchronizes `.agents/skills/<skill>` and `agent/skills/<skill>` mirrors when present.
+   - **`README.md` ([The Knowledge Loop Lifecycle](/concepts/knowledge-loop.md))**: Rewrites the `npx skills@latest update <SKILLS>` and `npx skills@latest remove <SKILLS>` command lines from the canonical `SKILLS` array (`buildSyncedReadmeMd`) and synchronizes the Method 3 pinned release tag examples (`-Ref v<ver>`, `/v<ver>/install.sh`, `--ref v<ver>`) against `package.json`.
+   - **Local Skill Mirrors**: Synchronizes `.agents/skills/<skill>` and `agent/skills/<skill>` mirrors during write runs (`npm run okf:sync`) or when `--include-mirrors` / `--mirrors` is explicitly passed; default `--check` (`npm test` / `npm run okf:sync:check`) checks only tracked repository files (`shouldSyncLocalMirrors`).
 
 2. **Cross-Repo Catalog Invariant Verification (`verifyCatalogInvariants`)**:
    - **Disk vs. `SKILLS` Registry**: Scans the repository root for all `okf` / `okf-*` directories containing a `SKILL.md` file and fails if any on-disk skill is missing from `SKILLS` or if any entry in `SKILLS` lacks `<skill>/SKILL.md` on disk.

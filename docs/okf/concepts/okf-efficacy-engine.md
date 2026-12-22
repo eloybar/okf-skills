@@ -7,7 +7,7 @@ status: stable
 tags: [efficacy, telemetry, corpus, evaluation, convergence, self-improvement]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-22T15:39:49.584Z
+  at: 2026-12-22T16:22:56.848Z
 verified:
   - by: Antigravity/4.0
     at: 2026-12-22T15:34:56.622Z
@@ -38,8 +38,9 @@ The OKF Efficacy & Convergence Engine upgrades [OKF Learn Skill](/concepts/okf-l
 - `okf-learn/scripts/lib/corpus-warehouse.js` maintains `~/.okf/warehouse/corpus-index.json` keyed by `(conversationId, mtimeMs, analyzerVersion)`, joins archived telemetry events by `conversationId`, assigns chronological/workspace-held-out `train`/`val`/`holdout` splits, computes deterministic `bootstrapMeanCI` and `mannWhitneyU` cohort comparisons, tracks per-concept utility flags (`healthy`, `low-utility`, `oversized`), and ranks `failureClusters` by `frequency * severityWeight`.
 
 ## 3. Offline Golden Eval Suite & Sanitized Miner
-- `scripts/eval-okf.js` (`npm run eval`) runs strictly anonymized fixtures in `evals/fixtures/bundle/` against `evals/datasets/retrieval.json` (24 cases) and `evals/datasets/classifier.json` (36 cases) across `train`, `val`, and `holdout` splits.
+- `scripts/eval-okf.js` (`npm run eval`, gated in `.github/workflows/okf-test.yml` via `--min-score 80`) runs strictly anonymized fixtures in `evals/fixtures/bundle/` (12 concepts including an oversized >12 KB `observability-telemetry.md` exercising section excerpting and a deprecated `legacy-xml-gateway.md` distractor) against `evals/datasets/retrieval.json` (45 cases including adversarial vocabulary mismatches, disambiguation, and empty/hygiene cases) and `evals/datasets/classifier.json` (66 cases covering subtle corrections, false-positive traps, PowerShell/POSIX shell pipelines, and citation edges) across `train`, `val`, and `holdout` splits.
 - Computes `regularizedScore = rawCompositeScore - lambda * normalizedComplexity`, penalizing `SKILL.md` byte size and heuristic classifier line count to discourage prompt/regex bloat.
+- `scripts/tests/efficacy-loop.test.js` enforces both healthy baseline floors and non-saturation (`all.rawCompositeScore < 98.5`) so the benchmark retains genuine headroom.
 - `okf-learn/scripts/lib/eval-miner.js` exports anonymized query-miss and user-correction candidates to `~/.okf/warehouse/mined-eval-candidates.json` without writing private workspace data into tracked repo files.
 
 ## 4. Stratified LLM-as-a-Judge Pipeline
@@ -51,5 +52,5 @@ The OKF Efficacy & Convergence Engine upgrades [OKF Learn Skill](/concepts/okf-l
   - **Gate 1**: `check:js`, `npm test`, `okf:sync:check`, and `okf:lint:drift`.
   - **Gate 2**: `scripts/eval-okf.js` must clear `minEpsilon` on `val` without sub-metric regressions, pass periodic `holdout` audits (every 3rd acceptance), or pass an Occam's Razor simplification cycle (lower `normalizedComplexity` with flat `val` score).
   - **Gate 3**: `--check-canary` compares live session efficacy across `okfVersion` cohorts using `mannWhitneyU` and `bootstrapMeanCI`.
-- **Convergence & Wakeup**: Transitions `active -> dormant` when the irreducible floor is met or `patienceCount >= maxPatience` (5 consecutive non-accepted cycles); automatically wakes `dormant -> active` on rolling 20-session efficacy drift (`> max(2 * stdDev, 5.0)`), unrecognized transcript schemas, or holdout eval regressions.
+- **Convergence & Wakeup**: Transitions `active -> dormant` when the irreducible floor is met or `patienceCount >= maxPatience` (5 consecutive non-accepted cycles), recording `baselineHoldoutEvalScore`; automatically wakes `dormant -> active` on rolling 20-session efficacy drift (`> max(2 * stdDev, 5.0)`), unrecognized transcript schemas, or holdout eval regressions (`> 2.0` drop below recorded `baselineHoldoutEvalScore`, avoiding infinite wakeup loops on plateau-dormant states).
 - **Dispatch**: `--dispatch-antigravity` skips work while `dormant` and posts a `ConversationService/CreateConversation` payload (or prints it with `--dry-run`) when `active`.

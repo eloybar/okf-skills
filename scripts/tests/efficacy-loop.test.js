@@ -335,16 +335,20 @@ test('Phase 1B: efficacy proxies, incremental corpus warehouse, splits, and coho
   }
 });
 
-test('Phase 2: offline golden eval suite passes all splits and eval-miner sanitizes local identifiers', () => {
+test('Phase 2: offline golden eval suite passes all splits without saturation and eval-miner sanitizes local identifiers', () => {
   const report = evalMod.runEvaluation({ repoRoot: REPO_ROOT });
   assert.ok(report.complexity.normalizedComplexity > 0);
   for (const sp of ['train', 'val', 'holdout', 'all']) {
     const s = report.splits[sp];
-    assert.ok(s.retrieval.recallAt3 >= 0.9, `${sp} recallAt3=${s.retrieval.recallAt3}`);
+    assert.ok(s.retrieval.recallAt3 >= 0.75, `${sp} recallAt3=${s.retrieval.recallAt3}`);
     assert.ok(s.retrieval.ceilingFitRate === 1, `${sp} ceilingFitRate=${s.retrieval.ceilingFitRate}`);
-    assert.ok(s.classifier.pureOkfShellF1 >= 0.9, `${sp} pureOkfShellF1=${s.classifier.pureOkfShellF1}`);
-    assert.ok(s.rawCompositeScore >= 85, `${sp} rawCompositeScore=${s.rawCompositeScore}`);
+    assert.ok(s.classifier.pureOkfShellF1 >= 0.85, `${sp} pureOkfShellF1=${s.classifier.pureOkfShellF1}`);
+    assert.ok(s.rawCompositeScore >= 72, `${sp} rawCompositeScore=${s.rawCompositeScore}`);
   }
+  assert.ok(
+    report.splits.all.rawCompositeScore < 98.5,
+    `Expected non-saturated eval suite (< 98.5 raw), got ${report.splits.all.rawCompositeScore}`
+  );
 
   const driveSample = 'file://' + '/C:/Users/alice/webapp/app.js';
   const ipSample = '192.' + '168.1.50';
@@ -467,6 +471,23 @@ test('Phase 4: convergence verdicts, patience dormancy, drift wakeup, canary che
   });
   assert.equal(wakeRes.mode, 'active');
   assert.ok(wakeRes.wakeupReason);
+
+  // Plateau-dormant state stays dormant when holdout score is steady, wakes on >2.0 drop
+  const steadyHoldoutEval = mkEval(87, 87, 87, 87, 1.0);
+  const droppedHoldoutEval = mkEval(87, 87, 84.5, 84.5, 1.0);
+  const stayDormant = evaluateConvergenceStatus({
+    state: { ...createInitialState(), mode: 'dormant', patienceCount: 5, baselineHoldoutEvalScore: 87 },
+    corpusReport: { totals: { unrecognizedCount: 0, p95TelemetryLatencyMs: 12 }, failureClusters: [], judgeSummary: {}, compositeScore: { rollingLast20Okf: { count: 0, mean: null }, okfUsedStdDev: 0 } },
+    evalReport: steadyHoldoutEval
+  });
+  assert.equal(stayDormant.mode, 'dormant');
+  const wakeHoldout = evaluateConvergenceStatus({
+    state: { ...createInitialState(), mode: 'dormant', patienceCount: 5, baselineHoldoutEvalScore: 87 },
+    corpusReport: { totals: { unrecognizedCount: 0, p95TelemetryLatencyMs: 12 }, failureClusters: [], judgeSummary: {}, compositeScore: { rollingLast20Okf: { count: 0, mean: null }, okfUsedStdDev: 0 } },
+    evalReport: droppedHoldoutEval
+  });
+  assert.equal(wakeHoldout.mode, 'active');
+  assert.match(wakeHoldout.wakeupReason, /Holdout eval score dropped/);
 
   // Canary check detects regression
   const canaryEntries = [
