@@ -33,11 +33,12 @@ const PRE_COMMIT_TEMPLATE = [
   'for candidate in \\',
   '  "okf-lint/scripts/lint.js" \\',
   '  ".agents/skills/okf-lint/scripts/lint.js" \\',
+  '  "${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/skills/okf-lint/scripts/lint.js}" \\',
   '  "$HOME/.agents/skills/okf-lint/scripts/lint.js" \\',
   '  "$HOME/.gemini/config/skills/okf-lint/scripts/lint.js" \\',
   '  "$HOME/.claude/skills/okf-lint/scripts/lint.js" \\',
   '  "$HOME/.codex/skills/okf-lint/scripts/lint.js"; do',
-  '  if [ -f "$candidate" ]; then',
+  '  if [ -n "$candidate" ] && [ -f "$candidate" ]; then',
   '    LINT_SCRIPT="$candidate"',
   '    break',
   '  fi',
@@ -48,7 +49,7 @@ const PRE_COMMIT_TEMPLATE = [
   '  exit 0',
   'fi',
   '',
-  '# Run OKF lint with --drift --json and block commit on errors OR drift/unmapped warnings',
+  '# Run OKF lint with --drift --json and block commit on errors OR drift/unmapped warnings (exempting outdated steering notices)',
   'node -e \'',
   'const { execFileSync } = require("child_process");',
   'const lintScript = process.argv[1];',
@@ -69,9 +70,10 @@ const PRE_COMMIT_TEMPLATE = [
   '  }',
   '  process.exit(1);',
   '}',
-  'if (Array.isArray(report.warnings) && report.warnings.length > 0) {',
-  '  console.error("❌ [OKF pre-commit] Concept drift or unmapped modified files detected (" + report.warnings.length + " warning(s)):");',
-  '  report.warnings.forEach(w => console.error("  - " + w));',
+  'const actionableWarnings = Array.isArray(report.warnings) ? report.warnings.filter(w => !/Warning:\\s*Steering notice\\b/i.test(String(w))) : [];',
+  'if (actionableWarnings.length > 0) {',
+  '  console.error("❌ [OKF pre-commit] Concept drift or unmapped modified files detected (" + actionableWarnings.length + " warning(s)):");',
+  '  actionableWarnings.forEach(w => console.error("  - " + w));',
   '  console.error("Update the affected OKF concept(s) and run okf-maintain (or pass --ack-no-doc-change if no doc change is needed).");',
   '  console.error("Emergency bypass: OKF_SKIP_PRECOMMIT=1 git commit ...");',
   '  process.exit(1);',
@@ -89,7 +91,7 @@ const CLAUDE_HOOKS_TEMPLATE = {
         hooks: [
           {
             type: 'command',
-            command: 'node -e "const fs=require(\'fs\'),os=require(\'os\'),path=require(\'path\'),{execFileSync}=require(\'child_process\');const raw=fs.readFileSync(0,\'utf8\');let p=\'\';try{const j=JSON.parse(raw);p=(j.tool_input&&(j.tool_input.file_path||j.tool_input.path))||\'\';}catch(e){}if(!p||/[\\\\/](?:docs[\\\\/])?okf[\\\\/]/.test(p))process.exit(0);const q=[\'okf-query/scripts/query.js\',\'.agents/skills/okf-query/scripts/query.js\',path.join(os.homedir(),\'.claude\',\'skills\',\'okf-query\',\'scripts\',\'query.js\'),path.join(os.homedir(),\'.agents\',\'skills\',\'okf-query\',\'scripts\',\'query.js\')].find(f=>fs.existsSync(f));if(!q)process.exit(0);try{const out=execFileSync(process.execPath,[q,\'--file\',p],{encoding:\'utf8\'});if(out&&out.includes(\'OKF CONTEXT BLOCK\'))process.stdout.write(out);}catch(e){}"'
+            command: 'node -e "const fs=require(\'fs\'),os=require(\'os\'),path=require(\'path\'),{execFileSync}=require(\'child_process\');const raw=fs.readFileSync(0,\'utf8\');let p=\'\',cwd=process.cwd();try{const j=JSON.parse(raw);p=(j.tool_input&&(j.tool_input.file_path||j.tool_input.path))||\'\';if(j.cwd)cwd=j.cwd;}catch(e){}if(!p||/[\\\\/](?:docs[\\\\/])?okf[\\\\/]/.test(p))process.exit(0);const q=[path.join(cwd,\'okf-query\',\'scripts\',\'query.js\'),path.join(cwd,\'.agents\',\'skills\',\'okf-query\',\'scripts\',\'query.js\'),process.env.CLAUDE_CONFIG_DIR&&path.join(process.env.CLAUDE_CONFIG_DIR,\'skills\',\'okf-query\',\'scripts\',\'query.js\'),path.join(os.homedir(),\'.claude\',\'skills\',\'okf-query\',\'scripts\',\'query.js\'),path.join(os.homedir(),\'.agents\',\'skills\',\'okf-query\',\'scripts\',\'query.js\')].filter(Boolean).find(f=>fs.existsSync(f));if(!q)process.exit(0);try{const out=execFileSync(process.execPath,[q,\'--file\',p],{cwd,encoding:\'utf8\'});if(out&&out.includes(\'OKF CONTEXT BLOCK\'))process.stdout.write(out);}catch(e){}"'
           }
         ]
       }
@@ -99,11 +101,11 @@ const CLAUDE_HOOKS_TEMPLATE = {
         hooks: [
           {
             type: 'command',
-            command: 'node -e "const fs=require(\'fs\'),os=require(\'os\'),path=require(\'path\'),{execFileSync}=require(\'child_process\');const l=[\'okf-lint/scripts/lint.js\',\'.agents/skills/okf-lint/scripts/lint.js\',path.join(os.homedir(),\'.claude\',\'skills\',\'okf-lint\',\'scripts\',\'lint.js\'),path.join(os.homedir(),\'.agents\',\'skills\',\'okf-lint\',\'scripts\',\'lint.js\')].find(f=>fs.existsSync(f));if(!l||(!fs.existsSync(\'docs/okf\')&&!fs.existsSync(\'okf\')))process.exit(0);try{const j=JSON.parse(execFileSync(process.execPath,[l,\'--drift\',\'--json\'],{encoding:\'utf8\'}));if((j.errors&&j.errors.length)||(j.warnings&&j.warnings.length)){console.error(\'[OKF Stop Gate] Drift/lint warnings remain (\'+(j.errors.length)+\' errors, \'+(j.warnings.length)+\' warnings). Update concepts and run okf-maintain.\');process.exit(2);}}catch(e){console.error(\'[OKF Stop Gate] okf-lint failed; fix errors before finishing.\');process.exit(2);}"'
+            command: 'node -e "const fs=require(\'fs\'),os=require(\'os\'),path=require(\'path\');const raw=fs.readFileSync(0,\'utf8\');let cwd=process.cwd();try{const j=JSON.parse(raw);if(j.cwd)cwd=j.cwd;}catch(e){}const g=[path.join(cwd,\'okf-maintain\',\'scripts\',\'lib\',\'hook-stop-gate.js\'),path.join(cwd,\'.agents\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-stop-gate.js\'),process.env.CLAUDE_CONFIG_DIR&&path.join(process.env.CLAUDE_CONFIG_DIR,\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-stop-gate.js\'),path.join(os.homedir(),\'.claude\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-stop-gate.js\'),path.join(os.homedir(),\'.agents\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-stop-gate.js\')].filter(Boolean).find(f=>fs.existsSync(f));if(!g)process.exit(0);require(g).runStopGateCli(\'claude\',raw);"'
           },
           {
             type: 'command',
-            command: 'node -e "const fs=require(\'fs\'),os=require(\'os\'),path=require(\'path\'),{execFileSync}=require(\'child_process\');const lr=[\'okf-learn/scripts/learn.js\',\'.agents/skills/okf-learn/scripts/learn.js\',path.join(os.homedir(),\'.claude\',\'skills\',\'okf-learn\',\'scripts\',\'learn.js\'),path.join(os.homedir(),\'.agents\',\'skills\',\'okf-learn\',\'scripts\',\'learn.js\')].find(f=>fs.existsSync(f));if(!lr)process.exit(0);try{execFileSync(process.execPath,[lr,\'--index-corpus\',\'--quiet\'],{stdio:\'ignore\',timeout:8000});}catch(e){}process.exit(0);"'
+            command: 'node -e "const fs=require(\'fs\'),os=require(\'os\'),path=require(\'path\'),{execFileSync}=require(\'child_process\');const lr=[\'okf-learn/scripts/learn.js\',\'.agents/skills/okf-learn/scripts/learn.js\',process.env.CLAUDE_CONFIG_DIR&&path.join(process.env.CLAUDE_CONFIG_DIR,\'skills\',\'okf-learn\',\'scripts\',\'learn.js\'),path.join(os.homedir(),\'.claude\',\'skills\',\'okf-learn\',\'scripts\',\'learn.js\'),path.join(os.homedir(),\'.agents\',\'skills\',\'okf-learn\',\'scripts\',\'learn.js\')].filter(Boolean).find(f=>fs.existsSync(f));if(!lr)process.exit(0);try{execFileSync(process.execPath,[lr,\'--index-corpus\',\'--quiet\'],{stdio:\'ignore\',timeout:8000});}catch(e){}process.exit(0);"'
           }
         ]
       }
@@ -127,7 +129,7 @@ const ANTIGRAVITY_HOOKS_TEMPLATE = {
     Stop: [
       {
         type: 'command',
-        command: 'node -e "const fs=require(\'fs\'),os=require(\'os\'),path=require(\'path\'),{execFileSync}=require(\'child_process\');const raw=fs.readFileSync(0,\'utf8\');let cwd=process.cwd(),cont=false;try{const j=JSON.parse(raw);if(j.cwd)cwd=j.cwd;cont=Boolean(j.continuationActive);}catch(e){}if(cont){process.stdout.write(\'{}\');process.exit(0);}const l=[path.join(cwd,\'okf-lint\',\'scripts\',\'lint.js\'),path.join(cwd,\'.agents\',\'skills\',\'okf-lint\',\'scripts\',\'lint.js\'),path.join(os.homedir(),\'.gemini\',\'config\',\'skills\',\'okf-lint\',\'scripts\',\'lint.js\'),path.join(os.homedir(),\'.agents\',\'skills\',\'okf-lint\',\'scripts\',\'lint.js\')].find(f=>fs.existsSync(f));if(!l||(!fs.existsSync(path.join(cwd,\'docs\',\'okf\'))&&!fs.existsSync(path.join(cwd,\'okf\')))){process.stdout.write(\'{}\');process.exit(0);}try{const j=JSON.parse(execFileSync(process.execPath,[l,\'--drift\',\'--json\'],{cwd,encoding:\'utf8\'}));if((j.errors&&j.errors.length)||(j.warnings&&j.warnings.length)){process.stdout.write(JSON.stringify({decision:\'continue\',reason:\'[OKF Stop Gate] Drift/lint warnings remain (\'+((j.errors&&j.errors.length)||0)+\' errors, \'+((j.warnings&&j.warnings.length)||0)+\' warnings). Update concepts and run okf-maintain.\'}));process.exit(0);}process.stdout.write(\'{}\');}catch(e){process.stdout.write(JSON.stringify({decision:\'continue\',reason:\'[OKF Stop Gate] okf-lint failed; fix errors before finishing.\'}));}"'
+        command: 'node -e "const fs=require(\'fs\'),os=require(\'os\'),path=require(\'path\');const raw=fs.readFileSync(0,\'utf8\');let cwd=process.cwd();try{const j=JSON.parse(raw);if(j.cwd)cwd=j.cwd;}catch(e){}const g=[path.join(cwd,\'okf-maintain\',\'scripts\',\'lib\',\'hook-stop-gate.js\'),path.join(cwd,\'.agents\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-stop-gate.js\'),path.join(os.homedir(),\'.gemini\',\'config\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-stop-gate.js\'),path.join(os.homedir(),\'.agents\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-stop-gate.js\')].find(f=>fs.existsSync(f));if(!g){process.stdout.write(\'{}\');process.exit(0);}require(g).runStopGateCli(\'antigravity\',raw);"'
       },
       {
         type: 'command',
@@ -165,8 +167,11 @@ function isOkfCommand(cmd) {
   if (typeof cmd !== 'string') return false;
   return (
     cmd.includes('okf-query/scripts/query.js') ||
+    cmd.includes("'okf-query','scripts','query.js'") ||
     cmd.includes('[OKF Stop Gate]') ||
-    cmd.includes('okf-learn/scripts/learn.js')
+    cmd.includes('hook-stop-gate.js') ||
+    cmd.includes('okf-learn/scripts/learn.js') ||
+    cmd.includes("'okf-learn','scripts','learn.js'")
   );
 }
 
@@ -318,9 +323,9 @@ function mergeClaudeSettingsHooks(existingObj, templateObj = CLAUDE_HOOKS_TEMPLA
   return { merged: base, changed, action };
 }
 
-function installClaudeHooks({ workspaceRoot, scope = 'project', homeDir = os.homedir(), checkOnly = false }) {
+function installClaudeHooks({ workspaceRoot, scope = 'project', homeDir = os.homedir(), claudeConfigDir = null, checkOnly = false }) {
   const destPath = scope === 'user'
-    ? path.join(homeDir, '.claude', 'settings.json')
+    ? path.join(claudeConfigDir ? path.resolve(claudeConfigDir) : path.join(homeDir, '.claude'), 'settings.json')
     : path.join(workspaceRoot, '.claude', 'settings.json');
   const existing = readExistingJsonObject(destPath);
   const { merged, changed, action } = mergeClaudeSettingsHooks(existing, CLAUDE_HOOKS_TEMPLATE);
@@ -386,13 +391,19 @@ function installHooks({
   workspaceRoot,
   targets = SUPPORTED_HOOK_TARGETS,
   scope = 'project',
-  homeDir = os.homedir(),
+  homeDir,
+  claudeConfigDir,
   checkOnly = false,
   force = false
 }) {
   if (scope !== 'project' && scope !== 'user') {
     throw new Error(`Invalid hook scope '${scope}'. Expected 'project' or 'user'.`);
   }
+  const hasExplicitHome = homeDir !== undefined;
+  const resolvedHomeDir = hasExplicitHome ? homeDir : os.homedir();
+  const resolvedClaudeConfigDir = claudeConfigDir !== undefined
+    ? (claudeConfigDir || null)
+    : (hasExplicitHome ? null : (process.env.CLAUDE_CONFIG_DIR || null));
   const normalizedTargets = parseHookTargets(targets);
   const results = [];
 
@@ -400,9 +411,15 @@ function installHooks({
     if (target === 'git') {
       results.push(installGitHook({ workspaceRoot, checkOnly, force }));
     } else if (target === 'claude') {
-      results.push(installClaudeHooks({ workspaceRoot, scope, homeDir, checkOnly }));
+      results.push(installClaudeHooks({
+        workspaceRoot,
+        scope,
+        homeDir: resolvedHomeDir,
+        claudeConfigDir: resolvedClaudeConfigDir,
+        checkOnly
+      }));
     } else if (target === 'antigravity') {
-      results.push(installAntigravityHooks({ workspaceRoot, scope, homeDir, checkOnly }));
+      results.push(installAntigravityHooks({ workspaceRoot, scope, homeDir: resolvedHomeDir, checkOnly }));
     }
   }
 

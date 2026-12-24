@@ -437,10 +437,13 @@ function evaluateSkillsPerformance(options = {}) {
     });
   }
   if (conversation.found && conversation.gateCompliance.scorePercent < 100) {
+    const isManualRescue = conversation.gateCompliance.manualMaintainInvoked && !conversation.gateCompliance.preCompletionMaintain;
     recommendations.push({
       priority: 'HIGH',
       category: 'gate-compliance',
-      message: `OKF Steering Gate compliance was ${conversation.gateCompliance.scorePercent}%. Ensure pre-edit lint --drift, pre-work query, concept citations, and pre-completion maintain run when modifying code.`
+      message: isManualRescue
+        ? `OKF Steering Gate compliance was ${conversation.gateCompliance.scorePercent}% because /okf-maintain had to be manually invoked by the user after prior work. Run okf-maintain proactively before reporting completion (including after live troubleshooting/ops or durable findings).`
+        : `OKF Steering Gate compliance was ${conversation.gateCompliance.scorePercent}%. Ensure pre-edit lint --drift, pre-work query, concept citations, and pre-completion maintain run when modifying code.`
     });
   }
   if (recommendations.length === 0) {
@@ -965,7 +968,7 @@ function main() {
     console.log(`  - Session-start lint --drift:   ${c.gateCompliance.sessionStartLint ? 'PASS' : 'MISS'}`);
     console.log(`  - Pre-work okf-query calls:     ${c.gateCompliance.preWorkQueries > 0 ? `PASS (${c.gateCompliance.preWorkQueries} calls)` : 'MISS'}`);
     console.log(`  - OKF Check citations:          ${c.gateCompliance.conceptCitations > 0 ? `PASS (${c.gateCompliance.conceptCitations} turns)` : 'MISS'}`);
-    console.log(`  - Pre-completion okf-maintain:  ${c.gateCompliance.preCompletionMaintain ? 'PASS' : 'MISS'}`);
+    console.log(`  - Pre-completion okf-maintain:  ${c.gateCompliance.preCompletionMaintain ? 'PASS' : (c.gateCompliance.manualMaintainInvoked ? 'MISS (manual user /okf-maintain rescue)' : 'MISS')}`);
     console.log('----------------------------------------------------------');
     console.log('Transcript Friction:');
     console.log(`  - Query misses:                 ${c.friction.queryMisses.length}${c.friction.queryMisses.length ? ` (${c.friction.queryMisses.map(m => m.missedTarget).join(', ')})` : ''}`);

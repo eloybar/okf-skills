@@ -3,6 +3,14 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-24
+- `okf-maintain`: timestamps (1, --ack-no-doc-change: Update Turn-1 test fixture citation string): concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (2, --ack-no-doc-change: Match comma-joined query.js/learn.js paths in isOkfCommand and isolate manual rescue test gate): concepts/okf-maintain-skill.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (7, --ack-no-doc-change: Steering v1.10.0, hook-stop-gate, and okf-learn updates documented in primary skill concepts): concepts/interactive-simulator.md, concepts/okf-efficacy-engine.md, concepts/okf-prune-skill.md, concepts/okf-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
+- `okf-maintain`: steering `AGENTS.md` -> v1.10.0; timestamps (5): concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-skill.md.
+- Hardened operational-session reliability across steering, hooks, and `okf-learn`:
+  - Bumped canonical steering template (`okf-maintain/scripts/lib/steering.js`) to `v1.10.0`, broadening Pre-Work and Pre-Completion gates to explicitly cover live troubleshooting, device/server operations, multi-bundle upkeep, and durable root-cause findings even with 0 local repo edits.
+  - Added `okf-maintain/scripts/lib/hook-stop-gate.js` and updated `hooks-installer.js` + `templates/hooks/` to honor `$CLAUDE_CONFIG_DIR`, guard `stop_hook_active`/`continuationActive` loops, exempt outdated steering notices awaiting user approval, resolve ancestor OKF bundles, and nudge when operational/troubleshooting shell commands run without updating the bundle.
+  - Sharpened `okf-learn` with `isManualMaintainUserTurn` / `manualMaintainInvoked` (flagging post-work manual `/okf-maintain` rescues as `MISS` instead of auto-passing), omission/manual-intervention `userCorrections` patterns, and `WAREHOUSE_ANALYZER_VERSION = '1.0.2'`, plus sanitized eval cases and regression tests.
 - `okf-maintain`: timestamps (1): concepts/okf-learn-skill.md.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Guard Turn-1 initial prompts from userCorrections and trim okf-learn-skill.md below 12KB): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (1): concepts/okf-learn-skill.md.

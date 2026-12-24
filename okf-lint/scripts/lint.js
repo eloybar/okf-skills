@@ -468,7 +468,7 @@ async function main() {
 
   const results = scanAndLint(bundleRoot, bundleRoot, workspaceRoot, checkDrift, strictLinks);
 
-  const TARGET_STEERING_VERSION = '1.9.3';
+  const TARGET_STEERING_VERSION = '1.10.0';
   results.warnings.push(...auditSteeringNotices(workspaceRoot, TARGET_STEERING_VERSION));
 
   const durationMs = Date.now() - startTime;

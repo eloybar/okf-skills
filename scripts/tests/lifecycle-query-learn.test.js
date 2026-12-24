@@ -2499,6 +2499,95 @@ test('OKF lifecycle query, telemetry & learn (Steps 21-23): ranking, budgeting, 
   );
   assert.equal(invGitCalls.filter(a => a.includes('ls-tree')).length, 3);
 
+  // Step 33: Verify steering v1.10.0 ops wording, omission userCorrections, and manual /okf-maintain rescue detection
+  assert.equal(STEERING_VERSION, '1.10.0', 'STEERING_VERSION must be bumped to 1.10.0');
+  const renderedSteering = maintainMod.buildSteeringDirectivesBlock('docs/okf', STEERING_VERSION, '');
+  assert.ok(
+    renderedSteering.includes('live troubleshooting/device/server operations') &&
+      renderedSteering.includes('0 local repo files were edited'),
+    'Steering v1.10.0 must cover live troubleshooting/device/server ops even with 0 local edits'
+  );
+
+  const learnMod33 = require(scripts.learn);
+  assert.equal(
+    learnMod33.isUserCorrectionTurn('Why was the bundle not maintained automatically and I had to explicitly call okf-maintain?'),
+    true,
+    'isUserCorrectionTurn must detect manual-intervention complaints'
+  );
+  assert.equal(
+    learnMod33.isUserCorrectionTurn("Why didn't you update the gateway concept before reporting complete?"),
+    true,
+    'isUserCorrectionTurn must detect omission complaints ("why didn\'t you")'
+  );
+  assert.equal(
+    learnMod33.isUserCorrectionTurn('Why is the response cache not enabled in local dev?'),
+    false,
+    'isUserCorrectionTurn must ignore present-tense factual "why is ... not" questions'
+  );
+
+  const manualRescuePath = path.join(tempDir, '00000000-0000-4000-8000-000000000033.jsonl');
+  fs.writeFileSync(
+    manualRescuePath,
+    [
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T10:00:00Z', message: { content: 'Investigate gateway logs on staging' } }),
+      JSON.stringify({
+        type: 'assistant',
+        timestamp: '2026-12-24T10:00:05Z',
+        message: {
+          id: 'msg_1',
+          content: [
+            { type: 'tool_use', name: 'Bash', input: { command: 'node okf-lint/scripts/lint.js --drift' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'node okf-query/scripts/query.js --search gateway' } },
+            { type: 'text', text: 'OKF Check: docs/okf/concepts/gateway.md. Found the timeout issue.' }
+          ]
+        }
+      }),
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T10:01:00Z', message: { content: '<command-message>okf-maintain</command-message>\n<command-name>/okf-maintain</command-name>' } }),
+      JSON.stringify({ type: 'user', isMeta: true, timestamp: '2026-12-24T10:01:00Z', message: { content: 'Base directory for this skill: /home/jdoe/.claude/skills/okf-maintain' } }),
+      JSON.stringify({
+        type: 'assistant',
+        timestamp: '2026-12-24T10:01:05Z',
+        message: {
+          id: 'msg_2',
+          content: [{ type: 'tool_use', name: 'Bash', input: { command: 'node okf-maintain/scripts/maintain.js' } }]
+        }
+      }),
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T10:02:00Z', message: { content: 'Why was the bundle not maintained automatically and I had to explicitly call okf-maintain?' } })
+    ].join('\n') + '\n',
+    'utf8'
+  );
+  const rescueEval = learnMod33.analyzeSingleTranscript(manualRescuePath, '00000000-0000-4000-8000-000000000033');
+  assert.equal(rescueEval.conversation.gateCompliance.manualMaintainInvoked, true, 'Manual /okf-maintain after prior work must set manualMaintainInvoked');
+  assert.equal(rescueEval.conversation.gateCompliance.preCompletionMaintain, false, 'Manual user rescue must not pass preCompletionMaintain');
+  assert.equal(rescueEval.conversation.gateCompliance.scorePercent, 75, 'Manual rescue session with other gates passed must score 75%');
+  assert.equal(rescueEval.userCorrections.length, 1, 'Manual-intervention turn must be recorded in userCorrections');
+
+  const turn1MaintainPath = path.join(tempDir, '00000000-0000-4000-8000-000000000034.jsonl');
+  fs.writeFileSync(
+    turn1MaintainPath,
+    [
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T11:00:00Z', message: { content: '<command-message>okf-maintain</command-message>\n<command-name>/okf-maintain</command-name>' } }),
+      JSON.stringify({
+        type: 'assistant',
+        timestamp: '2026-12-24T11:00:05Z',
+        message: {
+          id: 'msg_10',
+          content: [
+            { type: 'tool_use', name: 'Bash', input: { command: 'node okf-query/scripts/query.js --search gateway' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'node okf-lint/scripts/lint.js --drift' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'node okf-maintain/scripts/maintain.js' } },
+            { type: 'text', text: 'OKF Check: docs/okf/concepts/gateway.md. Bundle maintained.' }
+          ]
+        }
+      })
+    ].join('\n') + '\n',
+    'utf8'
+  );
+  const turn1Eval = learnMod33.analyzeSingleTranscript(turn1MaintainPath, '00000000-0000-4000-8000-000000000034');
+  assert.equal(turn1Eval.conversation.gateCompliance.manualMaintainInvoked, false, 'Turn-1 dedicated /okf-maintain session must not flag manualMaintainInvoked');
+  assert.equal(turn1Eval.conversation.gateCompliance.preCompletionMaintain, true, 'Turn-1 dedicated /okf-maintain session must satisfy preCompletionMaintain');
+  assert.equal(turn1Eval.conversation.gateCompliance.scorePercent, 100);
+
   } finally {
     cleanupDir(tempDir);
   }

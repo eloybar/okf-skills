@@ -4,7 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const WAREHOUSE_ANALYZER_VERSION = '1.0.1';
+const WAREHOUSE_ANALYZER_VERSION = '1.0.2';
 
 function resolveWarehouseDir(args = []) {
   const idx = args.indexOf('--warehouse');

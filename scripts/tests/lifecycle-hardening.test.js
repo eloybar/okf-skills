@@ -400,7 +400,7 @@ test('okf-maintain --install-hooks installs idempotently, preserves custom confi
       '.githooks'
     );
 
-    // 6. User scope targets homeDir cleanly
+    // 6. User scope targets homeDir cleanly (and respects explicit claudeConfigDir / CLAUDE_CONFIG_DIR)
     const { installHooks } = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hooks-installer.js'));
     const userRes = installHooks({
       workspaceRoot: tmp,
@@ -411,8 +411,178 @@ test('okf-maintain --install-hooks installs idempotently, preserves custom confi
     assert.equal(userRes.success, true);
     assert.equal(fs.existsSync(path.join(tmpHome, '.claude', 'settings.json')), true);
     assert.equal(fs.existsSync(path.join(tmpHome, '.gemini', 'config', 'hooks.json')), true);
+
+    const customProfileDir = path.join(tmpHome, '.claude-work');
+    const profileRes = installHooks({
+      workspaceRoot: tmp,
+      targets: ['claude'],
+      scope: 'user',
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir
+    });
+    assert.equal(profileRes.success, true);
+    assert.equal(profileRes.results[0].path, path.join(customProfileDir, 'settings.json'));
+    assert.equal(fs.existsSync(path.join(customProfileDir, 'settings.json')), true);
+
+    const cliProfileDir = path.join(tmpHome, '.claude-enterprise');
+    const cliProfileRes = JSON.parse(
+      execFileSync(process.execPath, [SCRIPTS.maintain, '--install-hooks', 'claude', '--scope', 'user', '--json'], {
+        cwd: tmp,
+        encoding: 'utf8',
+        env: { ...process.env, CLAUDE_CONFIG_DIR: cliProfileDir }
+      })
+    );
+    assert.equal(cliProfileRes.success, true);
+    assert.equal(cliProfileRes.results[0].path, path.join(cliProfileDir, 'settings.json'));
+    assert.equal(fs.existsSync(path.join(cliProfileDir, 'settings.json')), true);
+
+    // 7. Legacy inline [OKF Stop Gate] hook upgrades in place without duplicates
+    const legacyClaudePath = path.join(tmp, '.claude', 'settings.json');
+    fs.writeFileSync(
+      legacyClaudePath,
+      JSON.stringify({
+        hooks: {
+          Stop: [
+            {
+              hooks: [
+                { type: 'command', command: "node -e \"console.error('[OKF Stop Gate] legacy');process.exit(2);\"" }
+              ]
+            }
+          ]
+        }
+      }, null, 2),
+      'utf8'
+    );
+    const upgradeRes = installHooks({ workspaceRoot: tmp, targets: ['claude'], scope: 'project' });
+    assert.equal(upgradeRes.results[0].status, 'updated');
+    const upgradedClaude = JSON.parse(fs.readFileSync(legacyClaudePath, 'utf8'));
+    assert.equal(upgradedClaude.hooks.Stop.length, 1, 'Upgraded legacy Stop hook must not duplicate');
+    assert.ok(upgradedClaude.hooks.Stop[0].hooks[0].command.includes('hook-stop-gate.js'));
   } finally {
     cleanupDir(tmp);
     cleanupDir(tmpHome);
+  }
+});
+
+test('hook-stop-gate exempts steering notices, guards stop loops, resolves ancestor bundles, and nudges unmaintained ops turns', () => {
+  const tmp = createTempDir('okf-stop-gate-');
+  try {
+    initGitRepo(tmp, 'main');
+    const bundleRoot = path.join(tmp, 'docs', 'okf');
+    const nestedDir = path.join(tmp, 'services', 'gateway');
+    fs.mkdirSync(path.join(bundleRoot, 'concepts'), { recursive: true });
+    fs.mkdirSync(nestedDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(bundleRoot, 'index.md'),
+      '---\nokf_version: 0.2\n---\n\n# Index\n\n## Concepts\n- [Gateway](concepts/gateway.md)\n',
+      'utf8'
+    );
+    fs.writeFileSync(path.join(bundleRoot, 'log.md'), '# Change Log\n', 'utf8');
+    fs.writeFileSync(
+      path.join(bundleRoot, 'concepts', 'gateway.md'),
+      '---\ntype: Service\ntitle: Gateway\ndescription: API gateway.\nresource: services/gateway/index.js\ngenerated:\n  by: human:jdoe\n  at: 2026-12-20T00:00:00Z\n---\n\n# Gateway\n',
+      'utf8'
+    );
+    fs.writeFileSync(path.join(nestedDir, 'index.js'), 'module.exports = {};\n', 'utf8');
+    // Outdated steering file (must NOT block Stop gate!)
+    fs.writeFileSync(
+      path.join(tmp, 'CLAUDE.md'),
+      '# Acme App\n\n## Knowledge Bundle / OKF\nOld notice.\n\n<!-- okf-steering-version: 1.7.0 -->\n',
+      'utf8'
+    );
+    execFileSync('git', ['add', '.'], { cwd: tmp, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: tmp, stdio: 'ignore' });
+
+    const stopGate = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hook-stop-gate.js'));
+
+    // 1. Ancestor bundle lookup from nested directory
+    const found = stopGate.findClosestOkfBundle(nestedDir);
+    assert.ok(found, 'Must resolve ancestor docs/okf bundle');
+    assert.equal(path.resolve(found.bundleDir), path.resolve(bundleRoot));
+    assert.equal(path.resolve(found.workspaceRoot), path.resolve(tmp));
+
+    // 2. Outdated steering warning alone does NOT block Claude or Antigravity
+    assert.equal(stopGate.evaluateStopGate({ runtime: 'claude', payload: { cwd: nestedDir } }).block, false);
+    assert.equal(stopGate.evaluateStopGate({ runtime: 'antigravity', payload: { cwd: nestedDir } }).block, false);
+
+    // 3. Transcript with remote ops command and no OKF update nudges
+    const opsTranscript = path.join(tmp, 'ops-session.jsonl');
+    fs.writeFileSync(
+      opsTranscript,
+      [
+        JSON.stringify({ type: 'user', message: { content: 'Check the gateway daemon status' } }),
+        JSON.stringify({
+          type: 'assistant',
+          message: {
+            content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ssh ops@192.0.2.10 "systemctl status gateway"' } }]
+          }
+        })
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    const opsBlock = stopGate.evaluateStopGate({
+      runtime: 'claude',
+      payload: { cwd: tmp, transcript_path: opsTranscript }
+    });
+    assert.equal(opsBlock.block, true, 'Unmaintained remote/ops command must nudge Stop gate');
+
+    // 4. Loop guards always allow exit
+    assert.equal(
+      stopGate.evaluateStopGate({ runtime: 'claude', payload: { cwd: tmp, transcript_path: opsTranscript, stop_hook_active: true } }).block,
+      false
+    );
+    assert.equal(
+      stopGate.evaluateStopGate({ runtime: 'antigravity', payload: { cwd: tmp, transcript_path: opsTranscript, continuationActive: true } }).block,
+      false
+    );
+
+    // 5. Updating okf/ or running maintain.js clears the ops nudge
+    const maintainedTranscript = path.join(tmp, 'ops-maintained.jsonl');
+    fs.writeFileSync(
+      maintainedTranscript,
+      [
+        JSON.stringify({ type: 'user', message: { content: 'Check the gateway daemon status' } }),
+        JSON.stringify({
+          type: 'assistant',
+          message: {
+            content: [
+              { type: 'tool_use', name: 'Bash', input: { command: 'ssh ops@192.0.2.10 "systemctl status gateway"' } },
+              { type: 'tool_use', name: 'Edit', input: { file_path: path.join(bundleRoot, 'concepts', 'gateway.md') } }
+            ]
+          }
+        })
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    assert.equal(
+      stopGate.evaluateStopGate({ runtime: 'claude', payload: { cwd: tmp, transcript_path: maintainedTranscript } }).block,
+      false
+    );
+
+    // 6. Simple 1-command Q&A turn does not nudge
+    const qaTranscript = path.join(tmp, 'qa-session.jsonl');
+    fs.writeFileSync(
+      qaTranscript,
+      [
+        JSON.stringify({ type: 'user', message: { content: 'List JS files' } }),
+        JSON.stringify({
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls services/gateway' } }] }
+        })
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    assert.equal(
+      stopGate.inspectCurrentTurnForUnmaintainedOps(qaTranscript).shouldNudge,
+      false
+    );
+
+    // 7. Real code drift DOES block even when steering notice is also present
+    fs.writeFileSync(path.join(nestedDir, 'index.js'), 'module.exports = { changed: true };\n', 'utf8');
+    const driftBlock = stopGate.evaluateStopGate({ runtime: 'claude', payload: { cwd: tmp } });
+    assert.equal(driftBlock.block, true, 'Real drift warnings must block Stop gate');
+    assert.ok(driftBlock.reason.includes('1 warning(s)'), `Unexpected drift reason: ${driftBlock.reason}`);
+  } finally {
+    cleanupDir(tmp);
   }
 });

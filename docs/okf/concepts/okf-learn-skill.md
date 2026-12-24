@@ -7,7 +7,7 @@ status: stable
 tags: [self-improvement, telemetry, evaluation, learning]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-24T10:39:00.828Z
+  at: 2026-12-24T13:01:41.536Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -25,10 +25,10 @@ Orchestrated by [`okf-learn/scripts/learn.js`](/okf-learn/scripts/learn.js) with
 - `okf-core.js` — synced byte-for-byte from `scripts/lib/okf-core.js` (frontmatter & telemetry).
 - `transcript-discovery.js` — multi-runtime discovery across Antigravity (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`) and Claude Code (`~/.claude/projects/`, `~/.claude-*/projects/`, `$CLAUDE_CONFIG_DIR/projects/`), ranking by `lastActivityMs` and skipping meta/subagent/aborted/pre-reset transcripts.
 - `transcript-analyzer.js` — parses Antigravity and Claude Code formats (deduplicating `message.usage` by `message.id`, counting only `user`/`assistant` records toward `stepCount`), computes gate compliance, friction, and efficacy proxies.
-- `transcript-helpers.js` — `sanitizeUserTurnText`, `isUserCorrectionTurn`, `hasConceptCitation` (excludes `docs/okf/log.md` and `docs/okf/SKILL.md`), `isOkfBundleReadPath`, `countCommandPreWorkQueries`, `measureOkfContextBlockBytes`, `collectWorkspaceConceptHints`, and `filterRawLinesAfterReset`.
+- `transcript-helpers.js` — `sanitizeUserTurnText`, `isUserCorrectionTurn`, `isManualMaintainUserTurn`, `hasConceptCitation` (excludes `docs/okf/log.md` and `docs/okf/SKILL.md`), `isOkfBundleReadPath`, `countCommandPreWorkQueries`, `measureOkfContextBlockBytes`, `collectWorkspaceConceptHints`, and `filterRawLinesAfterReset`.
 - `shell-classifier.js` — `isPureOkfShellCommand` rejects unquoted pipes (`|`) and file redirections (`>`/`>>`) while allowing benign stderr redirects (`2>&1`, `2>/dev/null`, `2>$null`, `*>$null`), and handles PowerShell `if ($LASTEXITCODE ...)` blocks.
 - `bundle-remediation.js` — `--bind` source-binding auto-remediation preserving CRLF/LF.
-- `corpus-warehouse.js` (`WAREHOUSE_ANALYZER_VERSION = '1.0.1'`), `judge-pipeline.js`, `convergence-engine.js`, `eval-miner.js` — documented in [OKF Efficacy & Convergence Engine](/concepts/okf-efficacy-engine.md).
+- `corpus-warehouse.js` (`WAREHOUSE_ANALYZER_VERSION = '1.0.2'`), `judge-pipeline.js`, `convergence-engine.js`, `eval-miner.js` — documented in [OKF Efficacy & Convergence Engine](/concepts/okf-efficacy-engine.md).
 
 # CLI Modes
 - **Audit (`node okf-learn/scripts/learn.js [<id> | --latest] [--recent [N]] [--workspace <path> | --all-workspaces] [--exclude <id>] [--brain-dir <path>] [--json]`)**:
@@ -40,12 +40,12 @@ Orchestrated by [`okf-learn/scripts/learn.js`](/okf-learn/scripts/learn.js) with
 - **Reset (`--clear-notes | --reset`)**: `--clear-notes` empties `skill-learnings.jsonl`; `--reset` archives non-empty active logs to `*.prev.jsonl`, clears them, and advances `resetAt` in `~/.okf/learn-state.json` (overridable via `OKF_LEARN_STATE_PATH` or `--state`) without touching `warehouse/telemetry-archive.jsonl`.
 
 # Signals & Guardrails
-- **Gate Compliance**: Scores `sessionStartLint`, `preWorkQueries` (`query.js`, `wayfinder_taxonomy.js`, bundle reads, non-mutating `cd .../okf` shell reads), `conceptCitations` (including ancestor bundles up to 5 levels up), and `preCompletionMaintain` across `Bash`/`run_command` and Windows `PowerShell`/`pwsh`. Read-only Q&A sessions auto-satisfy `sessionStartLint` and `preCompletionMaintain`; post-`resetAt` slices carry forward pre-reset queries/citations.
+- **Gate Compliance**: Scores `sessionStartLint`, `preWorkQueries` (`query.js`, `wayfinder_taxonomy.js`, bundle reads, non-mutating `cd .../okf` shell reads), `conceptCitations` (including ancestor bundles up to 5 levels up), and `preCompletionMaintain` (`manualMaintainInvoked` flags post-work user `/okf-maintain` rescues as `MISS` at 75%, while Turn-1 `/okf-maintain` sessions and pure read-only Q&A still pass) across `Bash`/`run_command` and Windows `PowerShell`/`pwsh`. Post-`resetAt` slices carry forward pre-reset queries/citations.
 - **Quantitative Friction**:
   - `queryMisses` (`file` vs. `search`, excluding hygiene dotfiles, steering files, planning/scratch dirs via `isRootHygieneQueryTarget`, and misses resolved by `isQueryMissResolvedInBundle`).
   - `fallbacksUsed`, `contextBloat` (`>40 KB` per individual `OKF CONTEXT BLOCK`), `truncatedQueries` (`9.5 KB–40 KB` Antigravity truncated blocks), `slowCommands` (pure-OKF backgrounded calls only), and `toolErrors` (ignoring cancelled prompts).
   - Passive telemetry tracks `queryMisses`, `fallbacksUsed`, `contextBloats`, `slowRuns`, and `driftGuardBlocks` (`blockedCount`), synthesizing prioritized `HIGH`/`MED`/`LOW` recommendations (annotating external-workspace misses with `[in <workspace>]`).
 - **Qualitative Learning Signals**:
-  - `userCorrections`: strips synthetic/meta records, pasted logs, code fences, `/okf-*` commands, numbered `yes`/`no` answers, elliptical `"don't."` replies, and benign phrasing (`"should be fine"`, `"don't forget"`, `"I don't have it"`), while catching regressions (`"no longer"`, `"Actually,"`/`"Wait,"`/`"Hold on,"` corrections, `"rather than"`, `"please undo/revert"`, `"you missed"`, `"that broke"`, `"why did you ... instead of"`, `"why was it missed"`). Guarded by `hasAssistantTurn || conversation.userTurnCount > 1 || Boolean(resetAtMs)` in `transcript-analyzer.js` so Turn-1 initial bug reports are never misclassified as corrections.
+  - `userCorrections`: strips synthetic/meta records, pasted logs, code fences, `/okf-*` commands, numbered `yes`/`no` answers, elliptical `"don't."` replies, and benign phrasing (`"should be fine"`, `"don't forget"`, `"I don't have it"`), while catching regressions (`"no longer"`, `"Actually,"`/`"Wait,"`/`"Hold on,"` corrections, `"rather than"`, `"please undo/revert"`, `"you missed"`, `"that broke"`, `"why did you ... instead of"`, `"why was it missed"`), and omission/manual-intervention complaints (`"why didn't you"`, `"why wasn't"`, `"why was ... not"`, `"had to manually/explicitly call"`, `"why did I have to"`). Guarded by `hasAssistantTurn || conversation.userTurnCount > 1 || Boolean(resetAtMs)` in `transcript-analyzer.js` so Turn-1 initial bug reports are never misclassified as corrections.
   - `oversizedConcepts`: flags active bundle concepts with body `> 12 KB`.
 - **Mandatory Fixture Sanitization**: Anonymize all real project names, usernames, LAN IPs, drive URIs, and session UUIDs before adding fixtures, concepts, or `log.md` entries (`verifyPublicRepoSanitization` in [Skill Lifecycle & Documentation Synchronization Playbook](/concepts/skill-catalog-sync.md)).

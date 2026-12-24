@@ -7,6 +7,7 @@ const {
   isSyntheticUserTurn,
   sanitizeUserTurnText,
   isUserCorrectionTurn,
+  isManualMaintainUserTurn,
   extractSearchQueryFromCommand,
   createConceptHintCollector,
   createWorkspacePreInferrer,
@@ -64,6 +65,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
       preWorkQueries: 0,
       conceptCitations: 0,
       preCompletionMaintain: false,
+      manualMaintainInvoked: false,
       scorePercent: 0
     },
     friction: {
@@ -110,6 +112,9 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
   let hasFileModifications = false;
   let rawObservedLint = false;
   let rawObservedMaintain = false;
+  let proactiveMaintainObserved = false;
+  let manualMaintainInvoked = false;
+  let currentTurnIsManualMaintain = false;
   const modifiedFilesSet = new Set();
   const previouslyEditedFiles = new Set();
   let lastHadError = false;
@@ -330,9 +335,12 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
               }
               conversation.gateCompliance.preWorkQueries += countCommandPreWorkQueries(cmd);
               if (/maintain\.js\b/.test(cmd)) {
-                conversation.gateCompliance.preCompletionMaintain = true;
                 rawObservedMaintain = true;
                 hasFileModifications = true;
+                if (!currentTurnIsManualMaintain) {
+                  proactiveMaintainObserved = true;
+                  conversation.gateCompliance.preCompletionMaintain = true;
+                }
               }
               if (/\b(?:prune|upgrade)\.js\b|\blearn\.js\b[^\r\n]*--bind\b|\bgit\s+(?:commit|merge|cherry-pick|revert)\b|\bsed\s+-i\b|\btee\s+|\bSet-Content\b|\bOut-File\b|\bAdd-Content\b/i.test(cmd)) {
                 hasFileModifications = true;
@@ -419,6 +427,12 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
             if (cleanedText || hasSlashCmd) {
               conversation.userTurnCount++;
             }
+            if (isManualMaintainUserTurn(rawUserText) && hasAssistantTurn) {
+              currentTurnIsManualMaintain = true;
+              if (!proactiveMaintainObserved) manualMaintainInvoked = true;
+            } else {
+              currentTurnIsManualMaintain = false;
+            }
             if ((hasAssistantTurn || conversation.userTurnCount > 1 || Boolean(resetAtMs)) && isUserCorrectionTurn(cleanedText)) {
               userCorrections.push({
                 step: stepNum,
@@ -445,6 +459,12 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
         const rawUserText = (rawReqMatch ? rawReqMatch[1] : String(step.content || '')).trim();
         if (!isSyntheticUserTurn(rawUserText)) {
           conversation.userTurnCount++;
+          if (isManualMaintainUserTurn(rawUserText) && hasAssistantTurn) {
+            currentTurnIsManualMaintain = true;
+            if (!proactiveMaintainObserved) manualMaintainInvoked = true;
+          } else {
+            currentTurnIsManualMaintain = false;
+          }
           const userText = sanitizeUserTurnText(rawUserText);
           if ((hasAssistantTurn || conversation.userTurnCount > 1 || Boolean(resetAtMs)) && isUserCorrectionTurn(userText)) {
             userCorrections.push({
@@ -496,9 +516,12 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
             }
             conversation.gateCompliance.preWorkQueries += countCommandPreWorkQueries(cmd);
             if (/maintain\.js\b/.test(cmd)) {
-              conversation.gateCompliance.preCompletionMaintain = true;
               rawObservedMaintain = true;
               hasFileModifications = true;
+              if (!currentTurnIsManualMaintain) {
+                proactiveMaintainObserved = true;
+                conversation.gateCompliance.preCompletionMaintain = true;
+              }
             }
             if (/\b(?:prune|upgrade)\.js\b|\blearn\.js\b[^\r\n]*--bind\b|\bgit\s+(?:commit|merge|cherry-pick|revert)\b|\bsed\s+-i\b|\bSet-Content\b|\bOut-File\b|\bAdd-Content\b/i.test(cmd)) {
               hasFileModifications = true;
@@ -640,7 +663,10 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
     ? round3(conversation.friction.toolErrors.total / conversation.stepCount)
     : 0;
 
-  if (conversation.stepCount > 0 && !hasFileModifications) {
+  conversation.gateCompliance.manualMaintainInvoked = manualMaintainInvoked;
+  if (manualMaintainInvoked && !proactiveMaintainObserved) {
+    conversation.gateCompliance.preCompletionMaintain = false;
+  } else if (conversation.stepCount > 0 && !hasFileModifications) {
     conversation.gateCompliance.preCompletionMaintain = true;
     conversation.gateCompliance.sessionStartLint = true;
   }
@@ -678,6 +704,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
     isSyntheticUserTurn,
     sanitizeUserTurnText,
     isUserCorrectionTurn,
+    isManualMaintainUserTurn,
     extractSearchQueryFromCommand,
     collectWorkspaceConceptHints,
     preInferWorkspaceFromRecords,

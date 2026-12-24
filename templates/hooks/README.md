@@ -35,19 +35,20 @@ OKF_SKIP_PRECOMMIT=1 git commit -m "wip: checkpoint"
 
 Merge the `"hooks"` block from `templates/hooks/claude-settings.hooks.json` into `.claude/settings.json` (project-scoped) or `~/.claude/settings.json` (user-scoped):
 
-- **`PreToolUse` (`Edit|Write`)**: Automatically runs `okf-query --file <target>` and injects matching OKF concepts before the agent edits a file.
-- **`Stop`**: Runs `okf-lint --drift --json` before finishing a turn and blocks completion (`exit 2`) if drift or conformance errors remain, followed by a non-blocking `okf-learn --index-corpus --quiet` call that keeps `~/.okf/warehouse/corpus-index.json` up to date.
+  - **`--scope user` & `$CLAUDE_CONFIG_DIR`**: When `CLAUDE_CONFIG_DIR` is set, `--install-hooks claude --scope user` writes to `$CLAUDE_CONFIG_DIR/settings.json` instead of `~/.claude/settings.json`, and all hook commands check `$CLAUDE_CONFIG_DIR/skills` before `~/.claude/skills` and `~/.agents/skills`.
+- **`PreToolUse` (`Edit|Write`)**: Automatically runs `okf-query --file <target>` (using `cwd` from hook payload) and injects matching OKF concepts before the agent edits a file.
+- **`Stop`**: Delegates to `okf-maintain/scripts/lib/hook-stop-gate.js` (`--runtime claude`): guards `stop_hook_active` to avoid infinite loops, resolves the closest ancestor OKF bundle, blocks (`exit 2`) on real errors/drift/unmapped warnings (exempting outdated steering notices awaiting user approval), and nudges if operational/troubleshooting shell commands (`ssh`, `kubectl`, `docker exec`, `systemctl`, etc., or `>=4` non-OKF shell calls) ran without updating the bundle. Followed by a non-blocking `okf-learn --index-corpus --quiet` call that keeps `~/.okf/warehouse/corpus-index.json` up to date.
 
 ## 3. Antigravity Native Hooks (`antigravity-hooks.json`)
 
 Merge the `"okf-enforcement"` key from `templates/hooks/antigravity-hooks.json` into `.agents/hooks.json` (project-scoped) or `~/.gemini/config/hooks.json` (user-scoped):
 
 - **`PreToolUse` (`edit_file|write_file`)**: Grouped matcher reading `toolCall.args.Path` + `cwd`, running `okf-query --file <target>` and returning valid Antigravity JSON (`{}` or `{"decision": "allow", "reason": "..."}`).
-- **`Stop`**: Flat handler list that checks `!continuationActive`, runs `okf-lint --drift --json` in `cwd`, and returns `{"decision": "continue", "reason": "..."}` when errors or drift warnings remain, followed by a non-blocking `okf-learn --index-corpus --quiet` handler returning `{}`.
+- **`Stop`**: Flat handler list delegating to `okf-maintain/scripts/lib/hook-stop-gate.js` (`--runtime antigravity`): guards `continuationActive`, resolves the closest ancestor OKF bundle, exempts outdated steering notices, checks non-file-edit operational/troubleshooting shell calls, and returns `{"decision": "continue", "reason": "..."}` when action is needed, followed by a non-blocking `okf-learn --index-corpus --quiet` handler returning `{}`.
 
 ## 4. Pairing with the `okf-maintain` Drift Guard
 
 Together with `okf-maintain`'s built-in `[OKF Drift Guard]`, these hooks close the rubber-stamp loophole end-to-end:
 1. Code edits trigger drift warnings in `okf-lint --drift`.
 2. `okf-maintain` refuses to silently bump `generated.at` unless the concept's prose/frontmatter was edited—or the author explicitly passes `--ack-no-doc-change [--ack-reason "<why>"]`.
-3. The `pre-commit` / `Stop` hook blocks committing or completing until drift is legitimately resolved.
+3. The `pre-commit` / `Stop` hook blocks committing or completing until drift is legitimately resolved (while exempting outdated steering notices that require user approval for `--sync-steering`).
