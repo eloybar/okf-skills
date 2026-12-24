@@ -156,6 +156,13 @@ const {
   parseHookTargets
 } = require('./lib/hooks-installer.js');
 
+const {
+  bootstrapWorkspace,
+  detectActiveAgentRuntime,
+  resolveBootstrapHookPlan,
+  hasUserGlobalHookInstalled
+} = require('./lib/bootstrap.js');
+
 function findBundlesOnOtherBranches(workspaceRoot) {
   const hints = [];
   try {
@@ -197,6 +204,7 @@ Modes:
   --upgrade [upgrade-options]      Upgrade v0.1 bundles to v0.2 (pass --upgrade --help for details).
   --skills, --upgrade --skills     Pull latest OKF skills from Git and sync all local/global agent skill folders.
   --rotate-log                     Archive older log.md date sections into archive/log-YYYY-MM.md.
+  --bootstrap                      Scaffold bundle (if missing), sync steering, install auto-detected hooks, and lint.
   --install-hooks [targets]        Install deterministic OKF hooks (git|claude|antigravity|all; default: all).
   --evaluate [<id> | --latest]     Audit session transcript and passive CLI telemetry.
 
@@ -210,7 +218,9 @@ Options:
   --force                          Rotate log.md even if under --max-kb threshold (with --rotate-log).
   --dry-run                        Alias for --check preview mode.
   --sync-steering                  Rewrite outdated OKF steering notices (AGENTS.md, CLAUDE.md, etc.) to current version.
-  --scope <project|user>           Hook install scope for claude/antigravity (default: project, with --install-hooks).
+  --steering <files>               Comma-separated steering filenames to create/update (with --bootstrap).
+  --hooks <targets|auto|none>      Hook mode for --bootstrap (auto|git|claude|antigravity|all|none; default: auto).
+  --scope <project|user>           Hook install scope for claude/antigravity (default: project, with --bootstrap/--install-hooks).
   --viz                            Regenerate interactive viz.html graph after sync.
   --ack-no-doc-change              Explicitly acknowledge drifted concept(s) require no prose edit and refresh generated.at.
   --ack-reason "<text>"            Optional reason recorded in log.md alongside --ack-no-doc-change.
@@ -285,6 +295,101 @@ async function main() {
       console.log(`${verb} log.md: archived ${res.archivedDates} date(s) into ${res.archiveFiles.join(', ')}; kept ${res.keptDates} date(s) (${(res.beforeBytes / 1024).toFixed(1)} KB -> ${(res.afterBytes / 1024).toFixed(1)} KB).`);
     }
     process.exit(0);
+  }
+
+  if (args.includes('--bootstrap')) {
+    const getFlagVal = (flag) => {
+      const idx = args.indexOf(flag);
+      return (idx !== -1 && args[idx + 1] && !args[idx + 1].startsWith('--')) ? args[idx + 1] : null;
+    };
+    const workspaceRoot = process.cwd();
+    const bundleArg = getFlagVal('--bundle');
+    const steeringArg = getFlagVal('--steering');
+    const hooksArg = getFlagVal('--hooks') || 'auto';
+    const scope = getFlagVal('--scope') || 'project';
+    const bootCheck = isCheckMode || args.includes('--dry-run');
+    const bootForce = args.includes('--force');
+
+    try {
+      const res = bootstrapWorkspace({
+        workspaceRoot,
+        bundleArg,
+        steeringArg,
+        hooksArg,
+        scope,
+        checkOnly: bootCheck,
+        force: bootForce
+      });
+
+      let lint = null;
+      if (!bootCheck && fs.existsSync(res.bundle.root)) {
+        const siblingLinter = path.resolve(__dirname, '../../okf-lint/scripts/lint.js');
+        const wsLinter = path.join(workspaceRoot, 'okf-lint', 'scripts', 'lint.js');
+        const linterScript = fs.existsSync(siblingLinter) ? siblingLinter : (fs.existsSync(wsLinter) ? wsLinter : null);
+        if (linterScript) {
+          let raw = '';
+          let exitCode = 0;
+          try {
+            raw = execFileSync(
+              process.execPath,
+              [linterScript, '--bundle', res.bundle.root, '--drift', '--json'],
+              { cwd: workspaceRoot, encoding: 'utf8', env: { ...process.env, OKF_INTERNAL_CALL: '1' } }
+            );
+          } catch (err) {
+            exitCode = typeof err.status === 'number' ? err.status : 1;
+            raw = (err.stdout || '').toString();
+          }
+          try {
+            const parsed = JSON.parse(raw);
+            const errors = Array.isArray(parsed.errors) ? parsed.errors : [];
+            const warnings = Array.isArray(parsed.warnings) ? parsed.warnings : [];
+            lint = { passed: exitCode === 0 && errors.length === 0, errors, warnings };
+          } catch (e) {
+            lint = { passed: exitCode === 0, errors: [], warnings: [] };
+          }
+        }
+      }
+
+      const output = { ...res, lint };
+      if (isJson) {
+        console.log(JSON.stringify(output, null, 2));
+      } else {
+        console.log(`OKF Bootstrap (${bootCheck ? 'Dry Run' : 'Applied'}, runtime: ${res.runtime || 'cli'}, scope: ${res.scope})`);
+        console.log('----------------------------------------');
+        console.log(`Bundle (${res.bundle.relativePath}/):`);
+        console.log(`  - index.md: ${res.bundle.index.status}`);
+        console.log(`  - log.md:   ${res.bundle.log.status}`);
+        console.log('Steering:');
+        for (const s of res.steering) {
+          console.log(`  - ${s.file}: ${s.status}`);
+          if (s.unexpectedHeadings && s.unexpectedHeadings.length > 0) {
+            console.log(`    ⚠️  unexpected heading(s): ${s.unexpectedHeadings.join(', ')}`);
+          }
+        }
+        console.log('Hooks:');
+        if (res.hooks.length === 0) {
+          console.log('  - (none)');
+        } else {
+          for (const h of res.hooks) {
+            console.log(`  - [${h.target}] ${h.status}${h.path ? `: ${h.path}` : ''}`);
+            if (h.warning) console.log(`    ⚠️  ${h.warning}`);
+            if (h.reason) console.log(`    ℹ️  ${h.reason}`);
+          }
+        }
+        if (lint) {
+          console.log(`Lint verification: ${lint.passed ? 'Passed' : 'Failed'} (${lint.errors.length} error(s), ${lint.warnings.length} warning(s))`);
+        }
+        console.log('----------------------------------------');
+      }
+      process.exit(res.success && (!lint || lint.passed) ? 0 : 1);
+    } catch (err) {
+      if (isJson) {
+        console.log(JSON.stringify({ success: false, error: err.message }));
+      } else {
+        console.error(`Error: ${err.message}`);
+      }
+      process.exit(1);
+    }
   }
 
   if (args.includes('--install-hooks')) {
@@ -892,5 +997,9 @@ module.exports = {
   rotateLogFile,
   isLogArchiveFile,
   installHooks,
-  parseHookTargets
+  parseHookTargets,
+  bootstrapWorkspace,
+  detectActiveAgentRuntime,
+  resolveBootstrapHookPlan,
+  hasUserGlobalHookInstalled
 };

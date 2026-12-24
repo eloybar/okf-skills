@@ -586,3 +586,151 @@ test('hook-stop-gate exempts steering notices, guards stop loops, resolves ances
     cleanupDir(tmp);
   }
 });
+
+test('okf-maintain --bootstrap scaffolds bundle, syncs steering, auto-detects hooks, and skips user-global hooks', () => {
+  const tmp1 = createTempDir('okf-bootstrap-1-');
+  const tmp2 = createTempDir('okf-bootstrap-2-');
+  const tmpHome = createTempDir('okf-bootstrap-home-');
+  try {
+    initGitRepo(tmp1, 'main');
+    const claudeEnv = {
+      ...process.env,
+      HOME: tmpHome,
+      USERPROFILE: tmpHome,
+      CLAUDECODE: '1'
+    };
+    delete claudeEnv.CLAUDE_CONFIG_DIR;
+    delete claudeEnv.ANTIGRAVITY_CONVERSATION_ID;
+    delete claudeEnv.ANTIGRAVITY_LS_ADDRESS;
+    delete claudeEnv.CLAUDE_SESSION_ID;
+
+    // 1. Dry-run --check mutates nothing
+    const checkRes = JSON.parse(
+      execFileSync(process.execPath, [SCRIPTS.maintain, '--bootstrap', '--check', '--json'], {
+        cwd: tmp1,
+        encoding: 'utf8',
+        env: claudeEnv
+      })
+    );
+    assert.equal(checkRes.success, true);
+    assert.equal(checkRes.checkOnly, true);
+    assert.equal(checkRes.runtime, 'claude');
+    assert.equal(checkRes.bundle.index.status, 'would_create');
+    assert.equal(checkRes.bundle.log.status, 'would_create');
+    assert.equal(checkRes.steering[0].file, 'CLAUDE.md');
+    assert.equal(checkRes.steering[0].status, 'would_create');
+    assert.equal(checkRes.hooks.every(h => h.status === 'would_install'), true);
+    assert.equal(fs.existsSync(path.join(tmp1, 'okf', 'index.md')), false);
+    assert.equal(fs.existsSync(path.join(tmp1, 'CLAUDE.md')), false);
+    assert.equal(fs.existsSync(path.join(tmp1, '.githooks', 'pre-commit')), false);
+    assert.equal(fs.existsSync(path.join(tmp1, '.claude', 'settings.json')), false);
+
+    // 2. Real bootstrap with simulated Claude runtime creates bundle, CLAUDE.md, git + claude hooks, and passes lint
+    const bootRes = JSON.parse(
+      execFileSync(process.execPath, [SCRIPTS.maintain, '--bootstrap', '--json'], {
+        cwd: tmp1,
+        encoding: 'utf8',
+        env: claudeEnv
+      })
+    );
+    assert.equal(bootRes.success, true);
+    assert.equal(bootRes.bundle.index.status, 'created');
+    assert.equal(bootRes.bundle.log.status, 'created');
+    assert.equal(bootRes.steering[0].file, 'CLAUDE.md');
+    assert.equal(bootRes.steering[0].status, 'created');
+    assert.ok(bootRes.hooks.some(h => h.target === 'git' && h.status === 'installed'));
+    assert.ok(bootRes.hooks.some(h => h.target === 'claude' && h.status === 'installed'));
+    assert.equal(bootRes.lint.passed, true);
+    assert.equal(bootRes.lint.errors.length, 0);
+    assert.equal(bootRes.lint.warnings.length, 0);
+    assert.ok(fs.readFileSync(path.join(tmp1, 'okf', 'index.md'), 'utf8').includes('okf_version: 0.2'));
+    assert.ok(fs.readFileSync(path.join(tmp1, 'CLAUDE.md'), 'utf8').includes('<!-- okf-steering-version: 1.10.0 -->'));
+
+    // 3. Idempotent re-run reports unchanged across bundle, steering, and hooks
+    const rerunRes = JSON.parse(
+      execFileSync(process.execPath, [SCRIPTS.maintain, '--bootstrap', '--json'], {
+        cwd: tmp1,
+        encoding: 'utf8',
+        env: claudeEnv
+      })
+    );
+    assert.equal(rerunRes.bundle.index.status, 'unchanged');
+    assert.equal(rerunRes.bundle.log.status, 'unchanged');
+    assert.equal(rerunRes.steering[0].status, 'unchanged');
+    assert.equal(rerunRes.hooks.every(h => h.status === 'unchanged'), true);
+
+    // 4. User-global skip: install user-scoped Claude hook into custom profile and verify repo 2 skips project Claude hook
+    initGitRepo(tmp2, 'main');
+    const customProfileDir = path.join(tmpHome, '.claude-work');
+    const { installHooks } = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hooks-installer.js'));
+    const { bootstrapWorkspace } = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'bootstrap.js'));
+    installHooks({
+      workspaceRoot: tmp2,
+      targets: ['claude'],
+      scope: 'user',
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir
+    });
+
+    const libSkipRes = bootstrapWorkspace({
+      workspaceRoot: tmp2,
+      runtime: 'claude',
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir,
+      checkOnly: true
+    });
+    assert.ok(libSkipRes.hooks.some(h => h.target === 'claude' && h.status === 'skipped_user_global'));
+
+    const cliSkipEnv = { ...claudeEnv, CLAUDE_CONFIG_DIR: customProfileDir };
+    const cliSkipRes = JSON.parse(
+      execFileSync(process.execPath, [SCRIPTS.maintain, '--bootstrap', '--json'], {
+        cwd: tmp2,
+        encoding: 'utf8',
+        env: cliSkipEnv
+      })
+    );
+    assert.ok(cliSkipRes.hooks.some(h => h.target === 'git' && h.status === 'installed'));
+    assert.ok(cliSkipRes.hooks.some(h => h.target === 'claude' && h.status === 'skipped_user_global'));
+    assert.equal(fs.existsSync(path.join(tmp2, '.claude', 'settings.json')), false);
+
+    // 5. Existing non-OKF CLAUDE.md preserves prose and appends OKF steering block
+    const tmpAppend = path.join(tmpHome, 'acme-append');
+    fs.mkdirSync(tmpAppend, { recursive: true });
+    initGitRepo(tmpAppend, 'main');
+    fs.writeFileSync(path.join(tmpAppend, 'CLAUDE.md'), '# Acme Service\n\nAlways run unit tests.\n', 'utf8');
+    const appendRes = bootstrapWorkspace({
+      workspaceRoot: tmpAppend,
+      runtime: 'claude',
+      homeDir: tmpHome,
+      hooksArg: 'none'
+    });
+    assert.equal(appendRes.steering[0].status, 'appended');
+    const appendedText = fs.readFileSync(path.join(tmpAppend, 'CLAUDE.md'), 'utf8');
+    assert.ok(appendedText.includes('Always run unit tests.'));
+    assert.ok(appendedText.includes('Pre-Completion Verification Gate'));
+    assert.deepEqual(appendRes.hooks, []);
+
+    // 6. Existing outdated AGENTS.md updates in place
+    const tmpUpdate = path.join(tmpHome, 'acme-update');
+    fs.mkdirSync(tmpUpdate, { recursive: true });
+    initGitRepo(tmpUpdate, 'main');
+    fs.writeFileSync(
+      path.join(tmpUpdate, 'AGENTS.md'),
+      '# Acme Worker\n\n## Knowledge Bundle / OKF\nOld notice.\n\n<!-- okf-steering-version: 1.7.0 -->\n',
+      'utf8'
+    );
+    const updateRes = bootstrapWorkspace({
+      workspaceRoot: tmpUpdate,
+      runtime: 'antigravity',
+      homeDir: tmpHome,
+      hooksArg: 'none'
+    });
+    assert.equal(updateRes.steering[0].file, 'AGENTS.md');
+    assert.equal(updateRes.steering[0].status, 'updated');
+    assert.ok(fs.readFileSync(path.join(tmpUpdate, 'AGENTS.md'), 'utf8').includes('<!-- okf-steering-version: 1.10.0 -->'));
+  } finally {
+    cleanupDir(tmp1);
+    cleanupDir(tmp2);
+    cleanupDir(tmpHome);
+  }
+});
