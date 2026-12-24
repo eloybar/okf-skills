@@ -2,6 +2,15 @@
 
 Newest changes recorded chronologically.
 
+## 2026-12-24
+- `okf-maintain`: timestamps (1): concepts/okf-learn-skill.md.
+- `okf-maintain`: timestamps (2, --ack-no-doc-change: Guard Turn-1 initial prompts from userCorrections and trim okf-learn-skill.md below 12KB): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (1): concepts/okf-learn-skill.md.
+- Remediated `okf-learn` retrospective audit findings:
+  - Guarded `userCorrections` detection in `okf-learn/scripts/lib/transcript-analyzer.js` with `hasAssistantTurn || Boolean(resetAtMs)` across both Antigravity and Claude Code loops so Turn-1 initial bug reports are not misclassified as agent corrections, and added regression tests in `scripts/tests/efficacy-loop.test.js`.
+  - Bumped `WAREHOUSE_ANALYZER_VERSION` to `'1.0.1'` in `okf-learn/scripts/lib/corpus-warehouse.js` so `--corpus` re-indexes cached entries under the fixed Turn-1 filter.
+  - Trimmed `docs/okf/concepts/okf-learn-skill.md` from 12.7 KB to ~6.7 KB (clearing the sole `>12 KB` `oversizedConcepts` finding in `okf-skills`).
+
 ## 2026-12-22
 - `okf-maintain`: timestamps (4, --ack-no-doc-change: Fix eval blind spots and refactor okf-core into per-skill lib modules): concepts/interactive-simulator.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-installers.md.
 - `okf-maintain`: timestamps (9): concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/okf-learn-skill.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-query-skill.md, concepts/okf-visualize-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-catalog-sync.md.
