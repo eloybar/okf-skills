@@ -642,7 +642,10 @@ test('okf-maintain --bootstrap scaffolds bundle, syncs steering, auto-detects ho
     assert.ok(bootRes.hooks.some(h => h.target === 'claude' && h.status === 'installed'));
     assert.equal(bootRes.lint.passed, true);
     assert.equal(bootRes.lint.errors.length, 0);
-    assert.equal(bootRes.lint.warnings.length, 0);
+    // On Linux CI, mocking HOME to tmpHome places the repo checkout (/home/runner/...) outside HOME,
+    // which triggers the hardcoded-user-path steering warning; assert zero other warnings.
+    const unexpectedBootWarnings = bootRes.lint.warnings.filter(w => !/hardcoded per-user skills path/i.test(w));
+    assert.deepEqual(unexpectedBootWarnings, []);
     assert.ok(fs.readFileSync(path.join(tmp1, 'okf', 'index.md'), 'utf8').includes('okf_version: 0.2'));
     assert.ok(fs.readFileSync(path.join(tmp1, 'CLAUDE.md'), 'utf8').includes('<!-- okf-steering-version: 1.10.0 -->'));
 
