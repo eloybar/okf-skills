@@ -593,6 +593,10 @@ test('okf-maintain --bootstrap scaffolds bundle, syncs steering, auto-detects ho
   const tmpHome = createTempDir('okf-bootstrap-home-');
   try {
     initGitRepo(tmp1, 'main');
+    fs.mkdirSync(path.join(tmpHome, '.agents', 'skills', 'okf-query', 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(tmpHome, '.agents', 'skills', 'okf-maintain', 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(tmpHome, '.agents', 'skills', 'okf-query', 'scripts', 'query.js'), '', 'utf8');
+    fs.writeFileSync(path.join(tmpHome, '.agents', 'skills', 'okf-maintain', 'scripts', 'maintain.js'), '', 'utf8');
     const claudeEnv = {
       ...process.env,
       HOME: tmpHome,
@@ -642,12 +646,11 @@ test('okf-maintain --bootstrap scaffolds bundle, syncs steering, auto-detects ho
     assert.ok(bootRes.hooks.some(h => h.target === 'claude' && h.status === 'installed'));
     assert.equal(bootRes.lint.passed, true);
     assert.equal(bootRes.lint.errors.length, 0);
-    // On Linux CI, mocking HOME to tmpHome places the repo checkout (/home/runner/...) outside HOME,
-    // which triggers the hardcoded-user-path steering warning; assert zero other warnings.
-    const unexpectedBootWarnings = bootRes.lint.warnings.filter(w => !/hardcoded per-user skills path/i.test(w));
-    assert.deepEqual(unexpectedBootWarnings, []);
+    assert.equal(bootRes.lint.warnings.length, 0);
     assert.ok(fs.readFileSync(path.join(tmp1, 'okf', 'index.md'), 'utf8').includes('okf_version: 0.2'));
-    assert.ok(fs.readFileSync(path.join(tmp1, 'CLAUDE.md'), 'utf8').includes('<!-- okf-steering-version: 1.10.0 -->'));
+    const bootstrappedClaude = fs.readFileSync(path.join(tmp1, 'CLAUDE.md'), 'utf8');
+    assert.ok(bootstrappedClaude.includes('<!-- okf-steering-version: 1.10.0 -->'));
+    assert.ok(bootstrappedClaude.includes('$HOME/.agents/skills/'), 'Bootstrap must emit portable $HOME/.agents/skills/ path');
 
     // 3. Idempotent re-run reports unchanged across bundle, steering, and hooks
     const rerunRes = JSON.parse(
