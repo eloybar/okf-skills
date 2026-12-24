@@ -355,6 +355,7 @@ test('okf-maintain --install-hooks installs idempotently, preserves custom confi
 
     const claudeCfg = JSON.parse(fs.readFileSync(path.join(tmp, '.claude', 'settings.json'), 'utf8'));
     assert.deepEqual(claudeCfg.permissions, { allow: ['Read'] });
+    assert.equal(claudeCfg.hooks.SessionStart.length, 1);
     assert.equal(claudeCfg.hooks.PreToolUse.length, 2, 'Custom Bash hook must be preserved alongside OKF hook');
     assert.equal(claudeCfg.hooks.PreToolUse[0].matcher, 'Bash');
     assert.equal(claudeCfg.hooks.Stop.length, 1);
@@ -362,6 +363,8 @@ test('okf-maintain --install-hooks installs idempotently, preserves custom confi
     const agCfg = JSON.parse(fs.readFileSync(path.join(tmp, '.agents', 'hooks.json'), 'utf8'));
     assert.ok(agCfg['custom-guard'], 'Custom Antigravity hook must be preserved');
     assert.ok(agCfg['okf-enforcement'], 'OKF Antigravity hook must be installed');
+    assert.equal(Array.isArray(agCfg['okf-enforcement'].SessionStart), true);
+    assert.equal(agCfg['okf-enforcement'].SessionStart.every(h => typeof h.command === 'string' && !h.hooks), true);
     assert.equal(Array.isArray(agCfg['okf-enforcement'].Stop), true);
     assert.equal(agCfg['okf-enforcement'].Stop.every(h => typeof h.command === 'string' && !h.hooks), true);
 
@@ -582,6 +585,52 @@ test('hook-stop-gate exempts steering notices, guards stop loops, resolves ances
     const driftBlock = stopGate.evaluateStopGate({ runtime: 'claude', payload: { cwd: tmp } });
     assert.equal(driftBlock.block, true, 'Real drift warnings must block Stop gate');
     assert.ok(driftBlock.reason.includes('1 warning(s)'), `Unexpected drift reason: ${driftBlock.reason}`);
+
+    // 8. Antigravity camelCase transcriptPath support with USER_INPUT + PLANNER_RESPONSE
+    fs.writeFileSync(path.join(nestedDir, 'index.js'), 'module.exports = {};\n', 'utf8');
+    execFileSync('git', ['checkout', '--', 'services/gateway/index.js'], { cwd: tmp, stdio: 'ignore' });
+    const agOpsTranscript = path.join(tmp, 'ag-ops-session.jsonl');
+    fs.writeFileSync(
+      agOpsTranscript,
+      [
+        JSON.stringify({ type: 'USER_INPUT', content: '<USER_REQUEST>Check gateway daemon status</USER_REQUEST>' }),
+        JSON.stringify({
+          type: 'PLANNER_RESPONSE',
+          tool_calls: [{ name: 'run_command', args: { CommandLine: 'ssh ops@192.0.2.10 "systemctl status gateway"' } }]
+        })
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    assert.equal(
+      stopGate.evaluateStopGate({ runtime: 'antigravity', payload: { cwd: tmp, transcriptPath: agOpsTranscript } }).block,
+      true,
+      'Antigravity transcriptPath with unmaintained remote ops must nudge Stop gate'
+    );
+    assert.equal(
+      stopGate.evaluateStopGate({ runtime: 'antigravity', payload: { cwd: tmp, transcriptPath: agOpsTranscript, continuationActive: true } }).block,
+      false,
+      'Antigravity continuationActive must bypass Stop gate'
+    );
+    const agMaintainedTranscript = path.join(tmp, 'ag-ops-maintained.jsonl');
+    fs.writeFileSync(
+      agMaintainedTranscript,
+      [
+        JSON.stringify({ type: 'USER_INPUT', content: '<USER_REQUEST>Check gateway daemon status</USER_REQUEST>' }),
+        JSON.stringify({
+          type: 'PLANNER_RESPONSE',
+          tool_calls: [
+            { name: 'run_command', args: { CommandLine: 'ssh ops@192.0.2.10 "systemctl status gateway"' } },
+            { name: 'edit_file', args: { Path: path.join(bundleRoot, 'concepts', 'gateway.md') } }
+          ]
+        })
+      ].join('\n') + '\n',
+      'utf8'
+    );
+    assert.equal(
+      stopGate.evaluateStopGate({ runtime: 'antigravity', payload: { cwd: tmp, transcriptPath: agMaintainedTranscript } }).block,
+      false,
+      'Antigravity edit_file targeting okf/ must clear unmaintained-ops nudge'
+    );
   } finally {
     cleanupDir(tmp);
   }
@@ -737,6 +786,125 @@ test('okf-maintain --bootstrap scaffolds bundle, syncs steering, auto-detects ho
   } finally {
     cleanupDir(tmp1);
     cleanupDir(tmp2);
+    cleanupDir(tmpHome);
+  }
+});
+
+test('hook-session-start detects steering/hook/v0.1 drift silently on clean/non-OKF repos for Claude and Antigravity', () => {
+  const tmpNonOkf = createTempDir('okf-ss-none-');
+  const tmpClean = createTempDir('okf-ss-clean-');
+  const tmpClaude = createTempDir('okf-ss-claude-');
+  const tmpAg = createTempDir('okf-ss-ag-');
+  const tmpHome = createTempDir('okf-ss-home-');
+  const sessionStartScript = path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hook-session-start.js');
+  const { evaluateSessionStart } = require(sessionStartScript);
+  const { bootstrapWorkspace } = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'bootstrap.js'));
+  const { installHooks } = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hooks-installer.js'));
+  const skillsStubRoot = path.join(tmpHome, '.agents', 'skills');
+
+  try {
+    fs.mkdirSync(path.join(skillsStubRoot, 'okf-query', 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(skillsStubRoot, 'okf-maintain', 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(skillsStubRoot, 'okf-query', 'scripts', 'query.js'), '', 'utf8');
+    fs.writeFileSync(path.join(skillsStubRoot, 'okf-maintain', 'scripts', 'maintain.js'), '', 'utf8');
+
+    const isolatedEnv = { ...process.env, HOME: tmpHome, USERPROFILE: tmpHome };
+    delete isolatedEnv.CLAUDE_CONFIG_DIR;
+
+    // 1. Non-OKF repo is completely silent on both runtimes
+    const noneRes = evaluateSessionStart({
+      runtime: 'claude',
+      payload: { cwd: tmpNonOkf },
+      homeDir: tmpHome,
+      skillsRoot: skillsStubRoot
+    });
+    assert.equal(noneRes.hasDrift, false);
+    assert.equal(noneRes.message, null);
+    const agNoneStdout = execFileSync(process.execPath, [sessionStartScript, '--runtime', 'antigravity'], {
+      input: JSON.stringify({ cwd: tmpNonOkf }),
+      encoding: 'utf8',
+      env: isolatedEnv
+    });
+    assert.equal(agNoneStdout, '{}');
+    const claudeNoneStdout = execFileSync(process.execPath, [sessionStartScript, '--runtime', 'claude'], {
+      input: JSON.stringify({ cwd: tmpNonOkf }),
+      encoding: 'utf8',
+      env: isolatedEnv
+    });
+    assert.equal(claudeNoneStdout, '');
+
+    // 2. Clean bootstrapped OKF repo reports no drift
+    initGitRepo(tmpClean, 'main');
+    bootstrapWorkspace({
+      workspaceRoot: tmpClean,
+      runtime: 'claude',
+      homeDir: tmpHome,
+      skillsRoot: skillsStubRoot
+    });
+    const cleanRes = evaluateSessionStart({
+      runtime: 'claude',
+      payload: { cwd: tmpClean },
+      homeDir: tmpHome,
+      skillsRoot: skillsStubRoot
+    });
+    assert.equal(cleanRes.hasDrift, false);
+
+    // 3. Outdated CLAUDE.md + missing git hook reports drift while skipping user-global Claude hook
+    initGitRepo(tmpClaude, 'main');
+    fs.mkdirSync(path.join(tmpClaude, 'okf'), { recursive: true });
+    fs.writeFileSync(path.join(tmpClaude, 'okf', 'index.md'), '---\nokf_version: 0.2\n---\n\n# Acme\n', 'utf8');
+    fs.writeFileSync(path.join(tmpClaude, 'okf', 'log.md'), '# Log\n', 'utf8');
+    fs.writeFileSync(
+      path.join(tmpClaude, 'CLAUDE.md'),
+      '# Acme\n\n## Knowledge Bundle / OKF\nOld notice.\n\n<!-- okf-steering-version: 1.7.0 -->\n',
+      'utf8'
+    );
+    const customProfileDir = path.join(tmpHome, '.claude-work');
+    installHooks({
+      workspaceRoot: tmpClaude,
+      targets: ['claude'],
+      scope: 'user',
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir
+    });
+    const claudeDrift = evaluateSessionStart({
+      runtime: 'claude',
+      payload: { cwd: tmpClaude },
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir,
+      skillsRoot: skillsStubRoot
+    });
+    assert.equal(claudeDrift.hasDrift, true);
+    assert.ok(claudeDrift.message.includes('CLAUDE.md outdated'));
+    assert.ok(claudeDrift.message.includes('git hook not installed'));
+    assert.ok(claudeDrift.message.includes('okf-maintain --bootstrap'));
+    assert.ok(!claudeDrift.message.includes('claude hook not installed'), 'User-global Claude hook must not be reported as drift');
+
+    // 4. Antigravity multi-root workspacePaths with legacy v0.1 bundle + outdated AGENTS.md
+    initGitRepo(tmpAg, 'main');
+    fs.mkdirSync(path.join(tmpAg, 'docs', 'okf'), { recursive: true });
+    fs.writeFileSync(path.join(tmpAg, 'docs', 'okf', 'index.md'), '# Legacy v0.1 Index\n', 'utf8');
+    fs.writeFileSync(path.join(tmpAg, 'docs', 'okf', 'log.md'), '# Log\n', 'utf8');
+    fs.writeFileSync(
+      path.join(tmpAg, 'AGENTS.md'),
+      '# Acme Worker\n\n## Knowledge Bundle / OKF\nOld notice.\n\n<!-- okf-steering-version: 1.7.0 -->\n',
+      'utf8'
+    );
+    const agOutRaw = execFileSync(process.execPath, [sessionStartScript, '--runtime', 'antigravity'], {
+      input: JSON.stringify({ workspacePaths: [tmpNonOkf, tmpAg] }),
+      encoding: 'utf8',
+      env: isolatedEnv
+    });
+    const agOut = JSON.parse(agOutRaw);
+    assert.ok(Array.isArray(agOut.injectSteps) && agOut.injectSteps.length === 1);
+    const agMsg = agOut.injectSteps[0].systemMessage && agOut.injectSteps[0].systemMessage.systemMessage;
+    assert.ok(typeof agMsg === 'string' && agMsg.includes('legacy v0.1 bundle'));
+    assert.ok(agMsg.includes('AGENTS.md outdated'));
+  } finally {
+    cleanupDir(tmpNonOkf);
+    cleanupDir(tmpClean);
+    cleanupDir(tmpClaude);
+    cleanupDir(tmpAg);
     cleanupDir(tmpHome);
   }
 });

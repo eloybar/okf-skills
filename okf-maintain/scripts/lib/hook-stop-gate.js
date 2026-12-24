@@ -86,7 +86,12 @@ function extractUserText(content) {
 }
 
 function isRealUserTurn(rec) {
-  if (!rec || rec.type !== 'user') return false;
+  if (!rec || typeof rec !== 'object') return false;
+  if (rec.type === 'USER_INPUT') {
+    const text = String(rec.content || '');
+    return !SYNTHETIC_USER_PREFIX_RE.test(text) && Boolean(text.trim());
+  }
+  if (rec.type !== 'user') return false;
   if (rec.isMeta || rec.isSidechain || rec.isCompactSummary) return false;
   const content = rec.message && rec.message.content;
   if (Array.isArray(content) && content.some(b => b && b.type === 'tool_result')) {
@@ -134,34 +139,45 @@ function inspectCurrentTurnForUnmaintainedOps(transcriptPath) {
   let hasRemoteOrOpsCommand = false;
   let nonOkfShellCalls = 0;
 
+  function inspectToolInvocation(toolName, input) {
+    const name = String(toolName || '');
+    const args = (input && typeof input === 'object') ? input : {};
+    if (/^(?:Edit|Write|MultiEdit|edit_file|write_file)$/i.test(name)) {
+      const target = String(args.file_path || args.path || args.Path || '');
+      if (target && OKF_PATH_RE.test(target)) {
+        maintainedInTurn = true;
+      }
+    } else if (/^(?:Bash|PowerShell|powershell|pwsh|run_command)$/i.test(name)) {
+      const cmd = String(args.command || args.CommandLine || '');
+      if (OKF_MAINTAIN_CMD_RE.test(cmd)) {
+        maintainedInTurn = true;
+      }
+      if (isSimpleOkfShellCommand(cmd)) {
+        return;
+      }
+      nonOkfShellCalls++;
+      if (REMOTE_OR_OPS_RE.test(cmd)) {
+        hasRemoteOrOpsCommand = true;
+      }
+    }
+  }
+
   for (let i = lastUserIdx + 1; i < records.length; i++) {
     const rec = records[i];
-    if (!rec || rec.type !== 'assistant' || !rec.message || !Array.isArray(rec.message.content)) {
+    if (!rec || typeof rec !== 'object') continue;
+    if (rec.type === 'PLANNER_RESPONSE' && Array.isArray(rec.tool_calls)) {
+      for (const tc of rec.tool_calls) {
+        if (!tc || typeof tc !== 'object') continue;
+        inspectToolInvocation(tc.name, tc.args);
+      }
+      continue;
+    }
+    if (rec.type !== 'assistant' || !rec.message || !Array.isArray(rec.message.content)) {
       continue;
     }
     for (const block of rec.message.content) {
       if (!block || block.type !== 'tool_use') continue;
-      const toolName = String(block.name || '');
-      const input = (block.input && typeof block.input === 'object') ? block.input : {};
-
-      if (/^(?:Edit|Write|MultiEdit|edit_file|write_file)$/i.test(toolName)) {
-        const target = String(input.file_path || input.path || input.Path || '');
-        if (target && OKF_PATH_RE.test(target)) {
-          maintainedInTurn = true;
-        }
-      } else if (/^(?:Bash|PowerShell|powershell|pwsh|run_command)$/i.test(toolName)) {
-        const cmd = String(input.command || input.CommandLine || '');
-        if (OKF_MAINTAIN_CMD_RE.test(cmd)) {
-          maintainedInTurn = true;
-        }
-        if (isSimpleOkfShellCommand(cmd)) {
-          continue;
-        }
-        nonOkfShellCalls++;
-        if (REMOTE_OR_OPS_RE.test(cmd)) {
-          hasRemoteOrOpsCommand = true;
-        }
-      }
+      inspectToolInvocation(block.name, block.input);
     }
   }
 
@@ -227,8 +243,9 @@ function evaluateStopGate({ runtime = 'claude', payload = {}, env = process.env,
     };
   }
 
-  if (safePayload.transcript_path) {
-    const ops = inspectCurrentTurnForUnmaintainedOps(safePayload.transcript_path);
+  const transcriptPath = safePayload.transcript_path || safePayload.transcriptPath || null;
+  if (transcriptPath) {
+    const ops = inspectCurrentTurnForUnmaintainedOps(transcriptPath);
     if (ops.shouldNudge) {
       return {
         block: true,

@@ -85,6 +85,16 @@ const PRE_COMMIT_TEMPLATE = [
 
 const CLAUDE_HOOKS_TEMPLATE = {
   hooks: {
+    SessionStart: [
+      {
+        hooks: [
+          {
+            type: 'command',
+            command: 'node -e "const fs=require(\'fs\'),os=require(\'os\'),path=require(\'path\');const raw=fs.readFileSync(0,\'utf8\');let cwd=process.cwd();try{const j=JSON.parse(raw);if(j.cwd)cwd=j.cwd;}catch(e){}const s=[path.join(cwd,\'okf-maintain\',\'scripts\',\'lib\',\'hook-session-start.js\'),path.join(cwd,\'.agents\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-session-start.js\'),process.env.CLAUDE_CONFIG_DIR&&path.join(process.env.CLAUDE_CONFIG_DIR,\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-session-start.js\'),path.join(os.homedir(),\'.claude\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-session-start.js\'),path.join(os.homedir(),\'.agents\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-session-start.js\')].filter(Boolean).find(f=>fs.existsSync(f));if(!s)process.exit(0);require(s).runSessionStartCli(\'claude\',raw);"'
+          }
+        ]
+      }
+    ],
     PreToolUse: [
       {
         matcher: 'Edit|Write',
@@ -115,6 +125,12 @@ const CLAUDE_HOOKS_TEMPLATE = {
 
 const ANTIGRAVITY_HOOKS_TEMPLATE = {
   'okf-enforcement': {
+    SessionStart: [
+      {
+        type: 'command',
+        command: 'node -e "const fs=require(\'fs\'),os=require(\'os\'),path=require(\'path\');const raw=fs.readFileSync(0,\'utf8\');let cwd=process.cwd();try{const j=JSON.parse(raw);if(j.cwd)cwd=j.cwd;else if(Array.isArray(j.workspacePaths)&&j.workspacePaths[0])cwd=j.workspacePaths[0];}catch(e){}const s=[path.join(cwd,\'okf-maintain\',\'scripts\',\'lib\',\'hook-session-start.js\'),path.join(cwd,\'.agents\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-session-start.js\'),path.join(os.homedir(),\'.gemini\',\'config\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-session-start.js\'),path.join(os.homedir(),\'.agents\',\'skills\',\'okf-maintain\',\'scripts\',\'lib\',\'hook-session-start.js\')].find(f=>fs.existsSync(f));if(!s){process.stdout.write(\'{}\');process.exit(0);}require(s).runSessionStartCli(\'antigravity\',raw);"'
+      }
+    ],
     PreToolUse: [
       {
         matcher: 'edit_file|write_file',
@@ -170,6 +186,7 @@ function isOkfCommand(cmd) {
     cmd.includes("'okf-query','scripts','query.js'") ||
     cmd.includes('[OKF Stop Gate]') ||
     cmd.includes('hook-stop-gate.js') ||
+    cmd.includes('hook-session-start.js') ||
     cmd.includes('okf-learn/scripts/learn.js') ||
     cmd.includes("'okf-learn','scripts','learn.js'")
   );
@@ -297,7 +314,7 @@ function mergeClaudeSettingsHooks(existingObj, templateObj = CLAUDE_HOOKS_TEMPLA
   let changed = false;
   let hadAnyExistingOkf = false;
 
-  for (const eventName of ['PreToolUse', 'Stop']) {
+  for (const eventName of ['SessionStart', 'PreToolUse', 'Stop']) {
     const desiredGroups = Array.isArray(tplHooks[eventName]) ? tplHooks[eventName] : [];
     const currentGroups = Array.isArray(base.hooks[eventName]) ? base.hooks[eventName] : [];
     const nextGroups = [...currentGroups];
