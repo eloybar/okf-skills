@@ -80,6 +80,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
     }
   };
   const userCorrections = [];
+  let hasAssistantTurn = false;
 
   if (!transcriptPath || !fs.existsSync(transcriptPath)) {
     if (convId) {
@@ -277,6 +278,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
       }
 
       if (rec.type === 'assistant' && rec.message && typeof rec.message === 'object') {
+        hasAssistantTurn = true;
         const msg = rec.message;
         const msgKey = msg.id || `line_${stepNum}`;
         if (msg.usage && typeof msg.usage === 'object' && !seenAssistantMsgIds.has(msgKey)) {
@@ -417,7 +419,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
             if (cleanedText || hasSlashCmd) {
               conversation.userTurnCount++;
             }
-            if (isUserCorrectionTurn(cleanedText)) {
+            if ((hasAssistantTurn || conversation.userTurnCount > 1 || Boolean(resetAtMs)) && isUserCorrectionTurn(cleanedText)) {
               userCorrections.push({
                 step: stepNum,
                 excerpt: cleanedText.slice(0, 240)
@@ -444,7 +446,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
         if (!isSyntheticUserTurn(rawUserText)) {
           conversation.userTurnCount++;
           const userText = sanitizeUserTurnText(rawUserText);
-          if (isUserCorrectionTurn(userText)) {
+          if ((hasAssistantTurn || conversation.userTurnCount > 1 || Boolean(resetAtMs)) && isUserCorrectionTurn(userText)) {
             userCorrections.push({
               step: step.step_index,
               excerpt: userText.slice(0, 240)
@@ -453,6 +455,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
         }
       }
       if (step.type === 'PLANNER_RESPONSE') {
+        hasAssistantTurn = true;
         conversation.tokens.inputTokens += Number(step.input_tokens || 0);
         conversation.tokens.cacheReadTokens += Number(step.cache_read_tokens || 0);
         conversation.tokens.outputTokens += Number(step.output_tokens || 0);

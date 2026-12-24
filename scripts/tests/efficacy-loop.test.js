@@ -330,6 +330,33 @@ test('Phase 1B: efficacy proxies, incremental corpus warehouse, splits, and coho
     const mw = mannWhitneyU([90, 92, 95, 91, 94], [40, 45, 42, 48, 41]);
     assert.equal(mw.significant95, true);
     assert.ok(mw.pApprox < 0.05);
+
+    // Turn-1 initial bug descriptions (before any assistant turn) must not count as userCorrections
+    const turn1AgPath = path.join(tmp, 'turn1-ag.jsonl');
+    writeJsonl(turn1AgPath, [
+      { step_index: 1, type: 'USER_INPUT', created_at: '2026-12-05T10:00:00Z', content: '<USER_REQUEST>The service is still broken and should run in kiosk mode instead of desktop.</USER_REQUEST>' },
+      { step_index: 2, type: 'PLANNER_RESPONSE', created_at: '2026-12-05T10:00:05Z', content: 'Checking the config.' }
+    ]);
+    const turn1Ag = learnMod.analyzeSingleTranscript(turn1AgPath, '00000000-0000-4000-8000-000000000201');
+    assert.equal(turn1Ag.userCorrections.length, 0);
+    assert.equal(turn1Ag.conversation.efficacy.userCorrectionRate, 0);
+
+    const turn2AgPath = path.join(tmp, 'turn2-ag.jsonl');
+    writeJsonl(turn2AgPath, [
+      { step_index: 1, type: 'USER_INPUT', created_at: '2026-12-05T10:00:00Z', content: '<USER_REQUEST>The service is still broken and should run in kiosk mode instead of desktop.</USER_REQUEST>' },
+      { step_index: 2, type: 'PLANNER_RESPONSE', created_at: '2026-12-05T10:00:05Z', content: 'Updated config.' },
+      { step_index: 3, type: 'USER_INPUT', created_at: '2026-12-05T10:00:15Z', content: '<USER_REQUEST>No, that is wrong, keep the rotation check.</USER_REQUEST>' }
+    ]);
+    const turn2Ag = learnMod.analyzeSingleTranscript(turn2AgPath, '00000000-0000-4000-8000-000000000202');
+    assert.equal(turn2Ag.userCorrections.length, 1);
+
+    const turn1CcPath = path.join(tmp, 'turn1-cc.jsonl');
+    writeJsonl(turn1CcPath, [
+      { type: 'user', timestamp: '2026-12-05T10:00:00Z', cwd: wsPlain, message: { role: 'user', content: 'The service is still broken and should run in kiosk mode instead of desktop.' } },
+      { type: 'assistant', timestamp: '2026-12-05T10:00:05Z', cwd: wsPlain, message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Investigating.' }] } }
+    ]);
+    const turn1Cc = learnMod.analyzeSingleTranscript(turn1CcPath, '00000000-0000-4000-8000-000000000203');
+    assert.equal(turn1Cc.userCorrections.length, 0);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
