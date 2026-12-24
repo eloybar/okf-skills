@@ -3,6 +3,9 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-24
+- `okf-maintain`: timestamps (4, --ack-no-doc-change: Bootstrap CLI and skill integration documented in okf-skill, okf-maintain-skill, okf-wayfinder-skill, and knowledge-loop): concepts/interactive-simulator.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (4): concepts/knowledge-loop.md, concepts/okf-maintain-skill.md, concepts/okf-skill.md, concepts/okf-wayfinder-skill.md.
+- Added one-command `okf-maintain --bootstrap` (`okf-maintain/scripts/lib/bootstrap.js`, `npm run okf:bootstrap`) and wired `/okf` and `/okf-wayfinder` Step 1 to invoke it: idempotently scaffolds `index.md`/`log.md` if missing, creates/appends/updates steering notices (`v1.10.0`), auto-installs project-scoped `git` + active agent hooks (skipping agent hooks already installed at user scope and honoring `$CLAUDE_CONFIG_DIR`), and runs `okf-lint --drift`.
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Update Turn-1 test fixture citation string): concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Match comma-joined query.js/learn.js paths in isOkfCommand and isolate manual rescue test gate): concepts/okf-maintain-skill.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (7, --ack-no-doc-change: Steering v1.10.0, hook-stop-gate, and okf-learn updates documented in primary skill concepts): concepts/interactive-simulator.md, concepts/okf-efficacy-engine.md, concepts/okf-prune-skill.md, concepts/okf-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.

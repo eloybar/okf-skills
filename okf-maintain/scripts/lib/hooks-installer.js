@@ -437,6 +437,8 @@ module.exports = {
   PRE_COMMIT_TEMPLATE,
   CLAUDE_HOOKS_TEMPLATE,
   ANTIGRAVITY_HOOKS_TEMPLATE,
+  isOkfCommand,
+  isOkfHookGroup,
   parseHookTargets,
   mergeClaudeSettingsHooks,
   mergeAntigravityHooks,

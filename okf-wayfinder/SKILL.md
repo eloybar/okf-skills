@@ -13,7 +13,7 @@ Guide the developer through creating a brand new, fully conforming OKF v0.2 conc
 ## Steps
 
 1. **Locate the Bundle & Scan Registry**
-   - Check `/docs/okf` or `/okf` for the bundle root. If none exists, ask if you should initialize a new one. If initializing, create the root `index.md` containing `okf_version: 0.2` in its frontmatter, create `log.md`, and create or update the appropriate root-level agent steering file (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) as detailed in Step 5 of the core `okf` skill to guide future agents.
+   - Check `/docs/okf` or `/okf` for the bundle root. If none exists, ask if you should initialize a new one. If initializing, run `node okf-maintain/scripts/maintain.js --bootstrap` (per Step 5 of the core `okf` skill) to scaffold `index.md` (`okf_version: 0.2`), `log.md`, root steering (`AGENTS.md` / `CLAUDE.md`), and auto-detected hooks in one step.
    - Scan existing concepts to extract defined `types`, `tags`, existing `concepts` (with their `markdownLink` paths), bundle `layoutMode` (`flat` vs `nested`) and `subdirectories`, and untracked workspace files (`frontier` and clustered `frontierGroups`). This prevents vocabulary fragmentation and surfaces undocumented modules.
    - Run the utility script:
      ```bash

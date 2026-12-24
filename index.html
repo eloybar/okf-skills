@@ -1220,6 +1220,16 @@ Capture knowledge as an **OKF bundle**: a directory of markdown **concept** file
 &gt;
 &gt; **Help Mode (`--help` / `-h`):** If invoked with `--help` or `-h` (e.g., `/okf --help`), output a concise summary of the OKF v0.2 bundle layout, required/optional frontmatter fields, and the 7-skill OKF suite without creating or modifying any files.
 
+## Bootstrapping or Upgrading a Repo
+
+To scaffold a new OKF bundle or upgrade an existing repo's steering notice and deterministic hooks in one step:
+
+```bash
+node okf-maintain/scripts/maintain.js --bootstrap [--scope project|user] [--hooks auto|all|none] [--check]
+```
+
+Idempotently creates `okf/` (or `docs/okf/`) if missing, creates or updates root steering (`CLAUDE.md` / `AGENTS.md`, `v1.10.0`), auto-installs project-scoped `git` + active agent hooks (skipping agent hooks already installed at user scope and honoring `$CLAUDE_CONFIG_DIR`), and runs `okf-lint --drift`.
+
 ## Authoring a concept
 
 1. **Locate the bundle root.** Find the existing bundle directory, or create one for a new bundle. Concepts live in it, nested in subdirectories as the subject warrants.
@@ -1234,7 +1244,7 @@ Capture knowledge as an **OKF bundle**: a directory of markdown **concept** file
 4. **Update reserved files.** If the bundle has an `index.md`, add the new concept to it. Append a dated line to `log.md` if one exists. If bootstrapping a new bundle, ensure the root `index.md` contains the frontmatter `okf_version: 0.2`. See **Reserved files**.
    - Done when `index.md` lists the concept and `log.md` records the change — for each reserved file the bundle actually uses.
 
-5. **Steering Notice (`AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.windsurfrules` / `.clinerules` / `GEMINI.md`).** If bootstrapping a new bundle or updating an existing root-level steering file (after user approval on existing committed steering files), generate/sync the canonical OKF steering block (`&lt;!-- okf-steering-version: 1.10.0 --&gt;`) via `node okf-maintain/scripts/maintain.js --sync-steering`:
+5. **Steering Notice &amp; Hooks (`AGENTS.md` / `CLAUDE.md` / `.cursorrules` / `.windsurfrules` / `.clinerules` / `GEMINI.md`).** Run `node okf-maintain/scripts/maintain.js --bootstrap` (handles both steering and auto-detected hooks in one step; `--sync-steering` and `--install-hooks` remain available individually, after user approval on existing committed steering files) to sync the canonical OKF steering block (`&lt;!-- okf-steering-version: 1.10.0 --&gt;`):
    - **Target File Selection**:
      * **Claude Code**: `CLAUDE.md`
      * **Antigravity / Gemini CLI**: `AGENTS.md` (or `GEMINI.md`)
@@ -1399,7 +1409,7 @@ Guide the developer through creating a brand new, fully conforming OKF v0.2 conc
 ## Steps
 
 1. **Locate the Bundle &amp; Scan Registry**
-   - Check `/docs/okf` or `/okf` for the bundle root. If none exists, ask if you should initialize a new one. If initializing, create the root `index.md` containing `okf_version: 0.2` in its frontmatter, create `log.md`, and create or update the appropriate root-level agent steering file (`AGENTS.md`, `CLAUDE.md`, `.cursorrules`, `.windsurfrules`, `.clinerules`, or `GEMINI.md`) as detailed in Step 5 of the core `okf` skill to guide future agents.
+   - Check `/docs/okf` or `/okf` for the bundle root. If none exists, ask if you should initialize a new one. If initializing, run `node okf-maintain/scripts/maintain.js --bootstrap` (per Step 5 of the core `okf` skill) to scaffold `index.md` (`okf_version: 0.2`), `log.md`, root steering (`AGENTS.md` / `CLAUDE.md`), and auto-detected hooks in one step.
    - Scan existing concepts to extract defined `types`, `tags`, existing `concepts` (with their `markdownLink` paths), bundle `layoutMode` (`flat` vs `nested`) and `subdirectories`, and untracked workspace files (`frontier` and clustered `frontierGroups`). This prevents vocabulary fragmentation and surfaces undocumented modules.
    - Run the utility script:
      ```bash
@@ -2563,7 +2573,8 @@ node okf-maintain/scripts/maintain.js --rotate-log [--keep-dates 10] [--max-kb 3
 # 6. Session &amp; Telemetry Self-Improvement Audit
 node okf-maintain/scripts/maintain.js --evaluate --latest
 
-# 7. Deterministic Hook Installation (Git pre-commit, Claude Code, Antigravity)
+# 7. Bootstrap &amp; Deterministic Hook Installation (bundle, steering, Git/Claude/Antigravity hooks)
+node okf-maintain/scripts/maintain.js --bootstrap [--hooks auto|all|none] [--scope project|user] [--check]
 node okf-maintain/scripts/maintain.js --install-hooks [git|claude|antigravity|all] [--scope project|user] [--check]
 
 # 8. CLI Help Reference (or when invoked as /okf-maintain --help)
@@ -3867,7 +3878,8 @@ node okf-maintain/scripts/maintain.js --rotate-log [--keep-dates 10] [--max-kb 3
 # 6. Session &amp; Telemetry Self-Improvement Audit
 node okf-maintain/scripts/maintain.js --evaluate --latest
 
-# 7. Deterministic Hook Installation (Git pre-commit, Claude Code, Antigravity)
+# 7. Bootstrap &amp; Deterministic Hook Installation (bundle, steering, Git/Claude/Antigravity hooks)
+node okf-maintain/scripts/maintain.js --bootstrap [--hooks auto|all|none] [--scope project|user] [--check]
 node okf-maintain/scripts/maintain.js --install-hooks [git|claude|antigravity|all] [--scope project|user] [--check]
 
 # 8. CLI Help Reference (or when invoked as /okf-maintain --help)
@@ -4036,7 +4048,8 @@ node okf-maintain/scripts/maintain.js --rotate-log [--keep-dates 10] [--max-kb 3
 # 6. Session &amp; Telemetry Self-Improvement Audit
 node okf-maintain/scripts/maintain.js --evaluate --latest
 
-# 7. Deterministic Hook Installation (Git pre-commit, Claude Code, Antigravity)
+# 7. Bootstrap &amp; Deterministic Hook Installation (bundle, steering, Git/Claude/Antigravity hooks)
+node okf-maintain/scripts/maintain.js --bootstrap [--hooks auto|all|none] [--scope project|user] [--check]
 node okf-maintain/scripts/maintain.js --install-hooks [git|claude|antigravity|all] [--scope project|user] [--check]
 
 # 8. CLI Help Reference (or when invoked as /okf-maintain --help)
