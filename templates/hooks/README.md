@@ -36,6 +36,7 @@ OKF_SKIP_PRECOMMIT=1 git commit -m "wip: checkpoint"
 Merge the `"hooks"` block from `templates/hooks/claude-settings.hooks.json` into `.claude/settings.json` (project-scoped) or `~/.claude/settings.json` (user-scoped):
 
   - **`--scope user` & `$CLAUDE_CONFIG_DIR`**: When `CLAUDE_CONFIG_DIR` is set, `--install-hooks claude --scope user` writes to `$CLAUDE_CONFIG_DIR/settings.json` instead of `~/.claude/settings.json`, and all hook commands check `$CLAUDE_CONFIG_DIR/skills` before `~/.claude/skills` and `~/.agents/skills`.
+- **`SessionStart`**: Runs `okf-maintain/scripts/lib/hook-session-start.js` (`--runtime claude`) once on session startup — completely silent when no OKF bundle exists or everything is current; emits a single `[OKF Setup Drift]` line when steering, project hooks (skipping already-installed user-global hooks), or legacy v0.1 metadata need `okf-maintain --bootstrap`.
 - **`PreToolUse` (`Edit|Write`)**: Automatically runs `okf-query --file <target>` (using `cwd` from hook payload) and injects matching OKF concepts before the agent edits a file.
 - **`Stop`**: Delegates to `okf-maintain/scripts/lib/hook-stop-gate.js` (`--runtime claude`): guards `stop_hook_active` to avoid infinite loops, resolves the closest ancestor OKF bundle, blocks (`exit 2`) on real errors/drift/unmapped warnings (exempting outdated steering notices awaiting user approval), and nudges if operational/troubleshooting shell commands (`ssh`, `kubectl`, `docker exec`, `systemctl`, etc., or `>=4` non-OKF shell calls) ran without updating the bundle. Followed by a non-blocking `okf-learn --index-corpus --quiet` call that keeps `~/.okf/warehouse/corpus-index.json` up to date.
 
@@ -43,8 +44,9 @@ Merge the `"hooks"` block from `templates/hooks/claude-settings.hooks.json` into
 
 Merge the `"okf-enforcement"` key from `templates/hooks/antigravity-hooks.json` into `.agents/hooks.json` (project-scoped) or `~/.gemini/config/hooks.json` (user-scoped):
 
+- **`SessionStart`**: Flat handler running `okf-maintain/scripts/lib/hook-session-start.js` (`--runtime antigravity`) across `workspacePaths` / `cwd` — returns `{}` when clean or no OKF bundle exists, or injects a single `systemMessage` listing setup drift and recommending `okf-maintain --bootstrap`.
 - **`PreToolUse` (`edit_file|write_file`)**: Grouped matcher reading `toolCall.args.Path` + `cwd`, running `okf-query --file <target>` and returning valid Antigravity JSON (`{}` or `{"decision": "allow", "reason": "..."}`).
-- **`Stop`**: Flat handler list delegating to `okf-maintain/scripts/lib/hook-stop-gate.js` (`--runtime antigravity`): guards `continuationActive`, resolves the closest ancestor OKF bundle, exempts outdated steering notices, checks non-file-edit operational/troubleshooting shell calls, and returns `{"decision": "continue", "reason": "..."}` when action is needed, followed by a non-blocking `okf-learn --index-corpus --quiet` handler returning `{}`.
+- **`Stop`**: Flat handler list delegating to `okf-maintain/scripts/lib/hook-stop-gate.js` (`--runtime antigravity`): guards `continuationActive`, resolves the closest ancestor OKF bundle, exempts outdated steering notices, checks non-file-edit operational/troubleshooting shell calls via `transcriptPath`, and returns `{"decision": "continue", "reason": "..."}` when action is needed, followed by a non-blocking `okf-learn --index-corpus --quiet` handler returning `{}`.
 
 ## 4. Pairing with the `okf-maintain` Drift Guard
 

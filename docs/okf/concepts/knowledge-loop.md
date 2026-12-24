@@ -6,7 +6,7 @@ resource: README.md
 tags: [architecture, loop, feedback]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-24T13:16:50.734Z
+  at: 2026-12-24T13:43:27.469Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -26,7 +26,7 @@ The knowledge loop lifecycle binds the OKF skills together into a continuous sel
 1. **OKF Specification**: Standardized by the [OKF Specification v0.2](/concepts/okf-specification.md) and operationalized by [OKF Core Skill](/concepts/okf-skill.md).
 2. **Initial Bundle Creation**: Bootstraps the concept files and directory structure using [OKF Core Skill](/concepts/okf-skill.md).
 3. **Guided Wizard Onboarding**: Guided by the [OKF Wayfinder Skill](/concepts/okf-wayfinder-skill.md) to interview developers and capture tribal knowledge.
-4. **Agent Steering & Deterministic Hook Gates**: Enforces mandatory Pre-Work Grounding Gates and Pre-Completion Verification Gates (including live troubleshooting/device/server ops and durable findings) via `AGENTS.md`, `CLAUDE.md`, or IDE rules, optionally upgraded to deterministic enforcement via [`templates/hooks/`](/templates/hooks/README.md). One-command setup/upgrade via `/okf` (`okf-maintain --bootstrap`, auto-detecting `git` + active agent hooks and skipping already-installed user-global hooks) or directly via `okf-maintain --install-hooks [git|claude|antigravity|all] [--scope project|user]` (honoring `$CLAUDE_CONFIG_DIR` and backed by `hook-stop-gate.js`).
+4. **Agent Steering & Deterministic Hook Gates**: Enforces mandatory Pre-Work Grounding Gates and Pre-Completion Verification Gates (including live troubleshooting/device/server ops and durable findings) via `AGENTS.md`, `CLAUDE.md`, or IDE rules, optionally upgraded to deterministic enforcement via [`templates/hooks/`](/templates/hooks/README.md). One-command setup/upgrade via `/okf` (`okf-maintain --bootstrap`, auto-detecting `git` + active agent hooks and skipping already-installed user-global hooks) or directly via `okf-maintain --install-hooks [git|claude|antigravity|all] [--scope project|user]` (honoring `$CLAUDE_CONFIG_DIR`, `SessionStart` setup-drift detection via `hook-session-start.js`, and `Stop` enforcement via `hook-stop-gate.js`).
 5. **Context Retrieval**: Runs [OKF Query Skill](/concepts/okf-query-skill.md) to automatically fetch and inject relevant concepts into agent prompts.
 6. **Model-Invoked Maintenance**: Automated post-edit checks run by [OKF Maintain Skill](/concepts/okf-maintain-skill.md) to update and validate concepts (guarded against silent timestamp rubber-stamping via `[OKF Drift Guard]`).
 7. **CI Quality, Eval & Drift Gate**: Uses [OKF Lint Skill](/concepts/okf-lint-skill.md) and the offline golden eval suite (`node scripts/eval-okf.js --min-score 88`) to statically analyze files, guard retrieval/classifier quality, and block PRs on broken links or un-synced concept drift, verified continuously across `ubuntu-latest` and `windows-latest` on Node 20 and 22 via `.github/workflows/okf-test.yml`.

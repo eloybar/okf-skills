@@ -323,6 +323,7 @@ const helpTargets = [
   ['okf-visualize/scripts/visualize.js', ['--help']],
   ['okf-wayfinder/scripts/wayfinder_taxonomy.js', ['--help']],
   ['okf-maintain/scripts/lib/hook-stop-gate.js', ['--help']],
+  ['okf-maintain/scripts/lib/hook-session-start.js', ['--help']],
   ['scripts/check-js.js', ['--help']]
 ];
 for (const [relScript, flagArgs] of helpTargets) {
@@ -347,16 +348,18 @@ const preCommitContent = fsMod.readFileSync(preCommitHookPath, 'utf8');
 assert.ok(preCommitContent.startsWith('#!/usr/bin/env sh\n'), 'templates/hooks/pre-commit must start with POSIX sh shebang and LF');
 assert.ok(!preCommitContent.includes('\r\n'), 'templates/hooks/pre-commit must use pure LF line endings');
 const claudeHookParsed = JSON.parse(fsMod.readFileSync(path.resolve(__dirname, '..', 'templates/hooks/claude-settings.hooks.json'), 'utf8'));
-assert.ok(claudeHookParsed && claudeHookParsed.hooks && claudeHookParsed.hooks.PreToolUse && claudeHookParsed.hooks.Stop, 'templates/hooks/claude-settings.hooks.json must define hooks.PreToolUse and hooks.Stop');
+assert.ok(claudeHookParsed && claudeHookParsed.hooks && claudeHookParsed.hooks.SessionStart && claudeHookParsed.hooks.PreToolUse && claudeHookParsed.hooks.Stop, 'templates/hooks/claude-settings.hooks.json must define hooks.SessionStart, hooks.PreToolUse, and hooks.Stop');
 const agHookParsed = JSON.parse(fsMod.readFileSync(path.resolve(__dirname, '..', 'templates/hooks/antigravity-hooks.json'), 'utf8'));
 assert.ok(
   agHookParsed &&
   agHookParsed['okf-enforcement'] &&
+  Array.isArray(agHookParsed['okf-enforcement'].SessionStart) &&
+  agHookParsed['okf-enforcement'].SessionStart.every(h => typeof h.command === 'string' && !h.hooks) &&
   Array.isArray(agHookParsed['okf-enforcement'].PreToolUse) &&
   Array.isArray(agHookParsed['okf-enforcement'].PreToolUse[0].hooks) &&
   Array.isArray(agHookParsed['okf-enforcement'].Stop) &&
   agHookParsed['okf-enforcement'].Stop.every(h => typeof h.command === 'string' && !h.hooks),
-  'templates/hooks/antigravity-hooks.json must use top-level okf-enforcement key with grouped PreToolUse and flat Stop handlers'
+  'templates/hooks/antigravity-hooks.json must use top-level okf-enforcement key with flat SessionStart, grouped PreToolUse, and flat Stop handlers'
 );
 const hooksInstaller = require('../okf-maintain/scripts/lib/hooks-installer.js');
 assert.strictEqual(hooksInstaller.PRE_COMMIT_TEMPLATE, preCommitContent, 'hooks-installer PRE_COMMIT_TEMPLATE must match templates/hooks/pre-commit byte-for-byte');
