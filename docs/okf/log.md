@@ -3,6 +3,7 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-24
+- `okf-maintain`: timestamps (2, --ack-no-doc-change: Prefer installed $HOME/.agents/skills in resolveSkillsBase when invoked outside homeDir and guard no-op steering writes): concepts/okf-maintain-skill.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Ignore synthetic-HOME repo-path warning in bootstrap CI test on Linux): concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (4, --ack-no-doc-change: Bootstrap CLI and skill integration documented in okf-skill, okf-maintain-skill, okf-wayfinder-skill, and knowledge-loop): concepts/interactive-simulator.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (4): concepts/knowledge-loop.md, concepts/okf-maintain-skill.md, concepts/okf-skill.md, concepts/okf-wayfinder-skill.md.

@@ -242,6 +242,9 @@ function resolveSkillsBase(workspaceRoot, options = {}) {
     }
     return `$HOME/${normRelHome}/`;
   }
+  if (hasOkfSkillsDir(path.join(homeDir, '.agents', 'skills'))) {
+    return '$HOME/.agents/skills/';
+  }
 
   // Step D: Fallback outside workspace & home
   if (isInside(relWs)) return relWs.replace(/\\/g, '/') + '/';
@@ -373,6 +376,10 @@ function inspectAndSyncSteeringFile(filePath, workspaceRoot, bundleRoot, targetV
   } else {
     const prefix = content.trimEnd();
     newContent = (prefix ? `${prefix}\n\n` : '') + `${newBlock}\n`;
+  }
+
+  if (newContent === content) {
+    return { exists: true, outdated: false, updated: false };
   }
 
   fs.writeFileSync(filePath, eol === '\r\n' ? newContent.replace(/\n/g, '\r\n') : newContent, 'utf8');
