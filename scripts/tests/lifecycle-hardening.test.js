@@ -908,3 +908,139 @@ test('hook-session-start detects steering/hook/v0.1 drift silently on clean/non-
     cleanupDir(tmpHome);
   }
 });
+
+test('hook-session-start resolves custom Claude profiles and handles nested Git bundles cleanly', () => {
+  const tmpHome = createTempDir('okf-ss-prof-home-');
+  const tmpNonGit = createTempDir('okf-ss-prof-nongit-');
+  const tmpParent = createTempDir('okf-ss-parent-repo-');
+  const sessionStartScript = path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hook-session-start.js');
+  const { evaluateSessionStart } = require(sessionStartScript);
+  const { bootstrapWorkspace, resolveClaudeProfileDir } = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'bootstrap.js'));
+  const { installHooks } = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hooks-installer.js'));
+  const skillsStubRoot = path.join(tmpHome, '.agents', 'skills');
+  const customProfileDir = path.join(tmpHome, '.claude-work');
+
+  try {
+    fs.mkdirSync(path.join(skillsStubRoot, 'okf-query', 'scripts'), { recursive: true });
+    fs.mkdirSync(path.join(skillsStubRoot, 'okf-maintain', 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(skillsStubRoot, 'okf-query', 'scripts', 'query.js'), '', 'utf8');
+    fs.writeFileSync(path.join(skillsStubRoot, 'okf-maintain', 'scripts', 'maintain.js'), '', 'utf8');
+
+    installHooks({
+      workspaceRoot: tmpNonGit,
+      targets: ['claude'],
+      scope: 'user',
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir
+    });
+
+    // 1. Custom profile via env.CLAUDE_CONFIG_DIR (CLI subprocess, no homeDir override)
+    bootstrapWorkspace({
+      workspaceRoot: tmpNonGit,
+      runtime: 'claude',
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir,
+      skillsRoot: skillsStubRoot
+    });
+    const profEnv = { ...process.env, HOME: tmpHome, USERPROFILE: tmpHome, CLAUDE_CONFIG_DIR: customProfileDir };
+    const cliEnvOut = execFileSync(process.execPath, [sessionStartScript, '--runtime', 'claude'], {
+      input: JSON.stringify({ cwd: tmpNonGit }),
+      encoding: 'utf8',
+      env: profEnv
+    });
+    assert.equal(cliEnvOut, '', 'CLAUDE_CONFIG_DIR user-global hook must suppress false "claude hook not installed" warning');
+
+    // 2. Custom profile inferred from payload.transcript_path even when CLAUDE_CONFIG_DIR is unset
+    const unsetEnv = { ...process.env, HOME: tmpHome, USERPROFILE: tmpHome };
+    delete unsetEnv.CLAUDE_CONFIG_DIR;
+    const transcriptInProfile = path.join(
+      customProfileDir,
+      'projects',
+      'acme',
+      '00000000-0000-4000-8000-000000000001.jsonl'
+    );
+    const cliTranscriptOut = execFileSync(process.execPath, [sessionStartScript, '--runtime', 'claude'], {
+      input: JSON.stringify({ cwd: tmpNonGit, transcript_path: transcriptInProfile }),
+      encoding: 'utf8',
+      env: unsetEnv
+    });
+    assert.equal(cliTranscriptOut, '', 'transcript_path inside custom profile must resolve user-global Claude hook');
+
+    // 3. Custom profile inferred from scriptDir when env and explicit homeDir are unset
+    const inferredFromScript = resolveClaudeProfileDir({
+      hasExplicitHome: false,
+      env: {},
+      transcriptPath: null,
+      scriptDir: path.join(customProfileDir, 'skills', 'okf-maintain', 'scripts', 'lib')
+    });
+    assert.equal(path.resolve(inferredFromScript), path.resolve(customProfileDir));
+
+    // 4. Nested OKF bundle inside a clean parent Git repo is completely silent
+    initGitRepo(tmpParent, 'main');
+    bootstrapWorkspace({
+      workspaceRoot: tmpParent,
+      runtime: 'claude',
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir,
+      skillsRoot: skillsStubRoot
+    });
+    const nestedCaseDir = path.join(tmpParent, 'cases', 'nested-case');
+    fs.mkdirSync(path.join(nestedCaseDir, 'okf'), { recursive: true });
+    fs.writeFileSync(path.join(nestedCaseDir, 'okf', 'index.md'), '---\nokf_version: 0.2\n---\n\n# Nested Case\n', 'utf8');
+    fs.writeFileSync(path.join(nestedCaseDir, 'okf', 'log.md'), '# Log\n', 'utf8');
+
+    const nestedCleanRes = evaluateSessionStart({
+      runtime: 'claude',
+      payload: { cwd: nestedCaseDir },
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir,
+      skillsRoot: skillsStubRoot
+    });
+    assert.equal(nestedCleanRes.hasDrift, false, 'Clean nested bundle inside bootstrapped parent Git repo must stay silent');
+    assert.equal(nestedCleanRes.message, null);
+
+    // 5. Nested bundle when parent CLAUDE.md is outdated reports parent repo drift (not nested CLAUDE.md/git hook)
+    fs.writeFileSync(
+      path.join(tmpParent, 'CLAUDE.md'),
+      '# Acme Repo\n\n## Knowledge Bundle / OKF\nOld notice.\n\n<!-- okf-steering-version: 1.7.0 -->\n',
+      'utf8'
+    );
+    const nestedParentDrift = evaluateSessionStart({
+      runtime: 'claude',
+      payload: { cwd: nestedCaseDir },
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir,
+      skillsRoot: skillsStubRoot
+    });
+    assert.equal(nestedParentDrift.hasDrift, true);
+    assert.ok(nestedParentDrift.message.includes('CLAUDE.md outdated'));
+    assert.ok(nestedParentDrift.message.includes(path.basename(tmpParent)));
+    assert.ok(!nestedParentDrift.message.includes('CLAUDE.md missing'));
+    assert.ok(!nestedParentDrift.message.includes('git hook not installed'));
+
+    // 6. Nested legacy v0.1 bundle inside clean parent Git repo flags only legacy v0.1
+    bootstrapWorkspace({
+      workspaceRoot: tmpParent,
+      runtime: 'claude',
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir,
+      skillsRoot: skillsStubRoot
+    });
+    fs.writeFileSync(path.join(nestedCaseDir, 'okf', 'index.md'), '# Legacy Nested Index\n', 'utf8');
+    const nestedLegacyRes = evaluateSessionStart({
+      runtime: 'claude',
+      payload: { cwd: nestedCaseDir },
+      homeDir: tmpHome,
+      claudeConfigDir: customProfileDir,
+      skillsRoot: skillsStubRoot
+    });
+    assert.equal(nestedLegacyRes.hasDrift, true);
+    assert.ok(nestedLegacyRes.message.includes('legacy v0.1 bundle'));
+    assert.ok(!nestedLegacyRes.message.includes('CLAUDE.md missing'));
+    assert.ok(!nestedLegacyRes.message.includes('git hook not installed'));
+  } finally {
+    cleanupDir(tmpHome);
+    cleanupDir(tmpNonGit);
+    cleanupDir(tmpParent);
+  }
+});

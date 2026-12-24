@@ -91,21 +91,65 @@ function hasUserGlobalHookInstalled({ target, homeDir = os.homedir(), claudeConf
   return false;
 }
 
+function canonicalDir(p) {
+  if (!p || typeof p !== 'string') return '';
+  let resolved = path.resolve(p);
+  try {
+    resolved = typeof fs.realpathSync.native === 'function'
+      ? fs.realpathSync.native(resolved)
+      : fs.realpathSync(resolved);
+  } catch (e) {}
+  return resolved.replace(/\\+/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+function findGitTopLevel(workspaceRoot) {
+  if (!workspaceRoot || typeof workspaceRoot !== 'string') return null;
+  try {
+    const out = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+      cwd: workspaceRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore']
+    }).trim();
+    return out ? path.resolve(out) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function resolveClaudeProfileDir({
+  claudeConfigDir,
+  hasExplicitHome = false,
+  env = process.env,
+  transcriptPath = null,
+  scriptDir = __dirname
+} = {}) {
+  if (claudeConfigDir) {
+    return path.resolve(claudeConfigDir);
+  }
+  if (!hasExplicitHome && env && env.CLAUDE_CONFIG_DIR) {
+    return path.resolve(env.CLAUDE_CONFIG_DIR);
+  }
+  if (transcriptPath && typeof transcriptPath === 'string') {
+    const m = transcriptPath.match(/^(.+[\\/]\.claude(?:-[^\\/]+)?)[\\/]projects[\\/]/i);
+    if (m && m[1]) {
+      return path.resolve(m[1]);
+    }
+  }
+  if (!hasExplicitHome && scriptDir && typeof scriptDir === 'string') {
+    const m = scriptDir.match(/^(.+[\\/]\.claude(?:-[^\\/]+)?)[\\/]skills[\\/]/i);
+    if (m && m[1]) {
+      return path.resolve(m[1]);
+    }
+  }
+  return null;
+}
+
 function isInsideGitRepo(workspaceRoot) {
   if (!workspaceRoot) return false;
   try {
     if (fs.existsSync(path.join(workspaceRoot, '.git'))) return true;
   } catch (e) {}
-  try {
-    const out = execFileSync('git', ['rev-parse', '--is-inside-work-tree'], {
-      cwd: workspaceRoot,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore']
-    }).trim();
-    return out === 'true';
-  } catch (e) {
-    return false;
-  }
+  return Boolean(findGitTopLevel(workspaceRoot));
 }
 
 function resolveBootstrapHookPlan({
@@ -114,7 +158,8 @@ function resolveBootstrapHookPlan({
   scope = 'project',
   runtime = null,
   homeDir = os.homedir(),
-  claudeConfigDir = null
+  claudeConfigDir = null,
+  gitRoot = undefined
 } = {}) {
   const normalizedArg = String(hooksArg === null || hooksArg === undefined ? 'auto' : hooksArg).trim().toLowerCase();
   if (normalizedArg === 'none' || normalizedArg === 'skip' || normalizedArg === 'false') {
@@ -127,8 +172,11 @@ function resolveBootstrapHookPlan({
   const targets = [];
   const skippedUserGlobal = [];
 
-  if (scope === 'project' && isInsideGitRepo(workspaceRoot)) {
-    targets.push('git');
+  if (scope === 'project') {
+    const resolvedGitRoot = gitRoot !== undefined ? gitRoot : findGitTopLevel(workspaceRoot);
+    if (resolvedGitRoot && canonicalDir(resolvedGitRoot) === canonicalDir(workspaceRoot)) {
+      targets.push('git');
+    }
   }
 
   let agentCandidates = [];
@@ -213,6 +261,8 @@ function bootstrapWorkspace({
   runtime,
   homeDir,
   claudeConfigDir,
+  transcriptPath = null,
+  scriptDir = __dirname,
   env = process.env,
   skillsRoot
 } = {}) {
@@ -221,12 +271,16 @@ function bootstrapWorkspace({
   }
   const hasExplicitHome = homeDir !== undefined;
   const resolvedHomeDir = hasExplicitHome ? homeDir : os.homedir();
-  const resolvedClaudeConfigDir = claudeConfigDir !== undefined
-    ? (claudeConfigDir || null)
-    : (hasExplicitHome ? null : ((env && env.CLAUDE_CONFIG_DIR) || null));
+  const resolvedClaudeConfigDir = resolveClaudeProfileDir({
+    claudeConfigDir,
+    hasExplicitHome,
+    env,
+    transcriptPath,
+    scriptDir
+  });
   const activeRuntime = runtime !== undefined
     ? runtime
-    : detectActiveAgentRuntime({ env, workspaceRoot });
+    : detectActiveAgentRuntime({ env, workspaceRoot, scriptDir });
 
   // 1. Bundle scaffold (never overwrites existing files)
   const bundleRoot = resolveBootstrapBundleRoot({ workspaceRoot, bundleArg });
@@ -359,6 +413,10 @@ function bootstrapWorkspace({
 
 module.exports = {
   STEERING_FILES,
+  canonicalDir,
+  findGitTopLevel,
+  resolveClaudeProfileDir,
+  isOkfSteeringText,
   detectActiveAgentRuntime,
   hasUserGlobalHookInstalled,
   isInsideGitRepo,

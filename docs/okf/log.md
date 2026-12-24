@@ -3,6 +3,9 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-24
+- `okf-maintain`: timestamps (1, --ack-no-doc-change: Custom Claude profile resolution and nested Git bundle routing documented in okf-maintain-skill.md): concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (1): concepts/okf-maintain-skill.md.
+- Fixed `SessionStart` custom Claude profile detection and nested Git bundle handling (`okf-maintain/scripts/lib/bootstrap.js`, `hook-session-start.js`): stopped overriding `homeDir` so `env.CLAUDE_CONFIG_DIR` is honored, added `resolveClaudeProfileDir` inference from `CLAUDE_CONFIG_DIR` / `transcript_path` / `scriptDir`, restricted `git` hook checks/installs to the Git repo top-level, and routed nested OKF bundles to their parent Git repo root so nested bundles never trigger false missing-`CLAUDE.md` or missing-`git`-hook warnings.
 - `okf-maintain`: timestamps (3, --ack-no-doc-change: SessionStart setup-drift hook and Antigravity transcriptPath documented in okf-maintain-skill and knowledge-loop): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
 - `okf-maintain`: timestamps (2): concepts/knowledge-loop.md, concepts/okf-maintain-skill.md.
 - Added native `SessionStart` OKF setup-drift detection (`okf-maintain/scripts/lib/hook-session-start.js`) to both Claude Code and Antigravity hooks (silent when clean or no bundle exists; reports outdated steering, missing/outdated project hooks skipping user-global installs, and legacy v0.1 bundles across `workspacePaths` / `cwd`), and added Antigravity camelCase `transcriptPath` (`USER_INPUT`/`PLANNER_RESPONSE`) support to `hook-stop-gate.js`.
