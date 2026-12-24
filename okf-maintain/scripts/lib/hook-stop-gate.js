@@ -1,0 +1,309 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const STEERING_WARNING_RE = /Warning:\s*Steering notice\b/i;
+const OKF_PATH_RE = /(?:^|[\\/])(?:docs[\\/])?okf[\\/]/i;
+const OKF_SCRIPT_NAME_RE = /\b(?:lint|query|maintain|learn|visualize|wayfinder_taxonomy)\.js\b/i;
+const OKF_MAINTAIN_CMD_RE = /\bmaintain\.js\b|\blearn\.js\b[^\r\n]*--bind\b/i;
+const REMOTE_OR_OPS_RE = /\b(?:ssh|scp|sftp|rsync|kubectl|helm|docker(?:\s+(?:exec|logs|cp|restart|compose))?|systemctl|journalctl|rport|psexec|Invoke-Command|Enter-PSSession|plink|pscp|sshpass)\b/i;
+const SYNTHETIC_USER_PREFIX_RE = /^\s*(?:Base directory for this skill:|<local-command-caveat>|\[Request interrupted by user\b)/i;
+
+function findClosestOkfBundle(startDir, maxDepth = 5) {
+  if (!startDir || typeof startDir !== 'string') return null;
+  let curr = path.resolve(startDir);
+  for (let depth = 0; depth <= maxDepth; depth++) {
+    const docsOkf = path.join(curr, 'docs', 'okf');
+    if (fs.existsSync(docsOkf)) {
+      return { bundleDir: docsOkf, workspaceRoot: curr };
+    }
+    const rootOkf = path.join(curr, 'okf');
+    if (fs.existsSync(rootOkf)) {
+      return { bundleDir: rootOkf, workspaceRoot: curr };
+    }
+    if (fs.existsSync(path.join(curr, '.git'))) {
+      break;
+    }
+    const parent = path.dirname(curr);
+    if (!parent || parent === curr) break;
+    curr = parent;
+  }
+  return null;
+}
+
+function isSteeringNoticeWarning(warning) {
+  return STEERING_WARNING_RE.test(String(warning || ''));
+}
+
+function filterActionableWarnings(warnings) {
+  if (!Array.isArray(warnings)) return [];
+  return warnings.filter(w => !isSteeringNoticeWarning(w));
+}
+
+function resolveSkillScript(relParts, cwd, env = process.env, homeDir = os.homedir()) {
+  const safeCwd = cwd || process.cwd();
+  const safeEnv = env || {};
+  const candidates = [
+    path.join(safeCwd, ...relParts),
+    path.join(safeCwd, '.agents', 'skills', ...relParts),
+    safeEnv.CLAUDE_CONFIG_DIR ? path.join(safeEnv.CLAUDE_CONFIG_DIR, 'skills', ...relParts) : null,
+    homeDir ? path.join(homeDir, '.claude', 'skills', ...relParts) : null,
+    homeDir ? path.join(homeDir, '.gemini', 'config', 'skills', ...relParts) : null,
+    homeDir ? path.join(homeDir, '.agents', 'skills', ...relParts) : null,
+    path.resolve(__dirname, '..', '..', '..', ...relParts)
+  ].filter(Boolean);
+
+  for (const cand of candidates) {
+    try {
+      if (fs.existsSync(cand)) return cand;
+    } catch (e) {}
+  }
+  return null;
+}
+
+function isSimpleOkfShellCommand(cmd) {
+  const trimmed = String(cmd || '').trim();
+  if (!trimmed || !OKF_SCRIPT_NAME_RE.test(trimmed)) return false;
+  if (REMOTE_OR_OPS_RE.test(trimmed)) return false;
+  const segments = trimmed.split(/(?:&&|\|\||;)/).map(s => s.trim()).filter(Boolean);
+  if (segments.length === 0) return false;
+  return segments.every(seg =>
+    OKF_SCRIPT_NAME_RE.test(seg) || /^(?:cd|Set-Location)\b/i.test(seg)
+  );
+}
+
+function extractUserText(content) {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter(b => b && b.type === 'text' && typeof b.text === 'string')
+    .map(b => b.text)
+    .join('\n');
+}
+
+function isRealUserTurn(rec) {
+  if (!rec || rec.type !== 'user') return false;
+  if (rec.isMeta || rec.isSidechain || rec.isCompactSummary) return false;
+  const content = rec.message && rec.message.content;
+  if (Array.isArray(content) && content.some(b => b && b.type === 'tool_result')) {
+    return false;
+  }
+  const text = extractUserText(content);
+  if (SYNTHETIC_USER_PREFIX_RE.test(text)) return false;
+  return Boolean(text.trim() || (Array.isArray(content) && content.length > 0));
+}
+
+function inspectCurrentTurnForUnmaintainedOps(transcriptPath) {
+  const empty = {
+    shouldNudge: false,
+    maintainedInTurn: false,
+    hasRemoteOrOpsCommand: false,
+    nonOkfShellCalls: 0
+  };
+  if (!transcriptPath || typeof transcriptPath !== 'string') return empty;
+  let raw;
+  try {
+    if (!fs.existsSync(transcriptPath)) return empty;
+    raw = fs.readFileSync(transcriptPath, 'utf8');
+  } catch (e) {
+    return empty;
+  }
+
+  const records = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    try {
+      records.push(JSON.parse(line));
+    } catch (e) {}
+  }
+
+  let lastUserIdx = -1;
+  for (let i = records.length - 1; i >= 0; i--) {
+    if (isRealUserTurn(records[i])) {
+      lastUserIdx = i;
+      break;
+    }
+  }
+  if (lastUserIdx === -1) return empty;
+
+  let maintainedInTurn = false;
+  let hasRemoteOrOpsCommand = false;
+  let nonOkfShellCalls = 0;
+
+  for (let i = lastUserIdx + 1; i < records.length; i++) {
+    const rec = records[i];
+    if (!rec || rec.type !== 'assistant' || !rec.message || !Array.isArray(rec.message.content)) {
+      continue;
+    }
+    for (const block of rec.message.content) {
+      if (!block || block.type !== 'tool_use') continue;
+      const toolName = String(block.name || '');
+      const input = (block.input && typeof block.input === 'object') ? block.input : {};
+
+      if (/^(?:Edit|Write|MultiEdit|edit_file|write_file)$/i.test(toolName)) {
+        const target = String(input.file_path || input.path || input.Path || '');
+        if (target && OKF_PATH_RE.test(target)) {
+          maintainedInTurn = true;
+        }
+      } else if (/^(?:Bash|PowerShell|powershell|pwsh|run_command)$/i.test(toolName)) {
+        const cmd = String(input.command || input.CommandLine || '');
+        if (OKF_MAINTAIN_CMD_RE.test(cmd)) {
+          maintainedInTurn = true;
+        }
+        if (isSimpleOkfShellCommand(cmd)) {
+          continue;
+        }
+        nonOkfShellCalls++;
+        if (REMOTE_OR_OPS_RE.test(cmd)) {
+          hasRemoteOrOpsCommand = true;
+        }
+      }
+    }
+  }
+
+  return {
+    shouldNudge: !maintainedInTurn && (hasRemoteOrOpsCommand || nonOkfShellCalls >= 4),
+    maintainedInTurn,
+    hasRemoteOrOpsCommand,
+    nonOkfShellCalls
+  };
+}
+
+function evaluateStopGate({ runtime = 'claude', payload = {}, env = process.env, homeDir = os.homedir() } = {}) {
+  const safePayload = (payload && typeof payload === 'object') ? payload : {};
+  if (runtime === 'claude' && safePayload.stop_hook_active) {
+    return { block: false };
+  }
+  if (runtime === 'antigravity' && safePayload.continuationActive) {
+    return { block: false };
+  }
+
+  const cwd = safePayload.cwd || process.cwd();
+  const bundle = findClosestOkfBundle(cwd);
+  if (!bundle) {
+    return { block: false };
+  }
+
+  const lintScript = resolveSkillScript(['okf-lint', 'scripts', 'lint.js'], cwd, env, homeDir);
+  if (!lintScript) {
+    return { block: false };
+  }
+
+  let raw = '';
+  let exitCode = 0;
+  try {
+    raw = execFileSync(
+      process.execPath,
+      [lintScript, '--bundle', bundle.bundleDir, '--drift', '--json'],
+      { cwd: bundle.workspaceRoot, encoding: 'utf8' }
+    );
+  } catch (err) {
+    exitCode = typeof err.status === 'number' ? err.status : 1;
+    raw = (err.stdout || '').toString();
+  }
+
+  let report = null;
+  try {
+    report = JSON.parse(raw);
+  } catch (e) {}
+
+  if (!report || (exitCode !== 0 && (!Array.isArray(report.errors) || report.errors.length === 0))) {
+    return {
+      block: true,
+      reason: '[OKF Stop Gate] okf-lint failed; fix errors before finishing.'
+    };
+  }
+
+  const errors = Array.isArray(report.errors) ? report.errors : [];
+  const actionableWarnings = filterActionableWarnings(report.warnings);
+  if (errors.length > 0 || actionableWarnings.length > 0) {
+    return {
+      block: true,
+      reason: `[OKF Stop Gate] Drift/lint issues remain (${errors.length} error(s), ${actionableWarnings.length} warning(s)). Update affected OKF concept(s) and run okf-maintain before finishing.`
+    };
+  }
+
+  if (safePayload.transcript_path) {
+    const ops = inspectCurrentTurnForUnmaintainedOps(safePayload.transcript_path);
+    if (ops.shouldNudge) {
+      return {
+        block: true,
+        reason: '[OKF Stop Gate] This turn ran operational/troubleshooting shell commands without updating the OKF bundle. If live device/server state changed or you uncovered durable findings/root causes, update the affected OKF concept(s) and log.md (then run okf-maintain) before finishing; otherwise briefly confirm no durable knowledge was produced.'
+      };
+    }
+  }
+
+  return { block: false };
+}
+
+function runStopGateCli(runtime = 'claude', rawInput = null) {
+  let raw = rawInput;
+  if (raw === null || raw === undefined) {
+    try {
+      raw = fs.readFileSync(0, 'utf8');
+    } catch (e) {
+      raw = '';
+    }
+  }
+
+  let payload = {};
+  try {
+    if (raw && raw.trim()) {
+      payload = JSON.parse(raw);
+    }
+  } catch (e) {
+    payload = {};
+  }
+
+  const res = evaluateStopGate({ runtime, payload });
+  if (runtime === 'antigravity') {
+    process.stdout.write(JSON.stringify(res.block ? { decision: 'continue', reason: res.reason } : {}));
+    process.exit(0);
+  }
+
+  if (res.block) {
+    console.error(res.reason);
+    process.exit(2);
+  }
+  process.exit(0);
+}
+
+function printHelp() {
+  console.log(`
+OKF Stop Gate Hook Helper
+Usage: node okf-maintain/scripts/lib/hook-stop-gate.js [--runtime claude|antigravity]
+
+Reads hook JSON payload from stdin, runs okf-lint --drift on the closest OKF bundle
+(ignoring outdated steering notices and guarding stop_hook_active/continuationActive loops),
+and nudges when operational/troubleshooting shell commands ran without updating the bundle.
+
+Options:
+  --runtime <claude|antigravity>  Output protocol to use (default: claude)
+  -h, --help                      Show this help message and exit
+`);
+}
+
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  if (args.includes('-h') || args.includes('--help')) {
+    printHelp();
+    process.exit(0);
+  }
+  const rtIdx = args.indexOf('--runtime');
+  const runtime = (rtIdx !== -1 && args[rtIdx + 1]) ? args[rtIdx + 1] : 'claude';
+  runStopGateCli(runtime);
+}
+
+module.exports = {
+  findClosestOkfBundle,
+  isSteeringNoticeWarning,
+  filterActionableWarnings,
+  resolveSkillScript,
+  inspectCurrentTurnForUnmaintainedOps,
+  evaluateStopGate,
+  runStopGateCli
+};

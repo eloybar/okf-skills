@@ -322,6 +322,7 @@ const helpTargets = [
   ['okf-learn/scripts/learn.js', ['--help']],
   ['okf-visualize/scripts/visualize.js', ['--help']],
   ['okf-wayfinder/scripts/wayfinder_taxonomy.js', ['--help']],
+  ['okf-maintain/scripts/lib/hook-stop-gate.js', ['--help']],
   ['scripts/check-js.js', ['--help']]
 ];
 for (const [relScript, flagArgs] of helpTargets) {
@@ -387,6 +388,9 @@ const transcriptHelpers = require('../okf-learn/scripts/lib/transcript-helpers.j
 assert.strictEqual(transcriptHelpers.hasConceptCitation('Reviewed docs/okf/log.md for recent entries.'), false, 'hasConceptCitation must exclude docs/okf/log.md');
 assert.strictEqual(transcriptHelpers.isUserCorrectionTurn("Don't forget to run npm test before pushing."), false, 'isUserCorrectionTurn must ignore benign reminders');
 assert.strictEqual(transcriptHelpers.isUserCorrectionTurn('Actually, keep the original retry backoff rather than changing it.'), true, 'isUserCorrectionTurn must catch polite corrections');
+assert.strictEqual(transcriptHelpers.isManualMaintainUserTurn('<command-name>/okf-maintain</command-name>'), true, 'isManualMaintainUserTurn must detect Claude slash command');
+assert.strictEqual(transcriptHelpers.isManualMaintainUserTurn('/okf-maintain'), true, 'isManualMaintainUserTurn must detect plain slash command');
+assert.strictEqual(transcriptHelpers.isManualMaintainUserTurn('Base directory for this skill: /home/jdoe/.claude/skills/okf-maintain'), false, 'isManualMaintainUserTurn must ignore injected skill body');
 assert.strictEqual(okfCore.isBoilerplateFrontierFile('App/Main.Designer.cs'), true);
 assert.strictEqual(okfCore.isBoilerplateFrontierFile('src/app.cs'), false);
 assert.strictEqual(okfCore.IGNORED_FRONTIER_DIRS.has('conductor'), true);

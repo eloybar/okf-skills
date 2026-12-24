@@ -73,7 +73,12 @@ function isUserCorrectionTurn(cleanedText) {
     .replace(/\bwhich\s+(?:\w+\s+){1,4}should\s+be\b/gi, ' ')
     .replace(/\bwhy\s+(?:is|are|was|were|does|do)\b[^.!?\r\n]*?\binstead\s+of\b/gi, ' ')
     .replace(/(?:^|\r?\n)\s*\d+[.)]\s*(?:yes|no)\b[,.]?/gi, ' ');
-  return /(?:^|[.!?]\s+)(?:no(?:,|\s+(?:that|this|it|we|you|do|don't|please|not|actually|wait)\b)|(?:actually|wait|hold on),\s+(?:keep|revert|undo|use|that\s+(?:broke|still|didn't|doesn't|isn't))\b)|\b(?:no\s+longer|instead|don't|wrong|not working|still broken|should be|why did you|rather than|please\s+(?:undo|revert)|you\s+missed|that\s+broke)\b|\bwhy\s+(?:was\s+(?:it|that|this)\s+missed|did\s+(?:you|we)\s+miss)\b/i.test(normalized);
+  return /(?:^|[.!?]\s+)(?:no(?:,|\s+(?:that|this|it|we|you|do|don't|please|not|actually|wait)\b)|(?:actually|wait|hold on),\s+(?:keep|revert|undo|use|that\s+(?:broke|still|didn't|doesn't|isn't))\b)|\b(?:no\s+longer|instead|don't|wrong|not working|still broken|should be|why did you|rather than|please\s+(?:undo|revert)|you\s+missed|that\s+broke)\b|\bwhy\s+(?:was\s+(?:it|that|this)\s+missed|did\s+(?:you|we)\s+miss|didn't\s+(?:you|it|this|that)|did\s+not\s+(?:you|it|this|that)|wasn't|weren't|(?:was|were)\s+(?:(?:the|this|that)\s+\w+\s+|it\s+|this\s+|that\s+){1,3}not|did\s+i\s+have\s+to)\b|\b(?:had|have)\s+to\s+(?:manually|explicitly)\s+(?:call|run|invoke|trigger|update|fix|remind)\b/i.test(normalized);
+}
+
+function isManualMaintainUserTurn(rawText) {
+  if (!rawText || typeof rawText !== 'string' || isSyntheticUserTurn(rawText)) return false;
+  return /<command-name\b[^>]*>\s*\/?okf-maintain\s*<\/command-name>/i.test(rawText) || /^\s*\/okf-maintain\b/i.test(rawText);
 }
 
 function extractSearchQueryFromCommand(cmd) {
@@ -308,6 +313,7 @@ module.exports = {
   isSyntheticUserTurn,
   sanitizeUserTurnText,
   isUserCorrectionTurn,
+  isManualMaintainUserTurn,
   extractSearchQueryFromCommand,
   createConceptHintCollector,
   createWorkspacePreInferrer,

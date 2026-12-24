@@ -22,11 +22,12 @@ LINT_SCRIPT=""
 for candidate in \
   "okf-lint/scripts/lint.js" \
   ".agents/skills/okf-lint/scripts/lint.js" \
+  "${CLAUDE_CONFIG_DIR:+$CLAUDE_CONFIG_DIR/skills/okf-lint/scripts/lint.js}" \
   "$HOME/.agents/skills/okf-lint/scripts/lint.js" \
   "$HOME/.gemini/config/skills/okf-lint/scripts/lint.js" \
   "$HOME/.claude/skills/okf-lint/scripts/lint.js" \
   "$HOME/.codex/skills/okf-lint/scripts/lint.js"; do
-  if [ -f "$candidate" ]; then
+  if [ -n "$candidate" ] && [ -f "$candidate" ]; then
     LINT_SCRIPT="$candidate"
     break
   fi
@@ -37,7 +38,7 @@ if [ -z "$LINT_SCRIPT" ]; then
   exit 0
 fi
 
-# Run OKF lint with --drift --json and block commit on errors OR drift/unmapped warnings
+# Run OKF lint with --drift --json and block commit on errors OR drift/unmapped warnings (exempting outdated steering notices)
 node -e '
 const { execFileSync } = require("child_process");
 const lintScript = process.argv[1];
@@ -58,9 +59,10 @@ if (exitCode !== 0 || !report) {
   }
   process.exit(1);
 }
-if (Array.isArray(report.warnings) && report.warnings.length > 0) {
-  console.error("❌ [OKF pre-commit] Concept drift or unmapped modified files detected (" + report.warnings.length + " warning(s)):");
-  report.warnings.forEach(w => console.error("  - " + w));
+const actionableWarnings = Array.isArray(report.warnings) ? report.warnings.filter(w => !/Warning:\s*Steering notice\b/i.test(String(w))) : [];
+if (actionableWarnings.length > 0) {
+  console.error("❌ [OKF pre-commit] Concept drift or unmapped modified files detected (" + actionableWarnings.length + " warning(s)):");
+  actionableWarnings.forEach(w => console.error("  - " + w));
   console.error("Update the affected OKF concept(s) and run okf-maintain (or pass --ack-no-doc-change if no doc change is needed).");
   console.error("Emergency bypass: OKF_SKIP_PRECOMMIT=1 git commit ...");
   process.exit(1);

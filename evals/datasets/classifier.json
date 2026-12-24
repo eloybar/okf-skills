@@ -29,6 +29,7 @@
     { "id": "c44", "split": "train", "task": "pureOkfShell", "input": "node okf-lint/scripts/lint.js --drift && git diff --stat", "expected": false },
     { "id": "c45", "split": "train", "task": "conceptCitation", "input": "See [Session Store](/concepts/session-store.md) for CSRF rotation rules.", "expected": true },
     { "id": "c46", "split": "train", "task": "conceptCitation", "input": "Updated the session store unit test and verified auth passes.", "expected": false },
+    { "id": "c67", "split": "train", "task": "userCorrection", "input": "Why was the bundle not maintained automatically and I had to explicitly call okf-maintain?", "expected": true },
 
     { "id": "c19", "split": "val", "task": "userCorrection", "input": "No, revert that change and keep the existing schema.", "expected": true },
     { "id": "c20", "split": "val", "task": "userCorrection", "input": "That endpoint no longer accepts unsigned tokens.", "expected": true },
@@ -49,6 +50,7 @@
     { "id": "c54", "split": "val", "task": "pureOkfShell", "input": "node okf-maintain/scripts/maintain.js --check", "expected": true },
     { "id": "c55", "split": "val", "task": "conceptCitation", "input": "Reviewed docs/okf/log.md for recent release timestamps.", "expected": false },
     { "id": "c56", "split": "val", "task": "conceptCitation", "input": "Updated README.md with the new install flag.", "expected": false },
+    { "id": "c68", "split": "val", "task": "userCorrection", "input": "Why didn't you update the schema concept before reporting complete?", "expected": true },
 
     { "id": "c28", "split": "holdout", "task": "userCorrection", "input": "Not working yet, the webhook signature check still fails.", "expected": true },
     { "id": "c29", "split": "holdout", "task": "userCorrection", "input": "Why was it missed during the initial scan?", "expected": true },
@@ -68,6 +70,7 @@
     { "id": "c63", "split": "holdout", "task": "pureOkfShell", "input": "node okf-maintain/scripts/maintain.js --install-hooks --check", "expected": true },
     { "id": "c64", "split": "holdout", "task": "pureOkfShell", "input": "node okf-maintain/scripts/maintain.js --check; npm run test:unit", "expected": false },
     { "id": "c65", "split": "holdout", "task": "conceptCitation", "input": "Checking incident-runbook.md for SEV-1 escalation SLA.", "expected": true },
-    { "id": "c66", "split": "holdout", "task": "conceptCitation", "input": "Fixed a formatting typo inside docs/runbooks/incident.md.", "expected": false }
+    { "id": "c66", "split": "holdout", "task": "conceptCitation", "input": "Fixed a formatting typo inside docs/runbooks/incident.md.", "expected": false },
+    { "id": "c69", "split": "holdout", "task": "userCorrection", "input": "Why is the response cache not enabled in local dev?", "expected": false }
   ]
 }

@@ -4,7 +4,7 @@ const os = require('os');
 
 // Canonical steering template version — bumped manually only when buildSteeringDirectivesBlock
 // template text changes, independent of package.json suite patch/minor releases.
-const TARGET_STEERING_VERSION = '1.9.3';
+const TARGET_STEERING_VERSION = '1.10.0';
 
 const KNOWN_STEERING_HEADING_RE = /^##\s+(?:(?:📂\s*)?Knowledge Bundle(?:\s*\/\s*OKF)?|(?:⚡\s*)?Pre-Work Grounding Gate(?:\s*\(MANDATORY\))?|(?:⚡\s*)?Pre-Completion Verification Gate(?:\s*\(MANDATORY\))?)\s*$/;
 const ANY_LEVEL_OKF_HEADING_RE = /^(#{1,6})\s+(?:(?:📂\s*)?Knowledge Bundle(?:\s*\/\s*OKF)?|(?:⚡\s*)?Pre-Work Grounding Gate(?:\s*\(MANDATORY\))?|(?:⚡\s*)?Pre-Completion Verification Gate(?:\s*\(MANDATORY\))?)\s*$/;
@@ -255,18 +255,18 @@ function buildSteeringDirectivesBlock(bundleRelPath, targetVersion, skillsBase =
   const maintainCmd = formatScriptInvocation(s, 'okf-maintain/scripts/maintain.js');
   const queryCmd = formatScriptInvocation(s, 'okf-query/scripts/query.js');
   return `## 📂 Knowledge Bundle / OKF
-Architecture, contracts and procedures for this repository are documented in the OKF bundle at \`${b}/\` (start at \`${b}/index.md\`). Run OKF tools from the repo root. If nested bundles exist, use the closest parent \`okf/\` of the file you are working on. Skip \`--drift\` on pure read-only Q&A; before planning or editing code, run \`node ${lintCmd} --drift\` (and \`node ${maintainCmd}\` only if drift is reported).
+Architecture, contracts and procedures for this repository are documented in the OKF bundle at \`${b}/\` (start at \`${b}/index.md\`). Run OKF tools from the repo root. If nested or additional workspace bundles exist, update every bundle affected by your work (using the closest parent \`okf/\`). Skip \`--drift\` on pure read-only Q&A; before planning, editing code, or starting live troubleshooting/ops, run \`node ${lintCmd} --drift\` (and \`node ${maintainCmd}\` only if drift is reported).
 
 ## ⚡ Pre-Work Grounding Gate (MANDATORY)
-Before answering questions about the system, planning, or editing:
+Before answering questions about the system, planning, troubleshooting, or editing:
 1. **Search:** \`node ${queryCmd} --search <keywords>\` (or read \`${b}/index.md\`).
 2. **Per-file context:** \`node ${queryCmd} --file <path[,path2,...]>\` before analyzing or editing files (batch multiple paths in one comma-separated call); if nothing matches, search by module name.
 3. **Cite** the concept(s) you used, or state "OKF Check: no matching concept for <topic>".
 4. **Model-Tier Routing:** use the model's **High** setting for bootstrapping, architecture discovery and planning; switch to **Medium** once the plan is approved, for implementation and upkeep.
 
 ## ⚡ Pre-Completion Verification Gate (MANDATORY)
-Before reporting work complete after changing code:
-1. **Semantic Concept & Source Binding Upkeep:** update affected concepts, or create one, when you change a schema, component, API, configuration or build/deploy step, or learn a durable constraint or pattern. Bind new or changed source files in the concept's \`resource:\`/\`sources:\` frontmatter, and add a dated line to \`${b}/log.md\`.
+Before reporting work complete after changing code, performing live troubleshooting/device/server operations, or uncovering durable findings (even when 0 local repo files were edited):
+1. **Semantic Concept & Source Binding Upkeep:** update affected concepts, or create one, when you change a schema, component, API, configuration, build/deploy step, or live device/server state, or diagnose a root cause, workaround, or durable constraint. Bind new or changed source files in the concept's \`resource:\`/\`sources:\` frontmatter, and add a dated line to \`${b}/log.md\` (for every affected bundle).
 2. **Maintain:** \`node ${maintainCmd}\` (refreshes edited concept timestamps, the \`## Not yet specified\` frontier, and \`log.md\`; pass \`--viz\` to rebuild \`viz.html\`).
 3. **Lint:** \`node ${lintCmd} --drift\`. It must report 0 errors and 0 warnings, except outdated steering notices awaiting user approval for \`--sync-steering\` (use \`;\` rather than \`&&\` when chaining commands in Windows PowerShell).
 
