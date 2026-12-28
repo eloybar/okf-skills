@@ -636,6 +636,135 @@ test('hook-stop-gate exempts steering notices, guards stop loops, resolves ances
   }
 });
 
+test('hook-stop-gate exempts pure VCS/heredoc commands, ignores Stop hook feedback turns, and forwards session_id telemetry', () => {
+  const tmp = createTempDir('okf-stop-gate-vcs-');
+  try {
+    initGitRepo(tmp, 'main');
+    const bundleRoot = path.join(tmp, 'docs', 'okf');
+    fs.mkdirSync(path.join(bundleRoot, 'concepts'), { recursive: true });
+    fs.writeFileSync(
+      path.join(bundleRoot, 'index.md'),
+      '---\nokf_version: 0.2\n---\n\n# Index\n\n## Concepts\n- [Gateway](concepts/gateway.md)\n',
+      'utf8'
+    );
+    fs.writeFileSync(path.join(bundleRoot, 'log.md'), '# Change Log\n', 'utf8');
+    fs.writeFileSync(
+      path.join(bundleRoot, 'concepts', 'gateway.md'),
+      '---\ntype: Service\ntitle: Gateway\ndescription: API gateway.\nresource: services/gateway.js\ngenerated:\n  by: human:jdoe\n  at: 2026-12-20T00:00:00Z\n---\n\n# Gateway\n',
+      'utf8'
+    );
+    fs.mkdirSync(path.join(tmp, 'services'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'services', 'gateway.js'), 'module.exports = {};\n', 'utf8');
+    execFileSync('git', ['add', '.'], { cwd: tmp, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: tmp, stdio: 'ignore' });
+
+    const stopGate = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hook-stop-gate.js'));
+
+    const writeTurn = (name, cmd, extraRecords = []) => {
+      const p = path.join(tmp, name);
+      const records = [
+        { type: 'user', message: { content: 'Commit the documentation changes' } },
+        { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: cmd } }] } },
+        ...extraRecords
+      ];
+      fs.writeFileSync(p, records.map(r => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+      return p;
+    };
+
+    // 1. Pure git add + git commit heredoc mentioning RPort, ssh, docker, kubectl
+    const commitHeredoc = [
+      'cd /acme/webapp; git add docs/okf && git commit -q -F - <<\'E\'',
+      'docs: update gateway notes',
+      '',
+      'Mentions RPort tunnel, ssh access, docker logs, and kubectl rollout.',
+      'E'
+    ].join('\n');
+    const tCommit = writeTurn('commit-heredoc.jsonl', commitHeredoc);
+    const resCommit = stopGate.inspectCurrentTurnForUnmaintainedOps(tCommit);
+    assert.equal(resCommit.shouldNudge, false, 'Pure git commit heredoc mentioning ops keywords must not nudge');
+    assert.equal(resCommit.hasRemoteOrOpsCommand, false);
+    assert.equal(resCommit.nonOkfShellCalls, 0);
+    assert.equal(
+      stopGate.evaluateStopGate({ runtime: 'claude', payload: { cwd: tmp, transcript_path: tCommit } }).block,
+      false
+    );
+
+    // 2. Inline git commit -m and gh pr create mentioning ops keywords
+    const tInlineGit = writeTurn('inline-git.jsonl', 'git commit -m "fix ssh and kubectl reconnect"');
+    assert.equal(stopGate.inspectCurrentTurnForUnmaintainedOps(tInlineGit).shouldNudge, false);
+    const tGh = writeTurn('gh-pr.jsonl', 'gh pr create --title "rport fix" --body "systemctl restart note"');
+    assert.equal(stopGate.inspectCurrentTurnForUnmaintainedOps(tGh).shouldNudge, false);
+
+    // 3. Mixed git commit -m "fix ssh" && echo done (and heredoc commit followed by && echo ok)
+    const tMixedEcho = writeTurn('mixed-echo.jsonl', 'git commit -m "fix ssh" && echo done');
+    const resMixedEcho = stopGate.inspectCurrentTurnForUnmaintainedOps(tMixedEcho);
+    assert.equal(resMixedEcho.hasRemoteOrOpsCommand, false);
+    assert.equal(resMixedEcho.shouldNudge, false);
+    const tHeredocEcho = writeTurn(
+      'heredoc-echo.jsonl',
+      'git commit -F - <<\'E\'\nMentions rport and ssh\nE\necho ok'
+    );
+    assert.equal(stopGate.inspectCurrentTurnForUnmaintainedOps(tHeredocEcho).hasRemoteOrOpsCommand, false);
+    const tHeredocChained = writeTurn(
+      'heredoc-chained.jsonl',
+      'git commit -F - <<\'E\' && echo ok\nMentions rport and ssh\nE'
+    );
+    assert.equal(stopGate.inspectCurrentTurnForUnmaintainedOps(tHeredocChained).hasRemoteOrOpsCommand, false);
+
+    // 4. Real ops via python heredoc must still nudge
+    const tPyHeredoc = writeTurn(
+      'py-heredoc.jsonl',
+      'cd /acme/ops; python - <<\'E\'\nsys.path.insert(0, "rport-server")\nprint("check")\nE'
+    );
+    const resPyHeredoc = stopGate.inspectCurrentTurnForUnmaintainedOps(tPyHeredoc);
+    assert.equal(resPyHeredoc.hasRemoteOrOpsCommand, true, 'Python heredoc referencing rport-server must flag ops');
+    assert.equal(resPyHeredoc.shouldNudge, true);
+
+    // 5. Command substitution inside git and chained ops must still nudge
+    const tCmdSub = writeTurn('git-cmdsub.jsonl', 'git commit -m "$(ssh ops@192.0.2.10 hostname)"');
+    const resCmdSub = stopGate.inspectCurrentTurnForUnmaintainedOps(tCmdSub);
+    assert.equal(resCmdSub.hasRemoteOrOpsCommand, true, 'Command substitution running ssh inside git must flag ops');
+    assert.equal(resCmdSub.shouldNudge, true);
+    const tChainedOps = writeTurn('git-chained-ops.jsonl', 'git commit -m "docs" && systemctl restart gateway');
+    const resChainedOps = stopGate.inspectCurrentTurnForUnmaintainedOps(tChainedOps);
+    assert.equal(resChainedOps.hasRemoteOrOpsCommand, true, 'Chained systemctl after git commit must flag ops');
+    assert.equal(resChainedOps.shouldNudge, true);
+
+    // 6. Stop hook feedback: user record without isMeta must be ignored as a real user turn
+    const tStopFeedback = writeTurn(
+      'stop-feedback.jsonl',
+      'ssh ops@192.0.2.10 "systemctl status gateway"',
+      [{ type: 'user', message: { content: 'Stop hook feedback:\n[OKF Stop Gate] This turn ran operational/troubleshooting shell commands.' } }]
+    );
+    const resStopFeedback = stopGate.inspectCurrentTurnForUnmaintainedOps(tStopFeedback);
+    assert.equal(resStopFeedback.hasRemoteOrOpsCommand, true, 'Stop hook feedback without isMeta must not reset the real turn');
+    assert.equal(resStopFeedback.shouldNudge, true);
+
+    // 7. Telemetry propagation: session_id flows to okf-lint as OKF_CONVERSATION_ID
+    const telFile = path.join(tmp, 'telemetry.jsonl');
+    const cleanEnv = { ...process.env, OKF_TELEMETRY_PATH: telFile };
+    delete cleanEnv.OKF_DISABLE_TELEMETRY;
+    delete cleanEnv.OKF_INTERNAL_CALL;
+    delete cleanEnv.OKF_CONVERSATION_ID;
+    delete cleanEnv.ANTIGRAVITY_CONVERSATION_ID;
+    delete cleanEnv.CLAUDE_SESSION_ID;
+    const expectedSessionId = '00000000-0000-4000-8000-000000000099';
+    const evalRes = stopGate.evaluateStopGate({
+      runtime: 'claude',
+      payload: { cwd: tmp, session_id: expectedSessionId },
+      env: cleanEnv
+    });
+    assert.equal(evalRes.block, false);
+    assert.ok(fs.existsSync(telFile), 'Expected okf-lint telemetry file to be written');
+    const telEntries = fs.readFileSync(telFile, 'utf8').trim().split(/\r?\n/).map(l => JSON.parse(l));
+    const lintEntry = telEntries.find(e => e.skill === 'okf-lint');
+    assert.ok(lintEntry, 'Expected an okf-lint telemetry entry');
+    assert.equal(lintEntry.conversationId, expectedSessionId, 'Stop hook must forward session_id as OKF_CONVERSATION_ID');
+  } finally {
+    cleanupDir(tmp);
+  }
+});
+
 test('okf-maintain --bootstrap scaffolds bundle, syncs steering, auto-detects hooks, and skips user-global hooks', () => {
   const tmp1 = createTempDir('okf-bootstrap-1-');
   const tmp2 = createTempDir('okf-bootstrap-2-');

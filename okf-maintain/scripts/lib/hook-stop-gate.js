@@ -11,7 +11,10 @@ const OKF_PATH_RE = /(?:^|[\\/])(?:docs[\\/])?okf[\\/]/i;
 const OKF_SCRIPT_NAME_RE = /\b(?:lint|query|maintain|learn|visualize|wayfinder_taxonomy)\.js\b/i;
 const OKF_MAINTAIN_CMD_RE = /\bmaintain\.js\b|\blearn\.js\b[^\r\n]*--bind\b/i;
 const REMOTE_OR_OPS_RE = /\b(?:ssh|scp|sftp|rsync|kubectl|helm|docker(?:\s+(?:exec|logs|cp|restart|compose))?|systemctl|journalctl|rport|psexec|Invoke-Command|Enter-PSSession|plink|pscp|sshpass)\b/i;
-const SYNTHETIC_USER_PREFIX_RE = /^\s*(?:Base directory for this skill:|<local-command-caveat>|\[Request interrupted by user\b)/i;
+const SYNTHETIC_USER_PREFIX_RE = /^\s*(?:Base directory for this skill:|Stop hook feedback:|This session is being continued from a previous conversation that ran out of context\b|<local-command-caveat>|\[Request interrupted by user\b)/i;
+const ENV_ASSIGN_PREFIX_RE = /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/;
+const HARMLESS_VCS_OR_NAV_RE = /^(?:cd|Set-Location|git|gh)\b/i;
+const VCS_CMD_RE = /^(?:git|gh)\b/i;
 
 function findClosestOkfBundle(startDir, maxDepth = 5) {
   if (!startDir || typeof startDir !== 'string') return null;
@@ -63,6 +66,184 @@ function resolveSkillScript(relParts, cwd, env = process.env, homeDir = os.homed
     } catch (e) {}
   }
   return null;
+}
+
+function splitShellSegments(line) {
+  const input = String(line || '');
+  const segments = [];
+  let current = '';
+  let inSingle = false;
+  let inDouble = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    const prev = i > 0 ? input[i - 1] : '';
+    const next = i + 1 < input.length ? input[i + 1] : '';
+
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      current += ch;
+      continue;
+    }
+    if (ch === '"' && !inSingle && prev !== '\\') {
+      inDouble = !inDouble;
+      current += ch;
+      continue;
+    }
+    if (!inSingle && !inDouble) {
+      if (ch === ';') {
+        if (current.trim()) segments.push(current.trim());
+        current = '';
+        continue;
+      }
+      if ((ch === '&' && next === '&') || (ch === '|' && next === '|')) {
+        if (current.trim()) segments.push(current.trim());
+        current = '';
+        i++;
+        continue;
+      }
+      if (ch === '|') {
+        if (current.trim()) segments.push(current.trim());
+        current = '';
+        continue;
+      }
+    }
+    current += ch;
+  }
+  if (current.trim()) segments.push(current.trim());
+  return segments;
+}
+
+function hasCommandSubstitution(seg) {
+  const s = String(seg || '');
+  return s.includes('$(') || /(?<!\\)`/.test(s);
+}
+
+function extractHeredocDelimsFromSegment(seg) {
+  const input = String(seg || '');
+  const delims = [];
+  let inSingle = false;
+  let inDouble = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    const prev = i > 0 ? input[i - 1] : '';
+    if (ch === "'" && !inDouble) {
+      inSingle = !inSingle;
+      continue;
+    }
+    if (ch === '"' && !inSingle && prev !== '\\') {
+      inDouble = !inDouble;
+      continue;
+    }
+    if (inSingle || inDouble) continue;
+    if (ch === '<' && input[i + 1] === '<' && input[i + 2] !== '<' && prev !== '<') {
+      const rest = input.slice(i + 2);
+      const m = rest.match(/^-?\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_][A-Za-z0-9_-]*))/);
+      if (m) {
+        delims.push(m[1] || m[2] || m[3]);
+        i += 1 + m[0].length;
+      }
+    }
+  }
+  return delims;
+}
+
+function isVcsSegmentWithoutSubstitution(seg) {
+  const trimmed = String(seg || '').trim();
+  if (!trimmed || hasCommandSubstitution(trimmed)) return false;
+  const stripped = trimmed.replace(ENV_ASSIGN_PREFIX_RE, '');
+  return VCS_CMD_RE.test(stripped);
+}
+
+function isHarmlessVcsOrNavSegment(seg) {
+  const trimmed = String(seg || '').trim();
+  if (!trimmed || hasCommandSubstitution(trimmed)) return false;
+  const stripped = trimmed.replace(ENV_ASSIGN_PREFIX_RE, '');
+  return HARMLESS_VCS_OR_NAV_RE.test(stripped);
+}
+
+function parseShellLinesWithHeredocs(cmd) {
+  const lines = String(cmd || '').split(/\r?\n/);
+  const blocks = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const headerLine = lines[i];
+    i++;
+    const segs = splitShellSegments(headerLine);
+    const pending = [];
+    for (const seg of segs) {
+      const delims = extractHeredocDelimsFromSegment(seg);
+      for (const delim of delims) {
+        pending.push({ delim, isVcsTarget: isVcsSegmentWithoutSubstitution(seg) });
+      }
+    }
+    const heredocs = [];
+    for (const entry of pending) {
+      const bodyLines = [];
+      while (i < lines.length) {
+        const nextLine = lines[i];
+        i++;
+        if (nextLine.trim() === entry.delim) {
+          break;
+        }
+        bodyLines.push(nextLine);
+      }
+      heredocs.push({
+        delim: entry.delim,
+        isVcsTarget: entry.isVcsTarget,
+        body: bodyLines.join('\n')
+      });
+    }
+    blocks.push({
+      headerLine,
+      heredocText: heredocs.map(h => h.body).join('\n'),
+      heredocs
+    });
+  }
+
+  return blocks;
+}
+
+function isPureVcsOrOkfShellCommand(cmd) {
+  const trimmed = String(cmd || '').trim();
+  if (!trimmed) return false;
+  const blocks = parseShellLinesWithHeredocs(trimmed);
+  let totalSegments = 0;
+  for (const block of blocks) {
+    const segs = splitShellSegments(block.headerLine);
+    for (const seg of segs) {
+      if (!seg) continue;
+      totalSegments++;
+      if (!isHarmlessVcsOrNavSegment(seg) && !isSimpleOkfShellCommand(seg)) {
+        return false;
+      }
+    }
+  }
+  return totalSegments > 0;
+}
+
+function commandHasRemoteOrOpsInvocation(cmd) {
+  const trimmed = String(cmd || '').trim();
+  if (!trimmed) return false;
+  const blocks = parseShellLinesWithHeredocs(trimmed);
+  for (const block of blocks) {
+    const segs = splitShellSegments(block.headerLine);
+    for (const seg of segs) {
+      if (!seg) continue;
+      if (isHarmlessVcsOrNavSegment(seg) || isSimpleOkfShellCommand(seg)) continue;
+      if (REMOTE_OR_OPS_RE.test(seg)) return true;
+    }
+    if (Array.isArray(block.heredocs) && block.heredocs.length > 0) {
+      for (const h of block.heredocs) {
+        if (!h.isVcsTarget && REMOTE_OR_OPS_RE.test(h.body)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 function isSimpleOkfShellCommand(cmd) {
@@ -152,11 +333,11 @@ function inspectCurrentTurnForUnmaintainedOps(transcriptPath) {
       if (OKF_MAINTAIN_CMD_RE.test(cmd)) {
         maintainedInTurn = true;
       }
-      if (isSimpleOkfShellCommand(cmd)) {
+      if (isSimpleOkfShellCommand(cmd) || isPureVcsOrOkfShellCommand(cmd)) {
         return;
       }
       nonOkfShellCalls++;
-      if (REMOTE_OR_OPS_RE.test(cmd)) {
+      if (commandHasRemoteOrOpsInvocation(cmd)) {
         hasRemoteOrOpsCommand = true;
       }
     }
@@ -209,13 +390,23 @@ function evaluateStopGate({ runtime = 'claude', payload = {}, env = process.env,
     return { block: false };
   }
 
+  const sessionId = safePayload.session_id || safePayload.conversationId || safePayload.conversation_id || null;
+  const lintEnv = (
+    sessionId &&
+    !env.OKF_CONVERSATION_ID &&
+    !env.ANTIGRAVITY_CONVERSATION_ID &&
+    !env.CLAUDE_SESSION_ID
+  )
+    ? { ...env, OKF_CONVERSATION_ID: String(sessionId) }
+    : env;
+
   let raw = '';
   let exitCode = 0;
   try {
     raw = execFileSync(
       process.execPath,
       [lintScript, '--bundle', bundle.bundleDir, '--drift', '--json'],
-      { cwd: bundle.workspaceRoot, encoding: 'utf8' }
+      { cwd: bundle.workspaceRoot, encoding: 'utf8', env: lintEnv }
     );
   } catch (err) {
     exitCode = typeof err.status === 'number' ? err.status : 1;
@@ -321,6 +512,8 @@ module.exports = {
   filterActionableWarnings,
   resolveSkillScript,
   inspectCurrentTurnForUnmaintainedOps,
+  isPureVcsOrOkfShellCommand,
+  commandHasRemoteOrOpsInvocation,
   evaluateStopGate,
   runStopGateCli
 };
