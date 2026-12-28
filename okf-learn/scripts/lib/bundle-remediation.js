@@ -82,14 +82,28 @@ const ROOT_HYGIENE_FILES = new Set([
   'agents.md', 'claude.md', 'gemini.md', '.cursorrules', '.windsurfrules', '.clinerules'
 ]);
 
-function isRootHygieneQueryTarget(rawTarget) {
+const PLANNING_OR_SCRATCH_RE = /(?:^|\/)(?:docs\/superpowers|\.(?:superpowers|agents|claude|gemini|scratch)|scratch|scratchpad)\//i;
+const OS_TEMP_PATH_RE = /(?:^|\/)(?:AppData\/Local\/Temp|private\/tmp|var\/folders)\//i;
+
+function isRootHygieneQueryTarget(rawTarget, workspaceDir = null) {
   if (!rawTarget || typeof rawTarget !== 'string') return false;
   const cleanedTarget = rawTarget.replace(/\s*\(repository hygiene\/config file[^)]*\)\s*$/i, '').trim();
   const parts = cleanedTarget.split(',').map(s => s.trim()).filter(Boolean);
   if (parts.length === 0) return false;
   return parts.every(part => {
+    const isAbsLike = path.isAbsolute(part) || /^[A-Za-z]:[\\/]/.test(part);
+    if (workspaceDir && isAbsLike) {
+      const rel = path.relative(path.resolve(workspaceDir), path.resolve(part));
+      if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+        return true;
+      }
+      const relNorm = rel.replace(/\\/g, '/');
+      if (PLANNING_OR_SCRATCH_RE.test(relNorm)) return true;
+      return ROOT_HYGIENE_FILES.has(path.basename(relNorm).toLowerCase());
+    }
     const norm = part.replace(/\\/g, '/').replace(/^\.?\//, '');
-    if (/(?:^|\/)(?:docs\/superpowers|\.(?:superpowers|agents|claude|gemini|scratch)|scratch)\//i.test(norm)) {
+    if (PLANNING_OR_SCRATCH_RE.test(norm)) return true;
+    if (!workspaceDir && (OS_TEMP_PATH_RE.test(norm) || /^\/tmp\//i.test(part.replace(/\\/g, '/')))) {
       return true;
     }
     const base = path.basename(norm).toLowerCase();
@@ -97,9 +111,29 @@ function isRootHygieneQueryTarget(rawTarget) {
   });
 }
 
+function normalizeConceptLocalUri(rawUri, bundleWsRoot) {
+  if (!rawUri || typeof rawUri !== 'string') return '';
+  const trimmed = rawUri.trim();
+  if (!trimmed) return '';
+  if (/^(?!file:\/\/)[a-zA-Z][a-zA-Z0-9+.-]*:\/\//i.test(trimmed)) return '';
+  if (/^(?!file:)[a-zA-Z][a-zA-Z0-9+.-]+:/i.test(trimmed)) return '';
+  let local = trimmed.replace(/^file:\/\/\/?/, '').replace(/[?#].*$/, '');
+  if (/%[0-9A-Fa-f]{2}/.test(local)) {
+    try { local = decodeURIComponent(local); } catch (e) {}
+  }
+  const isAbs = path.isAbsolute(local) || /^[A-Za-z]:[\\/]/.test(local);
+  if (isAbs && bundleWsRoot) {
+    const rel = path.relative(path.resolve(bundleWsRoot), path.resolve(local));
+    if (rel && rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel)) {
+      return rel.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+    }
+  }
+  return local.replace(/\\/g, '/').replace(/^\.?\//, '').replace(/\/+$/, '').toLowerCase();
+}
+
 function isQueryMissResolvedInBundle(mode, rawTarget, workspaceDir) {
   if (!rawTarget || typeof rawTarget !== 'string') return false;
-  if (mode !== 'search' && isRootHygieneQueryTarget(rawTarget)) return true;
+  if (mode !== 'search' && isRootHygieneQueryTarget(rawTarget, workspaceDir)) return true;
   const candidateBundleRoots = [];
   const addWorkspaceCandidates = ws => {
     if (!ws || typeof ws !== 'string') return;
@@ -160,10 +194,25 @@ function isQueryMissResolvedInBundle(mode, rawTarget, workspaceDir) {
         }
       }
     } else {
+      const parentDir = path.dirname(bRoot);
+      const bundleWsRoot = path.basename(parentDir).toLowerCase() === 'docs'
+        ? path.dirname(parentDir)
+        : parentDir;
       const parts = rawTarget.split(',').map(s => s.trim()).filter(Boolean);
       if (parts.length === 0) continue;
       const allMatched = parts.every(part => {
-        const base = path.basename(part.replace(/\\/g, '/')).toLowerCase();
+        const partCleaned = part.trim();
+        const isAbsPart = path.isAbsolute(partCleaned) || /^[A-Za-z]:[\\/]/.test(partCleaned);
+        let relPart = '';
+        if (isAbsPart) {
+          const r = path.relative(path.resolve(bundleWsRoot), path.resolve(partCleaned));
+          if (r && r !== '..' && !r.startsWith('..' + path.sep) && !path.isAbsolute(r)) {
+            relPart = r.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+          }
+        } else {
+          relPart = partCleaned.replace(/\\/g, '/').replace(/^\.?\//, '').replace(/\/+$/, '').toLowerCase();
+        }
+        const base = path.basename(partCleaned.replace(/\\/g, '/').replace(/\/+$/, '')).toLowerCase();
         if (!base) return false;
         return concepts.some(c => {
           if (path.basename(c.file).toLowerCase() === base) return true;
@@ -176,7 +225,15 @@ function isQueryMissResolvedInBundle(mode, rawTarget, workspaceDir) {
               if (u) uris.push(String(u));
             }
           }
-          return uris.some(u => path.basename(u.replace(/\\/g, '/')).toLowerCase() === base);
+          if (fm.computation) uris.push(String(fm.computation));
+          if (fm.executor && fm.executor.resource) uris.push(String(fm.executor.resource));
+          if (fm.attester && fm.attester.resource) uris.push(String(fm.attester.resource));
+          return uris.some(u => {
+            const uNorm = normalizeConceptLocalUri(u, bundleWsRoot);
+            if (!uNorm) return false;
+            if (path.basename(uNorm) === base) return true;
+            return Boolean(relPart && (relPart === uNorm || relPart.startsWith(uNorm + '/')));
+          });
         });
       });
       if (allMatched) return true;

@@ -1044,3 +1044,24 @@ test('hook-session-start resolves custom Claude profiles and handles nested Git 
     cleanupDir(tmpParent);
   }
 });
+
+test('hooks templates match hooks-installer exports and skip out-of-workspace PreToolUse paths', () => {
+  const {
+    CLAUDE_HOOKS_TEMPLATE,
+    ANTIGRAVITY_HOOKS_TEMPLATE
+  } = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hooks-installer.js'));
+  const claudeTplFile = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, 'templates', 'hooks', 'claude-settings.hooks.json'), 'utf8')
+  );
+  const agTplFile = JSON.parse(
+    fs.readFileSync(path.join(REPO_ROOT, 'templates', 'hooks', 'antigravity-hooks.json'), 'utf8')
+  );
+
+  assert.deepEqual(claudeTplFile, CLAUDE_HOOKS_TEMPLATE, 'templates/hooks/claude-settings.hooks.json must match CLAUDE_HOOKS_TEMPLATE');
+  assert.deepEqual(agTplFile, ANTIGRAVITY_HOOKS_TEMPLATE, 'templates/hooks/antigravity-hooks.json must match ANTIGRAVITY_HOOKS_TEMPLATE');
+
+  const claudePreToolCmd = CLAUDE_HOOKS_TEMPLATE.hooks.PreToolUse[0].hooks[0].command;
+  const agPreToolCmd = ANTIGRAVITY_HOOKS_TEMPLATE['okf-enforcement'].PreToolUse[0].hooks[0].command;
+  assert.ok(claudePreToolCmd.includes('path.relative(cwd,path.resolve(cwd,p))'), 'Claude PreToolUse hook must guard out-of-workspace paths');
+  assert.ok(agPreToolCmd.includes('path.relative(cwd,path.resolve(cwd,p))'), 'Antigravity PreToolUse hook must guard out-of-workspace paths');
+});
