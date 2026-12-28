@@ -7,7 +7,7 @@ status: stable
 tags: [self-improvement, telemetry, evaluation, learning]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-28T15:57:08.380Z
+  at: 2026-12-28T17:59:43.453Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -25,7 +25,7 @@ Orchestrated by [`okf-learn/scripts/learn.js`](/okf-learn/scripts/learn.js) with
 - `okf-core.js` — synced byte-for-byte from `scripts/lib/okf-core.js` (frontmatter & telemetry).
 - `transcript-discovery.js` — multi-runtime discovery across Antigravity (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`) and Claude Code (`~/.claude/projects/`, `~/.claude-*/projects/`, `$CLAUDE_CONFIG_DIR/projects/`), ranking by `lastActivityMs` and skipping meta/subagent/aborted/pre-reset transcripts.
 - `transcript-analyzer.js` — parses Antigravity and Claude Code formats (deduplicating `message.usage` by `message.id`, counting only `user`/`assistant` records toward `stepCount`), computes gate compliance, friction, and efficacy proxies.
-- `transcript-helpers.js` — `sanitizeUserTurnText`, `isUserCorrectionTurn`, `isManualMaintainUserTurn`, `hasConceptCitation` (excludes `docs/okf/log.md` and `docs/okf/SKILL.md`), `isOkfBundleReadPath`, `countCommandPreWorkQueries`, `measureOkfContextBlockBytes`, `collectWorkspaceConceptHints`, and `filterRawLinesAfterReset`.
+- `transcript-helpers.js` — `sanitizeUserTurnText`, `isSyntheticUserTurn` (including `Stop hook feedback:` turns), `isUserCorrectionTurn`, `isManualMaintainUserTurn`, `hasConceptCitation` (excludes `docs/okf/log.md` and `docs/okf/SKILL.md`), `isOkfBundleReadPath`, `countCommandPreWorkQueries`, `measureOkfContextBlockBytes`, `collectWorkspaceConceptHints`, and `filterRawLinesAfterReset`.
 - `shell-classifier.js` — `isPureOkfShellCommand` rejects unquoted pipes (`|`) and file redirections (`>`/`>>`) while allowing benign stderr redirects (`2>&1`, `2>/dev/null`, `2>$null`, `*>$null`), and handles PowerShell `if ($LASTEXITCODE ...)` blocks.
 - `bundle-remediation.js` — `--bind` source-binding auto-remediation preserving CRLF/LF.
 - `corpus-warehouse.js` (`WAREHOUSE_ANALYZER_VERSION = '1.0.2'`), `judge-pipeline.js`, `convergence-engine.js`, `eval-miner.js` — documented in [OKF Efficacy & Convergence Engine](/concepts/okf-efficacy-engine.md).

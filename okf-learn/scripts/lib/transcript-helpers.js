@@ -32,6 +32,7 @@ function measureOkfContextBlockBytes(rawText) {
 function isSyntheticUserTurn(rawText) {
   if (!rawText || typeof rawText !== 'string') return true;
   if (/^\s*Base directory for this skill:/i.test(rawText)) return true;
+  if (/^\s*Stop hook feedback:/i.test(rawText)) return true;
   if (/^\s*This session is being continued from a previous conversation that ran out of context\b/i.test(rawText)) return true;
   if (/^\s*\[Request interrupted by user\b/i.test(rawText)) return true;
   return false;

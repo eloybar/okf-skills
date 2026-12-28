@@ -3,6 +3,12 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-28
+- `okf-maintain`: timestamps (1, --ack-no-doc-change: Added anonymized regression tests for Stop Gate VCS/heredoc handling and synthetic user turns; behavior documented in okf-maintain-skill.md and okf-learn-skill.md.): concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (2): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md.
+- Fixed Stop Gate false positives, synthetic-turn filtering, telemetry attribution, and dead code in `okf-learn/scripts/learn.js`:
+  - Updated `okf-maintain/scripts/lib/hook-stop-gate.js` to parse shell segments and heredocs outside quotes (`isPureVcsOrOkfShellCommand`, `commandHasRemoteOrOpsInvocation`) so pure Git/GH commands and commit heredocs mentioning ops keywords no longer trigger false `[OKF Stop Gate]` nudges while real ops heredocs, chained ops, and command substitutions still trigger.
+  - Added `Stop hook feedback:` to `SYNTHETIC_USER_PREFIX_RE` (`hook-stop-gate.js`) and `isSyntheticUserTurn` (`okf-learn/scripts/lib/transcript-helpers.js`), and forwarded `session_id`/`conversationId` as `OKF_CONVERSATION_ID` when `hook-stop-gate.js` invokes `okf-lint`.
+  - Removed dead duplicate CLI handler code inside the `--bind` branch of `okf-learn/scripts/learn.js` and added anonymized regression tests in `scripts/tests/lifecycle-hardening.test.js` and `scripts/tests/lifecycle-query-learn.test.js`.
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Use local repoRoot path in lifecycle-query-learn.test.js; no concept prose change): concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Test helper import fix in lifecycle-query-learn.test.js; no concept prose change): concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (8, --ack-no-doc-change: Trailing-slash directory binding, external scratchpad hygiene, and PreToolUse hook guards documented in okf-query-skill.md, okf-learn-skill.md, and okf-maintain-skill.md; synced okf-core.js, index.html, and tests require no prose changes): concepts/interactive-simulator.md, concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/okf-lint-skill.md, concepts/okf-visualize-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.

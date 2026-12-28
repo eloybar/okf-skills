@@ -2706,6 +2706,34 @@ test('OKF lifecycle query, telemetry & learn (Steps 21-23): ranking, budgeting, 
   assert.equal(turn1Eval.conversation.gateCompliance.preCompletionMaintain, true, 'Turn-1 dedicated /okf-maintain session must satisfy preCompletionMaintain');
   assert.equal(turn1Eval.conversation.gateCompliance.scorePercent, 100);
 
+  const transcriptHelpers = require(path.join(repoRoot, 'okf-learn', 'scripts', 'lib', 'transcript-helpers.js'));
+  assert.equal(
+    transcriptHelpers.isSyntheticUserTurn('Stop hook feedback:\n[OKF Stop Gate] This turn ran operational/troubleshooting shell commands.'),
+    true,
+    'isSyntheticUserTurn must filter Stop hook feedback messages'
+  );
+  const stopFeedbackLearnPath = path.join(tempDir, '00000000-0000-4000-8000-000000000035.jsonl');
+  fs.writeFileSync(
+    stopFeedbackLearnPath,
+    [
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T12:00:00Z', message: { content: 'Inspect the gateway service status' } }),
+      JSON.stringify({
+        type: 'assistant',
+        timestamp: '2026-12-24T12:00:05Z',
+        message: { id: 'msg_20', content: [{ type: 'text', text: 'Gateway service is healthy.' }] }
+      }),
+      JSON.stringify({
+        type: 'user',
+        timestamp: '2026-12-24T12:00:06Z',
+        message: { content: 'Stop hook feedback:\n[OKF Stop Gate] Do not stop yet; you should be checking the bundle instead.' }
+      })
+    ].join('\n') + '\n',
+    'utf8'
+  );
+  const stopFeedbackEval = learnMod33.analyzeSingleTranscript(stopFeedbackLearnPath, '00000000-0000-4000-8000-000000000035');
+  assert.equal(stopFeedbackEval.conversation.userTurnCount, 1, 'Stop hook feedback without isMeta must not inflate userTurnCount');
+  assert.equal(stopFeedbackEval.userCorrections.length, 0, 'Stop hook feedback without isMeta must not trigger userCorrections');
+
   } finally {
     cleanupDir(tempDir);
   }
