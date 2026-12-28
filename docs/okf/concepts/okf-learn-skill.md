@@ -7,7 +7,7 @@ status: stable
 tags: [self-improvement, telemetry, evaluation, learning]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-24T13:01:41.536Z
+  at: 2026-12-28T15:57:08.380Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -42,7 +42,7 @@ Orchestrated by [`okf-learn/scripts/learn.js`](/okf-learn/scripts/learn.js) with
 # Signals & Guardrails
 - **Gate Compliance**: Scores `sessionStartLint`, `preWorkQueries` (`query.js`, `wayfinder_taxonomy.js`, bundle reads, non-mutating `cd .../okf` shell reads), `conceptCitations` (including ancestor bundles up to 5 levels up), and `preCompletionMaintain` (`manualMaintainInvoked` flags post-work user `/okf-maintain` rescues as `MISS` at 75%, while Turn-1 `/okf-maintain` sessions and pure read-only Q&A still pass) across `Bash`/`run_command` and Windows `PowerShell`/`pwsh`. Post-`resetAt` slices carry forward pre-reset queries/citations.
 - **Quantitative Friction**:
-  - `queryMisses` (`file` vs. `search`, excluding hygiene dotfiles, steering files, planning/scratch dirs via `isRootHygieneQueryTarget`, and misses resolved by `isQueryMissResolvedInBundle`).
+  - `queryMisses` (`file` vs. `search`, excluding hygiene dotfiles, steering files, planning/`scratch`/`scratchpad` dirs, and external-to-workspace/OS temp paths via workspace-aware `isRootHygieneQueryTarget`, and misses resolved by exact filename or directory-prefix bindings across `resource`/`sources`/`computation`/`executor.resource`/`attester.resource` in `isQueryMissResolvedInBundle`).
   - `fallbacksUsed`, `contextBloat` (`>40 KB` per individual `OKF CONTEXT BLOCK`), `truncatedQueries` (`9.5 KB–40 KB` Antigravity truncated blocks), `slowCommands` (pure-OKF backgrounded calls only), and `toolErrors` (ignoring cancelled prompts).
   - Passive telemetry tracks `queryMisses`, `fallbacksUsed`, `contextBloats`, `slowRuns`, and `driftGuardBlocks` (`blockedCount`), synthesizing prioritized `HIGH`/`MED`/`LOW` recommendations (annotating external-workspace misses with `[in <workspace>]`).
 - **Qualitative Learning Signals**:

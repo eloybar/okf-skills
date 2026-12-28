@@ -464,6 +464,14 @@ function serializeFrontmatter(fm) {
   return out;
 }
 
+function stripTrailingSep(p) {
+  if (!p || typeof p !== 'string') return p;
+  const norm = path.normalize(p);
+  const root = path.parse(norm).root;
+  if (norm === root) return norm;
+  return norm.replace(/[\\/]+$/, '');
+}
+
 function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null) {
   if (!resourceUri || typeof resourceUri !== 'string') return null;
   const trimmed = resourceUri.trim();
@@ -483,26 +491,26 @@ function resolveResourceLocalPath(resourceUri, workspaceRoot, bundleRoot = null)
     } catch (e) {}
   }
   if (!isFileUri && localPath.startsWith('/') && bundleRoot) {
-    const bundleCandidate = path.normalize(path.join(bundleRoot, localPath.slice(1)));
+    const bundleCandidate = stripTrailingSep(path.join(bundleRoot, localPath.slice(1)));
     if (fs.existsSync(bundleCandidate)) return bundleCandidate;
-    const workspaceCandidate = path.normalize(path.join(workspaceRoot, localPath.slice(1)));
+    const workspaceCandidate = stripTrailingSep(path.join(workspaceRoot, localPath.slice(1)));
     if (fs.existsSync(workspaceCandidate)) return workspaceCandidate;
   }
   if (path.isAbsolute(localPath)) {
-    const absNorm = path.normalize(localPath);
+    const absNorm = stripTrailingSep(localPath);
     if (fs.existsSync(absNorm)) return absNorm;
     const stripped = localPath.replace(/^[\/\\]+/, '');
-    const relCandidate = path.normalize(path.join(workspaceRoot, stripped));
+    const relCandidate = stripTrailingSep(path.join(workspaceRoot, stripped));
     if (fs.existsSync(relCandidate)) return relCandidate;
     return absNorm;
   }
   if (bundleRoot) {
-    const bundleRelCandidate = path.normalize(path.join(bundleRoot, localPath));
+    const bundleRelCandidate = stripTrailingSep(path.join(bundleRoot, localPath));
     if (fs.existsSync(bundleRelCandidate) && !fs.existsSync(path.join(workspaceRoot, localPath))) {
       return bundleRelCandidate;
     }
   }
-  return path.normalize(path.join(workspaceRoot, localPath));
+  return stripTrailingSep(path.join(workspaceRoot, localPath));
 }
 
 const LOG_ARCHIVE_NAME_RE = /^log-\d{4}(?:-\d{2})?\.md$/i;
@@ -1202,13 +1210,33 @@ const ROOT_HYGIENE_FILES = new Set([
   '.gitignore', '.gitattributes', '.gitmodules', '.editorconfig',
   '.nvmrc', '.node-version', '.npmrc', '.yarnrc', '.yarnrc.yml',
   '.prettierignore', '.eslintignore', '.dockerignore', '.stylelintignore',
-  'license', 'license.md', 'license.txt', 'skills-lock.json'
+  'license', 'license.md', 'license.txt', 'skills-lock.json',
+  'agents.md', 'claude.md', 'gemini.md', '.cursorrules', '.windsurfrules', '.clinerules'
 ]);
 
-function isRootHygieneFile(filePath) {
+const PLANNING_OR_SCRATCH_RE = /(?:^|\/)(?:docs\/superpowers|\.(?:superpowers|agents|claude|gemini|scratch)|scratch|scratchpad)\//i;
+const OS_TEMP_PATH_RE = /(?:^|\/)(?:AppData\/Local\/Temp|private\/tmp|var\/folders)\//i;
+
+function isRootHygieneFile(filePath, workspaceRoot = null) {
   if (!filePath || typeof filePath !== 'string') return false;
-  const cleaned = filePath.trim().replace(/\\/g, '/').replace(/^\.?\//, '');
+  const raw = filePath.trim();
+  if (!raw) return false;
+  const isAbsLike = path.isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw);
+  if (workspaceRoot && isAbsLike) {
+    const rel = path.relative(path.resolve(workspaceRoot), path.resolve(raw));
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+      return true;
+    }
+    const relNorm = rel.replace(/\\/g, '/');
+    if (PLANNING_OR_SCRATCH_RE.test(relNorm)) return true;
+    return ROOT_HYGIENE_FILES.has(path.basename(relNorm).toLowerCase());
+  }
+  const cleaned = raw.replace(/\\/g, '/').replace(/^\.?\//, '');
   if (!cleaned) return false;
+  if (PLANNING_OR_SCRATCH_RE.test(cleaned)) return true;
+  if (!workspaceRoot && (OS_TEMP_PATH_RE.test(cleaned) || /^\/tmp\//i.test(raw.replace(/\\/g, '/')))) {
+    return true;
+  }
   const base = path.basename(cleaned).toLowerCase();
   return ROOT_HYGIENE_FILES.has(base);
 }

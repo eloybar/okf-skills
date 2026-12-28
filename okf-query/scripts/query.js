@@ -129,11 +129,45 @@ const ROOT_HYGIENE_FILES = new Set([
 ]);
 const GIT_HYGIENE_FILES = new Set(['.gitignore', '.gitattributes', '.gitmodules']);
 
-function isRootHygieneFile(filePath) {
+const PLANNING_OR_SCRATCH_RE = /(?:^|\/)(?:docs\/superpowers|\.(?:superpowers|agents|claude|gemini|scratch)|scratch|scratchpad)\//i;
+const OS_TEMP_PATH_RE = /(?:^|\/)(?:AppData\/Local\/Temp|private\/tmp|var\/folders)\//i;
+
+function normalizeComparablePath(p) {
+  if (!p || typeof p !== 'string') return '';
+  const norm = path.normalize(p);
+  const root = path.parse(norm).root;
+  const stripped = norm === root ? norm : norm.replace(/[\\/]+$/, '');
+  return stripped.toLowerCase();
+}
+
+function isExternalToWorkspace(filePath, workspaceRoot) {
+  if (!filePath || typeof filePath !== 'string' || !workspaceRoot) return false;
+  const raw = filePath.trim();
+  if (!raw) return false;
+  const isAbsLike = path.isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw);
+  if (!isAbsLike) return false;
+  const rel = path.relative(path.resolve(workspaceRoot), path.resolve(raw));
+  return rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel);
+}
+
+function isRootHygieneFile(filePath, workspaceRoot = null) {
   if (!filePath || typeof filePath !== 'string') return false;
-  const cleaned = filePath.trim().replace(/\\/g, '/').replace(/^\.?\//, '');
+  const raw = filePath.trim();
+  if (!raw) return false;
+  const isAbsLike = path.isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw);
+  if (workspaceRoot && isAbsLike) {
+    const rel = path.relative(path.resolve(workspaceRoot), path.resolve(raw));
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+      return true;
+    }
+    const relNorm = rel.replace(/\\/g, '/');
+    if (PLANNING_OR_SCRATCH_RE.test(relNorm)) return true;
+    return ROOT_HYGIENE_FILES.has(path.basename(relNorm).toLowerCase());
+  }
+  const cleaned = raw.replace(/\\/g, '/').replace(/^\.?\//, '');
   if (!cleaned) return false;
-  if (/(?:^|\/)(?:docs\/superpowers|\.(?:superpowers|agents|claude|gemini|scratch)|scratch)\//i.test(cleaned)) {
+  if (PLANNING_OR_SCRATCH_RE.test(cleaned)) return true;
+  if (!workspaceRoot && (OS_TEMP_PATH_RE.test(cleaned) || /^\/tmp\//i.test(raw.replace(/\\/g, '/')))) {
     return true;
   }
   const base = path.basename(cleaned).toLowerCase();
@@ -259,13 +293,13 @@ function main() {
         ? wsTarget
         : (fs.existsSync(cwdTarget) ? cwdTarget : (fs.existsSync(bundleTarget) ? bundleTarget : wsTarget));
       const targetExists = fs.existsSync(targetFile);
-      const normalizedTarget = path.normalize(targetFile).toLowerCase();
+      const normalizedTarget = normalizeComparablePath(targetFile);
 
       // Tier 1A (primary resource / direct concept file) & Tier 1B (secondary sources): Exact file match or enclosing directory resource
       const tier1Primary = [];
       const tier1Secondary = [];
       for (const c of allConcepts) {
-        if (path.normalize(c.absolutePath).toLowerCase() === normalizedTarget) {
+        if (normalizeComparablePath(c.absolutePath) === normalizedTarget) {
           tier1Primary.push({ concept: c, matchTier: 'primary' });
           continue;
         }
@@ -273,7 +307,7 @@ function main() {
         for (const uri of collectPrimaryResourceUris(c.frontmatter)) {
           const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
           if (resPath) {
-            const normalizedRes = path.normalize(resPath).toLowerCase();
+            const normalizedRes = normalizeComparablePath(resPath);
             if (normalizedTarget === normalizedRes || normalizedTarget.startsWith(normalizedRes + path.sep)) {
               tier1Primary.push({ concept: c, matchTier: 'primary' });
               matchedPrimary = true;
@@ -286,7 +320,7 @@ function main() {
         for (const uri of collectSecondarySourceUris(c.frontmatter)) {
           const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
           if (resPath) {
-            const normalizedRes = path.normalize(resPath).toLowerCase();
+            const normalizedRes = normalizeComparablePath(resPath);
             if (normalizedTarget === normalizedRes || normalizedTarget.startsWith(normalizedRes + path.sep)) {
               tier1Secondary.push({ concept: c, matchTier: 'secondary' });
               break;
@@ -362,7 +396,7 @@ function main() {
 
       // Tier 2: Directory / Subsystem match (target resides in the same directory as a documented resource)
       if (fileMatches.length === 0) {
-        const wsNorm = path.normalize(workspaceRoot).toLowerCase();
+        const wsNorm = normalizeComparablePath(workspaceRoot);
         const tier2Primary = [];
         const tier2Secondary = [];
         for (const c of allConcepts) {
@@ -370,7 +404,7 @@ function main() {
           for (const uri of collectPrimaryResourceUris(c.frontmatter)) {
             const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
             if (resPath) {
-              const resDir = path.dirname(path.normalize(resPath)).toLowerCase();
+              const resDir = normalizeComparablePath(path.dirname(path.normalize(resPath)));
               if (resDir !== wsNorm && (normalizedTarget === resDir || normalizedTarget.startsWith(resDir + path.sep))) {
                 tier2Primary.push({ concept: c, matchTier: 'directory' });
                 matchedDirPrimary = true;
@@ -383,7 +417,7 @@ function main() {
           for (const uri of collectSecondarySourceUris(c.frontmatter)) {
             const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
             if (resPath) {
-              const resDir = path.dirname(path.normalize(resPath)).toLowerCase();
+              const resDir = normalizeComparablePath(path.dirname(path.normalize(resPath)));
               if (resDir !== wsNorm && (normalizedTarget === resDir || normalizedTarget.startsWith(resDir + path.sep))) {
                 tier2Secondary.push({ concept: c, matchTier: 'directory' });
                 break;
@@ -395,7 +429,7 @@ function main() {
       }
 
       // Tier 2B: Root repository hygiene/config file fallback (e.g. .gitignore, .gitattributes, LICENSE)
-      if (fileMatches.length === 0 && isRootHygieneFile(rawFileArg)) {
+      if (fileMatches.length === 0 && !isExternalToWorkspace(rawFileArg, workspaceRoot) && isRootHygieneFile(rawFileArg, workspaceRoot)) {
         const baseName = path.basename(normalizedTarget).toLowerCase();
         if (GIT_HYGIENE_FILES.has(baseName)) {
           for (const c of allConcepts) {
@@ -409,13 +443,13 @@ function main() {
           }
         }
         if (fileMatches.length === 0) {
-          const rootReadme = path.normalize(path.join(workspaceRoot, 'README.md')).toLowerCase();
-          const rootPkg = path.normalize(path.join(workspaceRoot, 'package.json')).toLowerCase();
+          const rootReadme = normalizeComparablePath(path.join(workspaceRoot, 'README.md'));
+          const rootPkg = normalizeComparablePath(path.join(workspaceRoot, 'package.json'));
           for (const c of allConcepts) {
             for (const uri of collectPrimaryResourceUris(c.frontmatter)) {
               const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
               if (resPath) {
-                const normRes = path.normalize(resPath).toLowerCase();
+                const normRes = normalizeComparablePath(resPath);
                 if (normRes === rootReadme || normRes === rootPkg) {
                   fileMatches.push({ concept: c, matchTier: 'root-config' });
                   break;
@@ -492,7 +526,7 @@ function main() {
       }, args);
       return;
     }
-    const isAllRootHygiene = fileIndex !== -1 && rawFileArgs.length > 0 && rawFileArgs.every(isRootHygieneFile);
+    const isAllRootHygiene = fileIndex !== -1 && rawFileArgs.length > 0 && rawFileArgs.every(f => isRootHygieneFile(f, workspaceRoot));
     if (fileIndex !== -1) {
       const relTarget = path.relative(workspaceRoot, path.resolve(workspaceRoot, rawFileArgs[0] || args[fileIndex + 1] || '')).replace(/\\/g, '/');
       if (isAllRootHygiene) {

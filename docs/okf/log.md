@@ -2,6 +2,16 @@
 
 Newest changes recorded chronologically.
 
+## 2026-12-28
+- `okf-maintain`: timestamps (1, --ack-no-doc-change: Use local repoRoot path in lifecycle-query-learn.test.js; no concept prose change): concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (1, --ack-no-doc-change: Test helper import fix in lifecycle-query-learn.test.js; no concept prose change): concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (8, --ack-no-doc-change: Trailing-slash directory binding, external scratchpad hygiene, and PreToolUse hook guards documented in okf-query-skill.md, okf-learn-skill.md, and okf-maintain-skill.md; synced okf-core.js, index.html, and tests require no prose changes): concepts/interactive-simulator.md, concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/okf-lint-skill.md, concepts/okf-visualize-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-catalog-sync.md, concepts/skill-installers.md.
+- `okf-maintain`: timestamps (3): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md, concepts/okf-query-skill.md.
+- Fixed three friction bugs surfaced by `/okf-learn` telemetry audit:
+  - Normalized trailing separators on directory bindings (`stripTrailingSep` in `scripts/lib/okf-core.js` and `normalizeComparablePath` in `okf-query/scripts/query.js`) so bindings like `resource: src/pkg/` and `sources: [tests/]` resolve at Tier 1 `primary`/`secondary` without `fallback_used` or `query_miss`.
+  - Updated `isQueryMissResolvedInBundle` (`okf-learn/scripts/lib/bundle-remediation.js`) to resolve workspace-relative directory-prefix bindings across `resource`, `sources`, `computation`, `executor.resource`, and `attester.resource`, and made `isRootHygieneFile` / `isRootHygieneQueryTarget` workspace-aware to exempt `scratchpad/`, OS temp paths, and out-of-workspace files (`okf-core.js`, `query.js`, `bundle-remediation.js`, `telemetry-nudge.js`) while keeping Tier 2B `root-config` strictly in-workspace.
+  - Added out-of-workspace `path.relative` guards to Claude Code and Antigravity `PreToolUse` hooks (`templates/hooks/` and `okf-maintain/scripts/lib/hooks-installer.js`) with template parity and anonymized regression tests.
+
 ## 2026-12-24
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Custom Claude profile resolution and nested Git bundle routing documented in okf-maintain-skill.md): concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (1): concepts/okf-maintain-skill.md.

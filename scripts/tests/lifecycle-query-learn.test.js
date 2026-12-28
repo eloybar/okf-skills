@@ -1636,6 +1636,124 @@ test('OKF lifecycle query, telemetry & learn (Steps 21-23): ranking, budgeting, 
     'okf-query on docs/superpowers/specs/*.md must not record query_miss'
   );
 
+  // (1b) Trailing-slash directory bindings (resource: src/pkg/, sources: [tests/]) & external scratchpad hygiene
+  const dirBindWs = path.join(tempDir, 'dir-bind-ws');
+  const externalScratchDir = path.join(tempDir, 'external-scratch');
+  fs.mkdirSync(path.join(dirBindWs, 'okf'), { recursive: true });
+  fs.mkdirSync(path.join(dirBindWs, 'src', 'pkg'), { recursive: true });
+  fs.mkdirSync(path.join(dirBindWs, 'tests'), { recursive: true });
+  fs.mkdirSync(path.join(dirBindWs, 'unmapped'), { recursive: true });
+  fs.writeFileSync(path.join(dirBindWs, 'src', 'pkg', 'worker.py'), '# worker\n', 'utf8');
+  fs.writeFileSync(path.join(dirBindWs, 'tests', 'test_worker.py'), '# test\n', 'utf8');
+  fs.writeFileSync(path.join(dirBindWs, 'unmapped', 'orphan-file.js'), '// unmapped\n', 'utf8');
+  fs.writeFileSync(path.join(dirBindWs, 'okf', 'index.md'), '---\nokf_version: "0.2"\n---\n# Index\n', 'utf8');
+  fs.writeFileSync(
+    path.join(dirBindWs, 'okf', 'pkg-arch.md'),
+    [
+      '---',
+      'type: Architecture',
+      'title: Package Architecture',
+      'description: Synthetic package for directory binding regression tests',
+      'resource: src/pkg/',
+      'sources:',
+      '  - tests/',
+      'generated:',
+      '  by: Claude/4.0',
+      '  at: 2026-12-01T00:00:00Z',
+      '---',
+      '# Package Architecture',
+      'Covers worker module and tests.'
+    ].join('\n') + '\n',
+    'utf8'
+  );
+
+  const dirBindTelPath = path.join(tempDir, 'dir-bind-tel.jsonl');
+  const primaryDirOut = execSync(
+    `node "${scripts.query}" --file src/pkg/worker.py --telemetry "${dirBindTelPath}"`,
+    { cwd: dirBindWs }
+  ).toString();
+  assert.ok(primaryDirOut.includes('[Concept: Package Architecture]'), 'Trailing-slash resource: src/pkg/ must match src/pkg/worker.py');
+
+  const secondaryDirOut = execSync(
+    `node "${scripts.query}" --file tests/test_worker.py --telemetry "${dirBindTelPath}"`,
+    { cwd: dirBindWs }
+  ).toString();
+  assert.ok(secondaryDirOut.includes('[Concept: Package Architecture]'), 'Trailing-slash sources: [tests/] must match tests/test_worker.py');
+
+  const externalScratchFile = path.join(externalScratchDir, 'claude', 's', '001', 'scratchpad', 'notes.md');
+  fs.mkdirSync(path.dirname(externalScratchFile), { recursive: true });
+  fs.writeFileSync(externalScratchFile, '# Scratch notes\n', 'utf8');
+  const extScratchOut = execSync(
+    `node "${scripts.query}" --file "${externalScratchFile}" --telemetry "${dirBindTelPath}"`,
+    { cwd: dirBindWs }
+  ).toString();
+  assert.ok(
+    extScratchOut.includes('repository hygiene/config file'),
+    'okf-query on external scratchpad path must exit cleanly as hygiene/non-workspace path'
+  );
+
+  execSync(
+    `node "${scripts.query}" --file unmapped/orphan-file.js --telemetry "${dirBindTelPath}"`,
+    { cwd: dirBindWs }
+  );
+
+  const dirBindTelLines = fs.readFileSync(dirBindTelPath, 'utf8').trim().split(/\r?\n/).map(l => JSON.parse(l));
+  assert.deepEqual(dirBindTelLines[0].matchTiers, ['primary'], 'Trailing-slash resource: src/pkg/ must resolve at primary tier');
+  assert.equal(dirBindTelLines[0].anomalies.includes('fallback_used'), false, 'Primary directory binding must not emit fallback_used');
+  assert.equal(dirBindTelLines[0].anomalies.includes('query_miss'), false, 'Primary directory binding must not emit query_miss');
+  assert.deepEqual(dirBindTelLines[1].matchTiers, ['secondary'], 'Trailing-slash sources: [tests/] must resolve at secondary tier');
+  assert.equal(dirBindTelLines[1].anomalies.includes('fallback_used'), false, 'Secondary directory binding must not emit fallback_used');
+  assert.equal(dirBindTelLines[1].anomalies.includes('query_miss'), false, 'Secondary directory binding must not emit query_miss');
+  assert.equal(dirBindTelLines[2].anomalies.includes('query_miss'), false, 'External scratchpad file must not emit query_miss');
+  assert.equal(dirBindTelLines[3].anomalies.includes('query_miss'), true, 'In-workspace unmapped source file must still emit query_miss');
+
+  const repoRoot = path.resolve(__dirname, '..', '..');
+  const { createBundleRemediation } = require(path.join(repoRoot, 'okf-learn', 'scripts', 'lib', 'bundle-remediation.js'));
+  const { parseFrontmatter, resolveTelemetryPath } = require(path.join(repoRoot, 'scripts', 'lib', 'okf-core.js'));
+  const remediationHelper = createBundleRemediation({ parseFrontmatter });
+  assert.equal(
+    remediationHelper.isQueryMissResolvedInBundle('file', 'src/pkg/worker.py', dirBindWs),
+    true,
+    'isQueryMissResolvedInBundle must recognize files inside directory resource: src/pkg/'
+  );
+  assert.equal(
+    remediationHelper.isQueryMissResolvedInBundle('file', 'tests/test_worker.py', dirBindWs),
+    true,
+    'isQueryMissResolvedInBundle must recognize files inside directory sources: [tests/]'
+  );
+  assert.equal(
+    learnMod.isRootHygieneQueryTarget(externalScratchFile, dirBindWs),
+    true,
+    'isRootHygieneQueryTarget must recognize external scratchpad paths'
+  );
+  assert.equal(
+    learnMod.isRootHygieneQueryTarget(path.join(dirBindWs, 'unmapped', 'orphan-file.js'), dirBindWs),
+    false,
+    'isRootHygieneQueryTarget must not ignore in-workspace unmapped source files'
+  );
+
+  const { createTelemetryNudge } = require(path.join(repoRoot, 'okf-maintain', 'scripts', 'lib', 'telemetry-nudge.js'));
+  const nudgeHelper = createTelemetryNudge({ resolveTelemetryPath });
+  const nudgeTelPath = path.join(tempDir, 'nudge-scratch-tel.jsonl');
+  fs.writeFileSync(
+    nudgeTelPath,
+    JSON.stringify({
+      timestamp: new Date().toISOString(),
+      skill: 'okf-query',
+      workspaceRoot: dirBindWs,
+      mode: 'file',
+      query: externalScratchFile,
+      matchCount: 0,
+      anomalies: ['query_miss']
+    }) + '\n',
+    'utf8'
+  );
+  assert.equal(
+    nudgeHelper.checkSessionAnomaliesForNudge(dirBindWs, ['--telemetry', nudgeTelPath]),
+    null,
+    'checkSessionAnomaliesForNudge must ignore external scratchpad query_miss telemetry entries'
+  );
+
   // Deduplicate backslash vs forward-slash fileMissTargets in recommendations
   const dedupBrain = path.join(tempDir, 'dedup-miss-brain');
   const dedupConvId = '00000000-0000-4000-8000-00000000000d';

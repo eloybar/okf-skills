@@ -11,14 +11,28 @@ const ROOT_HYGIENE_FILES = new Set([
   'agents.md', 'claude.md', 'gemini.md', '.cursorrules', '.windsurfrules', '.clinerules'
 ]);
 
-function isRootHygieneQueryTarget(rawTarget) {
+const PLANNING_OR_SCRATCH_RE = /(?:^|\/)(?:docs\/superpowers|\.(?:superpowers|agents|claude|gemini|scratch)|scratch|scratchpad)\//i;
+const OS_TEMP_PATH_RE = /(?:^|\/)(?:AppData\/Local\/Temp|private\/tmp|var\/folders)\//i;
+
+function isRootHygieneQueryTarget(rawTarget, workspaceRoot = null) {
   if (!rawTarget || typeof rawTarget !== 'string') return false;
   const cleanedTarget = rawTarget.replace(/\s*\(repository hygiene\/config file[^)]*\)\s*$/i, '').trim();
   const parts = cleanedTarget.split(',').map(s => s.trim()).filter(Boolean);
   if (parts.length === 0) return false;
   return parts.every(part => {
+    const isAbsLike = path.isAbsolute(part) || /^[A-Za-z]:[\\/]/.test(part);
+    if (workspaceRoot && isAbsLike) {
+      const rel = path.relative(path.resolve(workspaceRoot), path.resolve(part));
+      if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+        return true;
+      }
+      const relNorm = rel.replace(/\\/g, '/');
+      if (PLANNING_OR_SCRATCH_RE.test(relNorm)) return true;
+      return ROOT_HYGIENE_FILES.has(path.basename(relNorm).toLowerCase());
+    }
     const norm = part.replace(/\\/g, '/').replace(/^\.?\//, '');
-    if (/(?:^|\/)(?:docs\/superpowers|\.(?:superpowers|agents|claude|gemini|scratch)|scratch)\//i.test(norm)) {
+    if (PLANNING_OR_SCRATCH_RE.test(norm)) return true;
+    if (!workspaceRoot && (OS_TEMP_PATH_RE.test(norm) || /^\/tmp\//i.test(part.replace(/\\/g, '/')))) {
       return true;
     }
     const base = path.basename(norm).toLowerCase();
@@ -64,7 +78,7 @@ function checkSessionAnomaliesForNudge(workspaceRoot, args = []) {
     for (const e of slice) {
       const anoms = Array.isArray(e.anomalies) ? e.anomalies : [];
       if (anoms.includes('query_miss')) {
-        if (e.mode !== 'search' && isRootHygieneQueryTarget(e.query)) continue;
+        if (e.mode !== 'search' && isRootHygieneQueryTarget(e.query, e.workspaceRoot || workspaceRoot)) continue;
         queryMisses++;
         if (e.query) missedQueries.push(e.query);
       }
