@@ -3,6 +3,12 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-29
+- `okf-maintain`: timestamps (2, --ack-no-doc-change: Bumped WAREHOUSE_ANALYZER_VERSION to 1.0.4 and added anonymized regression tests; behavior documented in okf-learn-skill.md and okf-maintain-skill.md.): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (2): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md.
+- Fixed Stop Gate shell-write blind spot and `isUserCorrectionTurn` product-bug false positives surfaced by `/okf-learn --latest` (bumped `WAREHOUSE_ANALYZER_VERSION` to `1.0.4`):
+  - Added `commandMutatesOkfBundle` in `okf-maintain/scripts/lib/hook-stop-gate.js` so shell writes/edits targeting `(?:docs/)?okf/*.md` (`>`, `tee`, `sed -i`, PowerShell `Set-Content`/`Out-File`/`Add-Content`, or inline `python`/`node` heredoc writes) set `maintainedInTurn = true` on par with `Edit`/`Write` while ignoring read-only `cat okf/...` commands.
+  - Tightened `isUserCorrectionTurn` in `okf-learn/scripts/lib/transcript-helpers.js` to ignore forwarded external report headers (`"i received the following message:"`, `"the following was reported:"`) and require agent/target context around `"wrong"` (`"that's wrong"`, `"you edited the wrong ..."`, `"wrong file/concept/..."`) instead of matching domain bug descriptions.
+  - Added anonymized regression tests in `scripts/tests/lifecycle-hardening.test.js` and `scripts/tests/lifecycle-query-learn.test.js`, and updated `okf-maintain-skill.md` and `okf-learn-skill.md`.
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Tightened ACTIVE_OPS_EXEC_IN_HEREDOC_RE so PR prose mentioning ssh diagnostics is not treated as ops execution.): concepts/okf-maintain-skill.md.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Synced index.html from okf/SKILL.md and added anonymized regression tests; behavior documented in okf-maintain-skill.md, okf-learn-skill.md, and okf-skill.md.): concepts/interactive-simulator.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (3): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md, concepts/okf-skill.md.

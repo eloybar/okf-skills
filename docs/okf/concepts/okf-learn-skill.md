@@ -7,7 +7,7 @@ status: stable
 tags: [self-improvement, telemetry, evaluation, learning]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-29T18:06:03.377Z
+  at: 2026-12-29T20:21:41.286Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -28,7 +28,7 @@ Orchestrated by [`okf-learn/scripts/learn.js`](/okf-learn/scripts/learn.js) with
 - `transcript-helpers.js` — `sanitizeUserTurnText`, `isSyntheticUserTurn` (including `Stop hook feedback:`, `<local-command-caveat|stdout|stderr>`, and known Claude Code local UI slash commands such as `/add-dir`), `isUserCorrectionTurn`, `isManualMaintainUserTurn`, `hasConceptCitation` (matches path-prefixed `` `.../okf` `` bundle dirs without trailing slash; excludes `docs/okf/log.md` and `docs/okf/SKILL.md`), `isOkfBundleReadPath`, `countCommandPreWorkQueries`, `measureOkfContextBlockBytes`, `collectWorkspaceConceptHints`, and `filterRawLinesAfterReset`.
 - `shell-classifier.js` — `isPureOkfShellCommand` rejects unquoted pipes (`|`) and file redirections (`>`/`>>`) while allowing benign stderr redirects (`2>&1`, `2>/dev/null`, `2>$null`, `*>$null`), and handles PowerShell `if ($LASTEXITCODE ...)` blocks.
 - `bundle-remediation.js` — `--bind` source-binding auto-remediation preserving CRLF/LF.
-- `corpus-warehouse.js` (`WAREHOUSE_ANALYZER_VERSION = '1.0.3'`), `judge-pipeline.js`, `convergence-engine.js`, `eval-miner.js` — documented in [OKF Efficacy & Convergence Engine](/concepts/okf-efficacy-engine.md).
+- `corpus-warehouse.js` (`WAREHOUSE_ANALYZER_VERSION = '1.0.4'`), `judge-pipeline.js`, `convergence-engine.js`, `eval-miner.js` — documented in [OKF Efficacy & Convergence Engine](/concepts/okf-efficacy-engine.md).
 
 # CLI Modes
 - **Audit (`node okf-learn/scripts/learn.js [<id> | --latest] [--recent [N]] [--workspace <path> | --all-workspaces] [--exclude <id>] [--brain-dir <path>] [--json]`)**:
@@ -46,6 +46,6 @@ Orchestrated by [`okf-learn/scripts/learn.js`](/okf-learn/scripts/learn.js) with
   - `fallbacksUsed`, `contextBloat` (`>40 KB` per individual `OKF CONTEXT BLOCK`), `truncatedQueries` (`9.5 KB–40 KB` Antigravity truncated blocks), `slowCommands` (pure-OKF backgrounded calls only), `stopGateBlocks` (`[OKF Stop Gate]` feedback turns classified as `lint-drift`, `unmaintained-ops`, or `other` without inflating `userTurnCount` or `userCorrections`), and `toolErrors` (ignoring cancelled prompts).
   - Passive telemetry tracks `queryMisses`, `fallbacksUsed`, `contextBloats`, `slowRuns`, and `driftGuardBlocks` (`blockedCount`), synthesizing prioritized `HIGH`/`MED`/`LOW` recommendations (annotating external-workspace misses with `[in <workspace>]`).
 - **Qualitative Learning Signals**:
-  - `userCorrections`: strips synthetic/meta records, pasted logs, code fences, `/okf-*` commands, numbered `yes`/`no` answers, elliptical `"don't."` replies, and benign phrasing (`"should be fine"`, `"don't forget"`, `"I don't have it"`), while catching regressions (`"no longer"`, `"Actually,"`/`"Wait,"`/`"Hold on,"` corrections, `"rather than"`, `"please undo/revert"`, `"you missed"`, `"that broke"`, `"why did you ... instead of"`, `"why was it missed"`), and omission/manual-intervention complaints (`"why didn't you"`, `"why wasn't"`, `"why was ... not"`, `"had to manually/explicitly call"`, `"why did I have to"`). Guarded by `hasAssistantTurn || conversation.userTurnCount > 1 || hadPreResetHistory` in `transcript-analyzer.js` (ignoring timestampless pre-reset envelope records) so Turn-1 initial bug reports are never misclassified as corrections even after `okf-learn --reset`.
+  - `userCorrections`: strips synthetic/meta records, pasted logs, code fences, `/okf-*` commands, forwarded external message/report headers (`"i received the following message:"`, `"the following was reported:"`), numbered `yes`/`no` answers, elliptical `"don't."` replies, and benign phrasing (`"should be fine"`, `"don't forget"`, `"I don't have it"`), while catching regressions (`"no longer"`, `"Actually,"`/`"Wait,"`/`"Hold on,"` corrections, `"rather than"`, `"please undo/revert"`, `"you missed"`, `"that broke"`, `"why did you ... instead of"`, `"why was it missed"`), agent-directed `"wrong"` phrases (`"that's wrong"`, `"you edited the wrong ..."`, `"wrong file/concept/path/..."` without flagging domain bug descriptions), and omission/manual-intervention complaints (`"why didn't you"`, `"why wasn't"`, `"why was ... not"`, `"had to manually/explicitly call"`, `"why did I have to"`). Guarded by `hasAssistantTurn || conversation.userTurnCount > 1 || hadPreResetHistory` in `transcript-analyzer.js` (ignoring timestampless pre-reset envelope records) so Turn-1 initial bug reports are never misclassified as corrections even after `okf-learn --reset`.
   - `oversizedConcepts`: flags active bundle concepts with body `> 12 KB`.
 - **Mandatory Fixture Sanitization**: Anonymize all real project names, usernames, LAN IPs, drive URIs, and session UUIDs before adding fixtures, concepts, or `log.md` entries (`verifyPublicRepoSanitization` in [Skill Lifecycle & Documentation Synchronization Playbook](/concepts/skill-catalog-sync.md)).

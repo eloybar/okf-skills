@@ -2823,6 +2823,28 @@ test('OKF lifecycle query, telemetry & learn (Steps 21-23): ranking, budgeting, 
     assert.equal(sgCliReport.recentSessions[0].userCorrections, 0);
   }
 
+  // Forwarded bug reports and product-domain "wrong" descriptions must not trigger userCorrections,
+  // while agent-directed "wrong" corrections still must.
+  assert.equal(
+    transcriptHelpers.isUserCorrectionTurn(
+      'I received the following message:\nCustomer reports the badge reader is sending wrong info or routing to the wrong zone.'
+    ),
+    false,
+    'Forwarded external message with product "wrong" must not trigger userCorrections'
+  );
+  assert.equal(
+    transcriptHelpers.isUserCorrectionTurn(
+      'Check if the gateway is displaying the wrong status code for expired tokens.'
+    ),
+    false,
+    'Product-domain "wrong" bug description must not trigger userCorrections'
+  );
+  assert.equal(
+    transcriptHelpers.isUserCorrectionTurn('You picked the wrong concept for the auth middleware.'),
+    true,
+    'Agent-directed "wrong concept" must still trigger userCorrections'
+  );
+
   } finally {
     cleanupDir(tempDir);
   }
