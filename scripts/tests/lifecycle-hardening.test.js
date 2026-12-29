@@ -968,6 +968,138 @@ test('hook-stop-gate returns Claude JSON block on exit 0, skips background comma
   }
 });
 
+test('hook-stop-gate handles multiline VCS commits, PR payload heredocs, and pure local read-only shell turns', () => {
+  const tmp = createTempDir('okf-stop-gate-fp-');
+  try {
+    const stopGate = require(path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hook-stop-gate.js'));
+
+    const writeRecords = (name, records) => {
+      const p = path.join(tmp, name);
+      fs.writeFileSync(p, records.map(r => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+      return p;
+    };
+
+    // 1. Multiline double-quoted git commit -m with variable assignment and line continuation mentioning ops keywords
+    const multilineCommitCmd = [
+      'cd /acme/webapp && T="Co-Authored-By: Acme Bot <bot@example.invalid>" && \\',
+      'git add docs/okf && git commit -q -m "docs(okf): update gateway incident notes',
+      '',
+      'Summarizes the power-loss review over rport and ssh.',
+      '',
+      '$T" && git status --short'
+    ].join('\n');
+    const tMultiCommit = writeRecords('multiline-commit.jsonl', [
+      { type: 'user', message: { content: 'Commit the documentation updates' } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: multilineCommitCmd } }] } }
+    ]);
+    const multiRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tMultiCommit);
+    assert.equal(multiRes.hasRemoteOrOpsCommand, false, 'Multiline git commit -m mentioning rport/ssh must not flag ops');
+    assert.equal(multiRes.nonOkfShellCalls, 0, 'Pure VCS + var assignment + continuation must not increment nonOkfShellCalls');
+    assert.equal(multiRes.shouldNudge, false);
+
+    // 2. Azure DevOps PR submission with cat > pr.py payload heredoc mentioning rport health check
+    const azPrCmd = [
+      'cd /acme/scratchpad',
+      "cat > pr.py <<'EOF'",
+      'import json',
+      "d = '''Documentation only.",
+      'Mentions the 2-hourly rport health check and ssh diagnostics.',
+      "'''",
+      'json.dump({"title": "docs: update notes", "description": d}, open("pr.json", "w"))',
+      'EOF',
+      'python pr.py',
+      'az rest --method post --url "https://example.invalid/_apis/git/repositories/webapp/pullrequests?api-version=7.0" --body @pr.json',
+      'az repos pr show --id 42 --query "{status:status}" -o json'
+    ].join('\n');
+    const tAzPr = writeRecords('az-pr.jsonl', [
+      { type: 'user', message: { content: 'Create a pull request' } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: azPrCmd } }] } }
+    ]);
+    const azPrRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tAzPr);
+    assert.equal(azPrRes.hasRemoteOrOpsCommand, false, 'PR payload heredoc mentioning rport/ssh must not flag ops');
+    assert.equal(azPrRes.shouldNudge, false);
+
+    // 3. Plain data heredoc (pr.md) + gh pr create --body-file
+    const mdPrCmd = [
+      "cat > pr.md <<'EOF'",
+      'Notes on ssh connectivity and rport tunnel timeout handling.',
+      'EOF',
+      'gh pr create --title "docs: notes" --body-file pr.md'
+    ].join('\n');
+    const tMdPr = writeRecords('md-pr.jsonl', [
+      { type: 'user', message: { content: 'Open PR' } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: mdPrCmd } }] } }
+    ]);
+    const mdPrRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tMdPr);
+    assert.equal(mdPrRes.hasRemoteOrOpsCommand, false, 'Plain .md heredoc mentioning ops words must not flag ops');
+    assert.equal(mdPrRes.shouldNudge, false);
+
+    // 4. 5+ pure local read-only shell commands in one turn must not nudge
+    const tLocalRo = writeRecords('local-ro.jsonl', [
+      { type: 'user', message: { content: 'Inspect unstaged docs folders' } },
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', name: 'Bash', input: { command: 'ls -la docs/' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'grep -ni "gateway" docs/okf/index.md | head -20' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'cat docs/okf/log.md | wc -l' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'head -20 README.md' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'for d in api web; do git status --short "$d" | sed \'s/^?? //\' | awk \'{print}\'; done' } }
+          ]
+        }
+      }
+    ]);
+    const localRoRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tLocalRo);
+    assert.equal(localRoRes.hasRemoteOrOpsCommand, false);
+    assert.equal(localRoRes.nonOkfShellCalls, 0, 'Pure local read-only commands must not count toward nonOkfShellCalls');
+    assert.equal(localRoRes.shouldNudge, false);
+
+    // 5. Negative guards: 4 non-readonly python calls still nudge
+    const tFourPy = writeRecords('four-py.jsonl', [
+      { type: 'user', message: { content: 'Run checks' } },
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', name: 'Bash', input: { command: 'python script1.py' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'python script2.py' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'python script3.py' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'python script4.py' } }
+          ]
+        }
+      }
+    ]);
+    const fourPyRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tFourPy);
+    assert.equal(fourPyRes.nonOkfShellCalls, 4);
+    assert.equal(fourPyRes.shouldNudge, true);
+
+    // 6. Negative guards: sed -i and > write redirect are NOT pure local read-only
+    assert.equal(stopGate.isPureLocalReadonlyInspectionCommand("sed -i 's/foo/bar/' file.txt"), false);
+    assert.equal(stopGate.isPureLocalReadonlyInspectionCommand('echo hi > out.txt'), false);
+    assert.equal(stopGate.isPureLocalReadonlyInspectionCommand('find . -name "*.tmp" -delete'), false);
+    assert.equal(stopGate.isPureLocalReadonlyInspectionCommand('echo $(python probe.py)'), false);
+
+    // 7. Negative guard: PR heredoc that executes subprocess ssh or systemctl restart still flags ops
+    const evilPrCmd = [
+      "cat > pr.py <<'EOF'",
+      'import subprocess',
+      'subprocess.run(["ssh", "ops@192.0.2.10", "hostname"])',
+      'EOF',
+      'az repos pr show --id 12'
+    ].join('\n');
+    const tEvilPr = writeRecords('evil-pr.jsonl', [
+      { type: 'user', message: { content: 'Run PR helper' } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: evilPrCmd } }] } }
+    ]);
+    const evilPrRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tEvilPr);
+    assert.equal(evilPrRes.hasRemoteOrOpsCommand, true, 'PR heredoc invoking subprocess ssh must still flag ops');
+    assert.equal(evilPrRes.shouldNudge, true);
+  } finally {
+    cleanupDir(tmp);
+  }
+});
+
 test('okf-maintain --bootstrap scaffolds bundle, syncs steering, auto-detects hooks, and skips user-global hooks', () => {
   const tmp1 = createTempDir('okf-bootstrap-1-');
   const tmp2 = createTempDir('okf-bootstrap-2-');

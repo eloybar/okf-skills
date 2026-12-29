@@ -73,6 +73,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
       contextBloat: [],
       truncatedQueries: [],
       slowCommands: [],
+      stopGateBlocks: [],
       toolErrors: {
         total: 0,
         editFileTargetNotFound: 0,
@@ -83,6 +84,24 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
   };
   const userCorrections = [];
   let hasAssistantTurn = false;
+
+  function recordStopGateFeedback(rawText, stepNum) {
+    if (!rawText || typeof rawText !== 'string') return;
+    const m = rawText.match(/^\s*Stop hook feedback:\s*([\s\S]*)/i);
+    if (!m || !/\[OKF Stop Gate\]/i.test(m[1])) return;
+    const body = m[1];
+    let kind = 'other';
+    if (/Drift\/lint issues remain|okf-lint failed/i.test(body)) {
+      kind = 'lint-drift';
+    } else if (/operational\/troubleshooting shell commands/i.test(body)) {
+      kind = 'unmaintained-ops';
+    }
+    conversation.friction.stopGateBlocks.push({
+      step: stepNum,
+      kind,
+      excerpt: body.trim().replace(/\s+/g, ' ').slice(0, 200)
+    });
+  }
 
   if (!transcriptPath || !fs.existsSync(transcriptPath)) {
     if (convId) {
@@ -437,6 +456,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
               .join('\n');
           }
           prevWasLocalCommandCaveat = /<local-command-caveat\b/i.test(metaText);
+          recordStopGateFeedback(metaText, stepNum);
         } else if (!rec.isSidechain && !rec.isCompactSummary) {
           const isAfterLocalCmdCaveat = prevWasLocalCommandCaveat;
           prevWasLocalCommandCaveat = false;
@@ -452,6 +472,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
           if (isAfterLocalCmdCaveat && /^\s*<command-(?:name|message)\b/i.test(rawUserText)) {
             continue;
           }
+          recordStopGateFeedback(rawUserText, stepNum);
           if (!isSyntheticUserTurn(rawUserText)) {
             const hasSlashCmd = /<command-name\b[^>]*>[\s\S]*?<\/command-name>/i.test(rawUserText);
             const cleanedText = sanitizeUserTurnText(rawUserText);
@@ -488,6 +509,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
       if (step.type === 'USER_INPUT') {
         const rawReqMatch = String(step.content || '').match(/<USER_REQUEST>([\s\S]*?)<\/USER_REQUEST>/i);
         const rawUserText = (rawReqMatch ? rawReqMatch[1] : String(step.content || '')).trim();
+        recordStopGateFeedback(rawUserText, step.step_index);
         if (!isSyntheticUserTurn(rawUserText)) {
           conversation.userTurnCount++;
           if (isManualMaintainUserTurn(rawUserText) && hasAssistantTurn) {

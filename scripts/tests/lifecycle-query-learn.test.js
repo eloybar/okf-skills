@@ -2769,6 +2769,60 @@ test('OKF lifecycle query, telemetry & learn (Steps 21-23): ranking, budgeting, 
   assert.equal(transcriptHelpers.hasConceptCitation('Checked `docs/okf` bundle.'), true, 'Path-prefixed `docs/okf` must match');
   assert.equal(transcriptHelpers.hasConceptCitation('Discussed `okf` in general.'), false, 'Bare `okf` must not match as a concept citation');
 
+  // Stop Gate feedback blocks (both isMeta and non-isMeta) must be captured in friction.stopGateBlocks
+  // without inflating userTurnCount or userCorrections, and surfaced in recommendations & recentSessions
+  const sgBrainDir = path.join(tempDir, 'stop-gate-brain');
+  const sgConvId = '00000000-0000-4000-8000-000000000037';
+  const sgLogDir = path.join(sgBrainDir, sgConvId);
+  fs.mkdirSync(sgLogDir, { recursive: true });
+  const sgTranscriptPath = path.join(sgLogDir, `${sgConvId}.jsonl`);
+  fs.writeFileSync(
+    sgTranscriptPath,
+    [
+      JSON.stringify({ type: 'user', timestamp: '2026-12-29T10:00:00Z', cwd: '/workspace/webapp', message: { content: 'Update the gateway docs and commit.' } }),
+      JSON.stringify({ type: 'assistant', timestamp: '2026-12-29T10:00:05Z', message: { id: 'sg_1', content: [{ type: 'text', text: 'Committed docs/okf/concepts/gateway.md.' }] } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-12-29T10:00:06Z', isMeta: true, message: { content: 'Stop hook feedback:\n[OKF Stop Gate] Drift/lint issues remain (0 error(s), 2 warning(s)). Update affected OKF concept(s) and run okf-maintain before finishing.' } }),
+      JSON.stringify({ type: 'assistant', timestamp: '2026-12-29T10:00:10Z', message: { id: 'sg_2', content: [{ type: 'text', text: 'Fixed warnings.' }] } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-12-29T10:00:15Z', message: { content: 'Stop hook feedback:\n[OKF Stop Gate] This turn ran operational/troubleshooting shell commands without updating the OKF bundle.' } }),
+      JSON.stringify({ type: 'assistant', timestamp: '2026-12-29T10:00:20Z', message: { id: 'sg_3', content: [{ type: 'text', text: 'Confirmed no durable knowledge was produced.' }] } })
+    ].join('\n') + '\n',
+    'utf8'
+  );
+  const sgEval = learnMod33.analyzeSingleTranscript(sgTranscriptPath, sgConvId);
+  assert.equal(sgEval.conversation.friction.stopGateBlocks.length, 2, 'Both isMeta and non-isMeta Stop Gate feedback records must be captured');
+  assert.equal(sgEval.conversation.friction.stopGateBlocks[0].kind, 'lint-drift');
+  assert.equal(sgEval.conversation.friction.stopGateBlocks[1].kind, 'unmaintained-ops');
+  assert.equal(sgEval.conversation.userTurnCount, 1, 'Stop Gate feedback must not inflate userTurnCount');
+  assert.equal(sgEval.userCorrections.length, 0, 'Stop Gate feedback must not trigger userCorrections');
+
+  const sgReport = learnMod33.evaluateSkillsPerformance({
+    conversationId: sgTranscriptPath,
+    brainDir: sgBrainDir,
+    recentLimit: 5,
+    telemetryPath: path.join(tempDir, 'sg-empty-tel.jsonl'),
+    skillLearningsPath: path.join(tempDir, 'sg-empty-notes.jsonl'),
+    statePath: path.join(tempDir, 'sg-state.json'),
+    workspaceRoot: tempDir,
+    bundleRoot: path.join(tempDir, 'docs', 'okf')
+  });
+  const sgRec = sgReport.recommendations.find(r => r.category === 'stop-gate');
+  assert.ok(sgRec && sgRec.priority === 'MED', 'learn.js must emit a MED stop-gate recommendation when stopGateBlocks is non-empty');
+  assert.ok(sgRec.message.includes('1 lint-drift') && sgRec.message.includes('1 unmaintained-ops'));
+  assert.ok(!sgReport.recommendations.some(r => r.category === 'healthy'), 'Session with Stop Gate blocks must not be reported as healthy');
+  const sgCliReport = learnMod33.evaluateSkillsPerformance({
+    brainDir: sgBrainDir,
+    recentLimit: 5,
+    telemetryPath: path.join(tempDir, 'sg-empty-tel.jsonl'),
+    skillLearningsPath: path.join(tempDir, 'sg-empty-notes.jsonl'),
+    statePath: path.join(tempDir, 'sg-state.json'),
+    workspaceRoot: tempDir,
+    bundleRoot: path.join(tempDir, 'docs', 'okf')
+  });
+  if (sgCliReport.recentSessions.length > 0) {
+    assert.equal(sgCliReport.recentSessions[0].stopGateBlocks, 2);
+    assert.equal(sgCliReport.recentSessions[0].userCorrections, 0);
+  }
+
   } finally {
     cleanupDir(tempDir);
   }

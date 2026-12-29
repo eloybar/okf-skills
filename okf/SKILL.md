@@ -21,6 +21,8 @@ node okf-maintain/scripts/maintain.js --bootstrap [--scope project|user] [--hook
 
 Idempotently creates `okf/` (or `docs/okf/`) if missing, creates or updates root steering (`CLAUDE.md` / `AGENTS.md`, `v1.10.0`), auto-installs project-scoped `git` + active agent hooks (skipping agent hooks already installed at user scope and honoring `$CLAUDE_CONFIG_DIR`), and runs `okf-lint --drift`.
 
+> **Bootstrap Scope Guardrail:** When invoked to bootstrap or initialize a directory (e.g., `/okf`, `/okf .`, `/okf cur dir`, or `/okf bootstrap`), run `maintain.js --bootstrap` immediately to scaffold the minimal bundle (`okf/index.md`, `okf/log.md`, steering notice, and hooks) and stop once `okf-lint --drift` passes. Do **not** run external/production queries, remote SSH/DB probes, or multi-repo research expeditions unless the user explicitly asks to investigate or author specific domain concepts (for an empty directory, leave concept authoring to follow-up turns or `/okf-wayfinder`).
+
 ## Authoring a concept
 
 1. **Locate the bundle root.** Find the existing bundle directory, or create one for a new bundle. Concepts live in it, nested in subdirectories as the subject warrants.

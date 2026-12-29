@@ -3,6 +3,14 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-29
+- `okf-maintain`: timestamps (1, --ack-no-doc-change: Tightened ACTIVE_OPS_EXEC_IN_HEREDOC_RE so PR prose mentioning ssh diagnostics is not treated as ops execution.): concepts/okf-maintain-skill.md.
+- `okf-maintain`: timestamps (2, --ack-no-doc-change: Synced index.html from okf/SKILL.md and added anonymized regression tests; behavior documented in okf-maintain-skill.md, okf-learn-skill.md, and okf-skill.md.): concepts/interactive-simulator.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (3): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md, concepts/okf-skill.md.
+- Remediated `/okf-learn --latest` findings across Stop Gate false positives, `/okf` bootstrap scope, and Stop Gate friction visibility:
+  - Updated `okf-maintain/scripts/lib/hook-stop-gate.js` with quote- and continuation-aware logical-line assembly in `parseShellLinesWithHeredocs`, pure variable-assignment and GitLab/Azure DevOps PR command exemptions, plain-data (`.md`/`.txt`/`.json`) and non-executing PR-payload heredoc exemptions, and `isPureLocalReadonlyInspectionCommand` so multi-step local read-only shell inspection turns no longer trigger `nonOkfShellCalls >= 4`.
+  - Added a Bootstrap Scope Guardrail to `okf/SKILL.md` so `/okf` bootstrap requests finish immediately after `maintain.js --bootstrap` and `okf-lint --drift` instead of running external/production research expeditions.
+  - Added `conversation.friction.stopGateBlocks` (`lint-drift`, `unmaintained-ops`, `other`), `stop-gate` recommendations, and `recentSessions` `stopGateBlocks`/`userCorrections` counts in `okf-learn/scripts/lib/transcript-analyzer.js` and `okf-learn/scripts/learn.js` while keeping `Stop hook feedback:` turns excluded from `userTurnCount` and `userCorrections`.
+  - Added anonymized regression tests in `scripts/tests/lifecycle-hardening.test.js` and `scripts/tests/lifecycle-query-learn.test.js`, and updated `okf-maintain-skill.md`, `okf-learn-skill.md`, and `okf-skill.md`.
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Updated test import in lifecycle-query-learn.test.js; no concept prose change.): concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Updated okf-learn analyzer guards, bumped WAREHOUSE_ANALYZER_VERSION to 1.0.3, and added anonymized regression tests; documented in okf-learn-skill.md.): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (1): concepts/okf-learn-skill.md.
