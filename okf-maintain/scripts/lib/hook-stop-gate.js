@@ -10,7 +10,8 @@ const STEERING_WARNING_RE = /Warning:\s*Steering notice\b/i;
 const OKF_PATH_RE = /(?:^|[\\/])(?:docs[\\/])?okf[\\/]/i;
 const OKF_SCRIPT_NAME_RE = /\b(?:lint|query|maintain|learn|visualize|wayfinder_taxonomy)\.js\b/i;
 const OKF_MAINTAIN_CMD_RE = /\bmaintain\.js\b|\blearn\.js\b[^\r\n]*--bind\b/i;
-const REMOTE_OR_OPS_RE = /\b(?:ssh|scp|sftp|rsync|kubectl|helm|docker(?:\s+(?:exec|logs|cp|restart|compose))?|systemctl|journalctl|rport|psexec|Invoke-Command|Enter-PSSession|plink|pscp|sshpass)\b/i;
+const REMOTE_OR_OPS_RE = /\b(?:ssh|scp|sftp|rsync|kubectl|helm|docker(?!\s+(?:logs|ps|inspect|stats|images|info|version)\b)\b|systemctl(?!(?:\s+--?[A-Za-z0-9_-]+(?:=\S+)?)*\s+(?:status|is-active|is-enabled|is-failed|show|list-units|list-unit-files|list-timers|cat)\b)|rport|psexec|Invoke-Command|Enter-PSSession|plink|pscp|sshpass)\b/i;
+const READONLY_OPS_RE = /\b(?:journalctl|docker\s+(?:logs|ps|inspect|stats)|systemctl(?:\s+--?[A-Za-z0-9_-]+(?:=\S+)?)*\s+(?:status|is-active|is-enabled|is-failed|show|list-units|list-unit-files|list-timers|cat))\b/i;
 const SYNTHETIC_USER_PREFIX_RE = /^\s*(?:Base directory for this skill:|Stop hook feedback:|This session is being continued from a previous conversation that ran out of context\b|<local-command-caveat>|\[Request interrupted by user\b)/i;
 const ENV_ASSIGN_PREFIX_RE = /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/;
 const HARMLESS_VCS_OR_NAV_RE = /^(?:cd|Set-Location|git|gh)\b/i;
@@ -224,7 +225,7 @@ function isPureVcsOrOkfShellCommand(cmd) {
   return totalSegments > 0;
 }
 
-function commandHasRemoteOrOpsInvocation(cmd) {
+function commandMatchesOpsRegex(cmd, regex) {
   const trimmed = String(cmd || '').trim();
   if (!trimmed) return false;
   const blocks = parseShellLinesWithHeredocs(trimmed);
@@ -233,11 +234,11 @@ function commandHasRemoteOrOpsInvocation(cmd) {
     for (const seg of segs) {
       if (!seg) continue;
       if (isHarmlessVcsOrNavSegment(seg) || isSimpleOkfShellCommand(seg)) continue;
-      if (REMOTE_OR_OPS_RE.test(seg)) return true;
+      if (regex.test(seg)) return true;
     }
     if (Array.isArray(block.heredocs) && block.heredocs.length > 0) {
       for (const h of block.heredocs) {
-        if (!h.isVcsTarget && REMOTE_OR_OPS_RE.test(h.body)) {
+        if (!h.isVcsTarget && regex.test(h.body)) {
           return true;
         }
       }
@@ -246,10 +247,18 @@ function commandHasRemoteOrOpsInvocation(cmd) {
   return false;
 }
 
+function commandHasRemoteOrOpsInvocation(cmd) {
+  return commandMatchesOpsRegex(cmd, REMOTE_OR_OPS_RE);
+}
+
+function commandHasReadonlyOpsInvocation(cmd) {
+  return commandMatchesOpsRegex(cmd, READONLY_OPS_RE);
+}
+
 function isSimpleOkfShellCommand(cmd) {
   const trimmed = String(cmd || '').trim();
   if (!trimmed || !OKF_SCRIPT_NAME_RE.test(trimmed)) return false;
-  if (REMOTE_OR_OPS_RE.test(trimmed)) return false;
+  if (REMOTE_OR_OPS_RE.test(trimmed) || READONLY_OPS_RE.test(trimmed)) return false;
   const segments = trimmed.split(/(?:&&|\|\||;)/).map(s => s.trim()).filter(Boolean);
   if (segments.length === 0) return false;
   return segments.every(seg =>
@@ -288,6 +297,7 @@ function inspectCurrentTurnForUnmaintainedOps(transcriptPath) {
     shouldNudge: false,
     maintainedInTurn: false,
     hasRemoteOrOpsCommand: false,
+    readonlyOpsCalls: 0,
     nonOkfShellCalls: 0
   };
   if (!transcriptPath || typeof transcriptPath !== 'string') return empty;
@@ -318,6 +328,7 @@ function inspectCurrentTurnForUnmaintainedOps(transcriptPath) {
 
   let maintainedInTurn = false;
   let hasRemoteOrOpsCommand = false;
+  let readonlyOpsCalls = 0;
   let nonOkfShellCalls = 0;
 
   function inspectToolInvocation(toolName, input) {
@@ -333,12 +344,17 @@ function inspectCurrentTurnForUnmaintainedOps(transcriptPath) {
       if (OKF_MAINTAIN_CMD_RE.test(cmd)) {
         maintainedInTurn = true;
       }
+      if (args.run_in_background === true || args.IsDaemon === true) {
+        return;
+      }
       if (isSimpleOkfShellCommand(cmd) || isPureVcsOrOkfShellCommand(cmd)) {
         return;
       }
       nonOkfShellCalls++;
       if (commandHasRemoteOrOpsInvocation(cmd)) {
         hasRemoteOrOpsCommand = true;
+      } else if (commandHasReadonlyOpsInvocation(cmd)) {
+        readonlyOpsCalls++;
       }
     }
   }
@@ -363,9 +379,10 @@ function inspectCurrentTurnForUnmaintainedOps(transcriptPath) {
   }
 
   return {
-    shouldNudge: !maintainedInTurn && (hasRemoteOrOpsCommand || nonOkfShellCalls >= 4),
+    shouldNudge: !maintainedInTurn && (hasRemoteOrOpsCommand || readonlyOpsCalls >= 2 || nonOkfShellCalls >= 4),
     maintainedInTurn,
     hasRemoteOrOpsCommand,
+    readonlyOpsCalls,
     nonOkfShellCalls
   };
 }
@@ -474,8 +491,7 @@ function runStopGateCli(runtime = 'claude', rawInput = null) {
   }
 
   if (res.block) {
-    console.error(res.reason);
-    process.exit(2);
+    process.stdout.write(JSON.stringify({ decision: 'block', reason: res.reason }));
   }
   process.exit(0);
 }
@@ -514,6 +530,7 @@ module.exports = {
   inspectCurrentTurnForUnmaintainedOps,
   isPureVcsOrOkfShellCommand,
   commandHasRemoteOrOpsInvocation,
+  commandHasReadonlyOpsInvocation,
   evaluateStopGate,
   runStopGateCli
 };

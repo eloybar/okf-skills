@@ -765,6 +765,209 @@ test('hook-stop-gate exempts pure VCS/heredoc commands, ignores Stop hook feedba
   }
 });
 
+test('hook-stop-gate returns Claude JSON block on exit 0, skips background commands, and thresholds read-only ops', () => {
+  const tmp = createTempDir('okf-stop-gate-json-');
+  try {
+    initGitRepo(tmp, 'main');
+    const bundleRoot = path.join(tmp, 'docs', 'okf');
+    fs.mkdirSync(path.join(bundleRoot, 'concepts'), { recursive: true });
+    fs.mkdirSync(path.join(tmp, 'services'), { recursive: true });
+    fs.writeFileSync(
+      path.join(bundleRoot, 'index.md'),
+      '---\nokf_version: 0.2\n---\n\n# Index\n\n## Concepts\n- [Gateway](concepts/gateway.md)\n',
+      'utf8'
+    );
+    fs.writeFileSync(path.join(bundleRoot, 'log.md'), '# Change Log\n', 'utf8');
+    fs.writeFileSync(
+      path.join(bundleRoot, 'concepts', 'gateway.md'),
+      '---\ntype: Service\ntitle: Gateway\ndescription: API gateway.\nresource: services/gateway.js\ngenerated:\n  by: human:jdoe\n  at: 2026-12-20T00:00:00Z\n---\n\n# Gateway\n',
+      'utf8'
+    );
+    fs.writeFileSync(path.join(tmp, 'services', 'gateway.js'), 'module.exports = {};\n', 'utf8');
+    execFileSync('git', ['add', '.'], { cwd: tmp, stdio: 'ignore' });
+    execFileSync('git', ['commit', '-m', 'chore: init'], { cwd: tmp, stdio: 'ignore' });
+
+    const stopGatePath = path.join(REPO_ROOT, 'okf-maintain', 'scripts', 'lib', 'hook-stop-gate.js');
+    const stopGate = require(stopGatePath);
+    const { spawnSync } = require('child_process');
+
+    // 1. Claude CLI protocol: clean workspace exits 0 with empty stdout/stderr
+    const cleanRun = spawnSync(process.execPath, [stopGatePath, '--runtime', 'claude'], {
+      input: JSON.stringify({ cwd: tmp }),
+      encoding: 'utf8'
+    });
+    assert.equal(cleanRun.status, 0);
+    assert.equal(cleanRun.stdout, '');
+    assert.equal(cleanRun.stderr, '');
+
+    // 2. Claude CLI protocol: drifted workspace exits 0 with JSON block on stdout and empty stderr
+    fs.writeFileSync(path.join(tmp, 'services', 'gateway.js'), 'module.exports = { changed: true };\n', 'utf8');
+    const claudeDriftRun = spawnSync(process.execPath, [stopGatePath, '--runtime', 'claude'], {
+      input: JSON.stringify({ cwd: tmp }),
+      encoding: 'utf8'
+    });
+    assert.equal(claudeDriftRun.status, 0, 'Claude Stop hook must exit 0 when returning JSON block');
+    assert.equal(claudeDriftRun.stderr, '', 'Claude Stop hook must not write block reason to stderr');
+    const claudePayload = JSON.parse(claudeDriftRun.stdout);
+    assert.equal(claudePayload.decision, 'block');
+    assert.ok(claudePayload.reason.includes('[OKF Stop Gate]'));
+
+    // 3. Antigravity CLI protocol: drifted workspace exits 0 with decision: 'continue'
+    const agDriftRun = spawnSync(process.execPath, [stopGatePath, '--runtime', 'antigravity'], {
+      input: JSON.stringify({ cwd: tmp }),
+      encoding: 'utf8'
+    });
+    assert.equal(agDriftRun.status, 0);
+    const agPayload = JSON.parse(agDriftRun.stdout);
+    assert.equal(agPayload.decision, 'continue');
+    assert.ok(agPayload.reason.includes('[OKF Stop Gate]'));
+
+    // Restore clean tree for transcript checks
+    execFileSync('git', ['checkout', '--', 'services/gateway.js'], { cwd: tmp, stdio: 'ignore' });
+
+    const writeRecords = (name, records) => {
+      const p = path.join(tmp, name);
+      fs.writeFileSync(p, records.map(r => JSON.stringify(r)).join('\n') + '\n', 'utf8');
+      return p;
+    };
+
+    // 4. Backgrounded Claude and Antigravity commands are skipped
+    const bgClaude = writeRecords('bg-claude.jsonl', [
+      { type: 'user', message: { content: 'Restart the gateway when quiet' } },
+      {
+        type: 'assistant',
+        message: {
+          content: [{
+            type: 'tool_use',
+            name: 'Bash',
+            input: { command: 'systemctl restart gateway && journalctl -u gateway', run_in_background: true }
+          }]
+        }
+      }
+    ]);
+    const bgClaudeRes = stopGate.inspectCurrentTurnForUnmaintainedOps(bgClaude);
+    assert.equal(bgClaudeRes.shouldNudge, false);
+    assert.equal(bgClaudeRes.hasRemoteOrOpsCommand, false);
+    assert.equal(bgClaudeRes.readonlyOpsCalls, 0);
+    assert.equal(bgClaudeRes.nonOkfShellCalls, 0);
+
+    const bgAg = writeRecords('bg-ag.jsonl', [
+      { type: 'USER_INPUT', content: '<USER_REQUEST>Restart gateway daemon</USER_REQUEST>' },
+      {
+        type: 'PLANNER_RESPONSE',
+        tool_calls: [{ name: 'run_command', args: { CommandLine: 'systemctl restart gateway', IsDaemon: true } }]
+      }
+    ]);
+    assert.equal(stopGate.inspectCurrentTurnForUnmaintainedOps(bgAg).shouldNudge, false);
+
+    // 5. Single read-only inspection calls do not nudge
+    const roJournal = writeRecords('ro-journal.jsonl', [
+      { type: 'user', message: { content: 'Check recent logs' } },
+      {
+        type: 'assistant',
+        message: {
+          content: [{
+            type: 'tool_use',
+            name: 'Bash',
+            input: { command: 'cat > check.sh <<\'E\'\njournalctl -u gateway --since "5 min ago"\nE\npython runner.py check.sh' }
+          }]
+        }
+      }
+    ]);
+    const roJournalRes = stopGate.inspectCurrentTurnForUnmaintainedOps(roJournal);
+    assert.equal(roJournalRes.hasRemoteOrOpsCommand, false);
+    assert.equal(roJournalRes.readonlyOpsCalls, 1);
+    assert.equal(roJournalRes.shouldNudge, false);
+
+    const roSystemctl = writeRecords('ro-systemctl.jsonl', [
+      { type: 'user', message: { content: 'Check service status' } },
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'systemctl --no-pager status gateway' } }] }
+      }
+    ]);
+    const roSystemctlRes = stopGate.inspectCurrentTurnForUnmaintainedOps(roSystemctl);
+    assert.equal(roSystemctlRes.hasRemoteOrOpsCommand, false);
+    assert.equal(roSystemctlRes.readonlyOpsCalls, 1);
+    assert.equal(roSystemctlRes.shouldNudge, false);
+
+    const roDocker = writeRecords('ro-docker.jsonl', [
+      { type: 'user', message: { content: 'Tail container logs' } },
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'docker logs gateway --tail 50' } }] }
+      }
+    ]);
+    const roDockerRes = stopGate.inspectCurrentTurnForUnmaintainedOps(roDocker);
+    assert.equal(roDockerRes.hasRemoteOrOpsCommand, false);
+    assert.equal(roDockerRes.readonlyOpsCalls, 1);
+    assert.equal(roDockerRes.shouldNudge, false);
+
+    // 6. Two read-only inspection calls in one turn DO nudge
+    const roTwoCalls = writeRecords('ro-two.jsonl', [
+      { type: 'user', message: { content: 'Investigate gateway logs and status' } },
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', name: 'Bash', input: { command: 'journalctl -u gateway --since "5 min ago"' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'systemctl status gateway' } }
+          ]
+        }
+      }
+    ]);
+    const roTwoRes = stopGate.inspectCurrentTurnForUnmaintainedOps(roTwoCalls);
+    assert.equal(roTwoRes.hasRemoteOrOpsCommand, false);
+    assert.equal(roTwoRes.readonlyOpsCalls, 2);
+    assert.equal(roTwoRes.shouldNudge, true);
+
+    // 7. Mixed read-only + mutating command in heredoc and docker exec DO nudge immediately
+    const mixedHeredoc = writeRecords('mixed-heredoc.jsonl', [
+      { type: 'user', message: { content: 'Restart gateway' } },
+      {
+        type: 'assistant',
+        message: {
+          content: [{
+            type: 'tool_use',
+            name: 'Bash',
+            input: { command: 'cat > rs.sh <<\'E\'\nP=$(systemctl show -p MainPID --value gateway)\nsystemctl restart gateway\nE\npython runner.py rs.sh' }
+          }]
+        }
+      }
+    ]);
+    const mixedHeredocRes = stopGate.inspectCurrentTurnForUnmaintainedOps(mixedHeredoc);
+    assert.equal(mixedHeredocRes.hasRemoteOrOpsCommand, true);
+    assert.equal(mixedHeredocRes.shouldNudge, true);
+
+    const dockerExec = writeRecords('docker-exec.jsonl', [
+      { type: 'user', message: { content: 'Shell into gateway container' } },
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'docker exec gateway sh' } }] }
+      }
+    ]);
+    const dockerExecRes = stopGate.inspectCurrentTurnForUnmaintainedOps(dockerExec);
+    assert.equal(dockerExecRes.hasRemoteOrOpsCommand, true);
+    assert.equal(dockerExecRes.shouldNudge, true);
+
+    // 8. Chained lint + read-only ops command is not exempted as a simple OKF command
+    const chainedOkfReadonly = writeRecords('chained-okf-ro.jsonl', [
+      { type: 'user', message: { content: 'Lint and check logs' } },
+      {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'node okf-lint/scripts/lint.js && journalctl -u gateway' } }] }
+      }
+    ]);
+    const chainedRes = stopGate.inspectCurrentTurnForUnmaintainedOps(chainedOkfReadonly);
+    assert.equal(chainedRes.hasRemoteOrOpsCommand, false);
+    assert.equal(chainedRes.readonlyOpsCalls, 1);
+    assert.equal(chainedRes.nonOkfShellCalls, 1);
+    assert.equal(chainedRes.shouldNudge, false);
+  } finally {
+    cleanupDir(tmp);
+  }
+});
+
 test('okf-maintain --bootstrap scaffolds bundle, syncs steering, auto-detects hooks, and skips user-global hooks', () => {
   const tmp1 = createTempDir('okf-bootstrap-1-');
   const tmp2 = createTempDir('okf-bootstrap-2-');
