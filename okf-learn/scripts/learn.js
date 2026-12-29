@@ -305,7 +305,7 @@ function evaluateSkillsPerformance(options = {}) {
     const substantiveCandidates = candidates.filter(c => c.isSubstantive);
     const pool = substantiveCandidates.length > 0 ? substantiveCandidates : candidates;
     for (const cand of pool.slice(0, options.recentLimit)) {
-      const { conversation: cSummary } = analyzeSingleTranscript(cand.tPath, cand.id, { resetAtMs });
+      const { conversation: cSummary, userCorrections: cCorrections } = analyzeSingleTranscript(cand.tPath, cand.id, { resetAtMs });
       recentSessions.push({
         conversationId: cand.id,
         transcriptFormat: cSummary.transcriptFormat,
@@ -316,6 +316,8 @@ function evaluateSkillsPerformance(options = {}) {
         queryMisses: cSummary.friction.queryMisses.length,
         contextBloat: cSummary.friction.contextBloat.length,
         truncatedQueries: cSummary.friction.truncatedQueries.length,
+        stopGateBlocks: cSummary.friction.stopGateBlocks.length,
+        userCorrections: cCorrections.length,
         toolErrors: cSummary.friction.toolErrors.total
       });
     }
@@ -420,6 +422,19 @@ function evaluateSkillsPerformance(options = {}) {
       priority: 'MED',
       category: 'performance',
       message: 'OKF CLI command exceeded wait threshold or backgrounded. Ensure git commit batching is active or increase WaitMsBeforeAsync.'
+    });
+  }
+  if (conversation.friction.stopGateBlocks.length > 0) {
+    const counts = {};
+    for (const b of conversation.friction.stopGateBlocks) {
+      const k = b.kind || 'other';
+      counts[k] = (counts[k] || 0) + 1;
+    }
+    const breakdown = Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ');
+    recommendations.push({
+      priority: 'MED',
+      category: 'stop-gate',
+      message: `Detected ${conversation.friction.stopGateBlocks.length} [OKF Stop Gate] block(s) (${breakdown}). Review whether they reflect real drift/ops gaps or false-positive hook triggers.`
     });
   }
   if (telemetry.driftGuardBlocks.length >= 3) {
@@ -842,6 +857,16 @@ function main() {
     console.log(`  - Context bloat (>40KB):        ${c.friction.contextBloat.length}${c.friction.contextBloat.length ? ` (${c.friction.contextBloat.map(b => `step ${b.step}: ${Math.round(b.bytes / 1024)}KB`).join(', ')})` : ''}`);
     console.log(`  - Truncated queries (>9.5KB):   ${c.friction.truncatedQueries.length}${c.friction.truncatedQueries.length ? ` (${c.friction.truncatedQueries.map(b => `step ${b.step}: ${Math.round(b.bytes / 1024)}KB`).join(', ')})` : ''}`);
     console.log(`  - Backgrounded slow commands:   ${c.friction.slowCommands.length}`);
+    let stopGateDetail = '';
+    if (c.friction.stopGateBlocks.length > 0) {
+      const sgCounts = {};
+      for (const b of c.friction.stopGateBlocks) {
+        const k = b.kind || 'other';
+        sgCounts[k] = (sgCounts[k] || 0) + 1;
+      }
+      stopGateDetail = ` (${Object.entries(sgCounts).map(([k, v]) => `${v} ${k}`).join(', ')})`;
+    }
+    console.log(`  - Stop Gate blocks:             ${c.friction.stopGateBlocks.length}${stopGateDetail}`);
     console.log(`  - Tool errors:                  ${c.friction.toolErrors.total} (edit_file target-not-found: ${c.friction.toolErrors.editFileTargetNotFound})`);
     console.log('----------------------------------------------------------');
     console.log('Qualitative Learning Signals:');
@@ -854,7 +879,10 @@ function main() {
     console.log('----------------------------------------------------------');
     console.log(`Recent Substantive Sessions (${report.recentSessions.length}):`);
     for (const rs of report.recentSessions) {
-      console.log(`  - ${rs.conversationId} | ${rs.stepCount} steps | gates: ${rs.scorePercent}% | misses: ${rs.queryMisses} | bloat: ${rs.contextBloat} | errors: ${rs.toolErrors}${rs.inferredWorkspace ? ` | ${rs.inferredWorkspace}` : ''}`);
+      const extraSignals = (rs.stopGateBlocks > 0 || rs.userCorrections > 0)
+        ? ` | stop-gate: ${rs.stopGateBlocks} | corrections: ${rs.userCorrections}`
+        : '';
+      console.log(`  - ${rs.conversationId} | ${rs.stepCount} steps | gates: ${rs.scorePercent}% | misses: ${rs.queryMisses} | bloat: ${rs.contextBloat} | errors: ${rs.toolErrors}${extraSignals}${rs.inferredWorkspace ? ` | ${rs.inferredWorkspace}` : ''}`);
     }
   }
   if (report.skillLearningsQueue && report.skillLearningsQueue.length > 0) {
