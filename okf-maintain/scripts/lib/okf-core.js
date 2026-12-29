@@ -362,6 +362,12 @@ function debugLog(scope, err) {
   process.stderr.write(`[okf-debug:${scope}] ${detail}\n`);
 }
 
+function getFlagValue(args = [], flag, defaultValue = null) {
+  if (!Array.isArray(args)) return defaultValue;
+  const idx = args.indexOf(flag);
+  return (idx !== -1 && args[idx + 1] !== undefined) ? args[idx + 1] : defaultValue;
+}
+
 function recordTelemetry(entry, args = []) {
   const telPath = resolveTelemetryPath(args);
   const archivePath = resolveTelemetryArchivePath(args);
@@ -1324,6 +1330,7 @@ function resolveWorkspaceAndBundle(args = [], options = {}) {
 module.exports = {
   parseFrontmatter,
   debugLog,
+  getFlagValue,
   resolveWorkspaceAndBundle,
   detectRuntimeMetadata,
   resolveTelemetryPath,

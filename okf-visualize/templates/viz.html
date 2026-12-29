@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src https://cdn.jsdelivr.net 'sha256-__VIZ_JS_SHA256__'; style-src 'unsafe-inline'; img-src 'self' data: https:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none';">
 <title>OKF Bundle Viewer</title>
 <script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.1/dist/cytoscape.min.js" integrity="sha384-J7Q85oZE4GJ/e7+n2aOQsLXfDwwfnA8S2nZAL5BpFsfpCF84zQD7LroZ/dMnLgex" crossorigin="anonymous"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js" integrity="sha384-NNQgBjjuhtXzPmmy4gurS5X7P4uTt1DThyevz4Ua0IVK5+kazYQI1W27JHjbbxQz" crossorigin="anonymous"></script>
@@ -56,12 +57,7 @@
   </section>
 </main>
 
-<script>
-window.BUNDLE_NAME = __BUNDLE_NAME__;
-window.BUNDLE = __BUNDLE_DATA__;
-</script>
-<script>
-/*__VIZ_JS__*/
-</script>
+<script id="okf-bundle-payload" type="application/json">__BUNDLE_PAYLOAD__</script>
+<script>/*__VIZ_JS__*/</script>
 </body>
 </html>

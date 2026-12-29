@@ -1,6 +1,62 @@
 (function () {
-  const bundle = window.BUNDLE;
-  const bundleName = window.BUNDLE_NAME;
+  function isSafeHref(rawUrl) {
+    if (typeof rawUrl !== "string") return false;
+    const compact = rawUrl.replace(/[\u0000-\u001f\u007f\s]+/g, "").toLowerCase();
+    if (!compact) return false;
+    return !/^(?:javascript|vbscript|data):/i.test(compact);
+  }
+
+  function sanitizeRenderedHtml(rawHtml, doc) {
+    const targetDoc = doc || (typeof document !== "undefined" ? document : null);
+    if (!targetDoc || typeof targetDoc.createElement !== "function") {
+      return String(rawHtml || "");
+    }
+    const tpl = targetDoc.createElement("template");
+    tpl.innerHTML = rawHtml;
+    const blockedTags = new Set(["script", "iframe", "object", "embed", "link", "meta", "base", "form", "style", "svg", "math"]);
+    const nodes = Array.from(tpl.content.querySelectorAll("*"));
+    for (const el of nodes) {
+      if (blockedTags.has(el.tagName.toLowerCase())) {
+        el.remove();
+        continue;
+      }
+      for (const attr of Array.from(el.attributes)) {
+        const name = attr.name.toLowerCase();
+        if (name.startsWith("on") || name === "srcdoc") {
+          el.removeAttribute(attr.name);
+        } else if ((name === "href" || name === "src" || name === "xlink:href") && !isSafeHref(attr.value)) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    }
+    return tpl.innerHTML;
+  }
+
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { isSafeHref, sanitizeRenderedHtml };
+  }
+  if (typeof document === "undefined" || typeof cytoscape === "undefined") {
+    return;
+  }
+
+  function loadBundlePayload() {
+    const el = document.getElementById("okf-bundle-payload");
+    if (el && el.textContent) {
+      try {
+        const parsed = JSON.parse(el.textContent);
+        if (parsed && typeof parsed === "object") {
+          return { bundle: parsed.bundle, bundleName: parsed.bundleName };
+        }
+      } catch (e) {}
+    }
+    return {
+      bundle: typeof window !== "undefined" ? window.BUNDLE : null,
+      bundleName: typeof window !== "undefined" ? window.BUNDLE_NAME : ""
+    };
+  }
+
+  const { bundle, bundleName } = loadBundlePayload();
+  if (!bundle) return;
   document.title = `${bundleName} — OKF Viewer`;
   document.getElementById("bundle-name").textContent = bundleName;
 
@@ -129,13 +185,6 @@
     });
   });
 
-  function isSafeHref(rawUrl) {
-    if (typeof rawUrl !== "string") return false;
-    const compact = rawUrl.replace(/[\u0000-\u001f\u007f\s]+/g, "").toLowerCase();
-    if (!compact) return false;
-    return !/^(?:javascript|vbscript|data):/i.test(compact);
-  }
-
   function createSafeLink(href, label) {
     if (!isSafeHref(href)) {
       const span = document.createElement("span");
@@ -149,28 +198,6 @@
     a.rel = "noopener";
     a.className = "external";
     return a;
-  }
-
-  function sanitizeRenderedHtml(rawHtml) {
-    const tpl = document.createElement("template");
-    tpl.innerHTML = rawHtml;
-    const blockedTags = new Set(["script", "iframe", "object", "embed", "link", "meta", "base", "form", "style", "svg", "math"]);
-    const nodes = Array.from(tpl.content.querySelectorAll("*"));
-    for (const el of nodes) {
-      if (blockedTags.has(el.tagName.toLowerCase())) {
-        el.remove();
-        continue;
-      }
-      for (const attr of Array.from(el.attributes)) {
-        const name = attr.name.toLowerCase();
-        if (name.startsWith("on") || name === "srcdoc") {
-          el.removeAttribute(attr.name);
-        } else if ((name === "href" || name === "src" || name === "xlink:href") && !isSafeHref(attr.value)) {
-          el.removeAttribute(attr.name);
-        }
-      }
-    }
-    return tpl.innerHTML;
   }
 
   function clearSelection() {
@@ -381,7 +408,7 @@
         const target = href.slice(1, -3);
         if (nodeIndex[target]) {
           a.className = "internal";
-          a.setAttribute("href", "javascript:void(0)");
+          a.setAttribute("href", "#");
           a.addEventListener("click", (e) => {
             e.preventDefault();
             showDetail(target);

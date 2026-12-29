@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 
@@ -308,11 +309,13 @@ function main() {
   const js = fs.readFileSync(jsPath, 'utf8');
   const name = path.basename(bundleRoot);
 
+  const vizJsSha256 = crypto.createHash('sha256').update(js, 'utf8').digest('base64');
+
   const html = template
+    .replace('__VIZ_JS_SHA256__', () => vizJsSha256)
     .replace('/*__VIZ_CSS__*/', () => css)
     .replace('/*__VIZ_JS__*/', () => js)
-    .replace('__BUNDLE_NAME__', () => serializeForInlineScript(name))
-    .replace('__BUNDLE_DATA__', () => serializeForInlineScript(graph));
+    .replace('__BUNDLE_PAYLOAD__', () => serializeForInlineScript({ bundleName: name, bundle: graph }));
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, html, 'utf8');

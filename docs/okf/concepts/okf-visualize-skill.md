@@ -6,7 +6,7 @@ resource: okf-visualize/SKILL.md
 tags: [visualization, graph, network]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-29T21:46:37.992Z
+  at: 2026-12-29T22:16:07.615Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -22,7 +22,7 @@ The `okf-visualize` skill parses the active concepts in the OKF bundle, extracts
 
 # Architecture & Script
 - **Script**: Located at [visualize.js](/okf-visualize/scripts/visualize.js), importing `parseFrontmatter` from its standalone synced `okf-visualize/scripts/lib/okf-core.js`, and exporting `serializeForInlineScript` to escape `<`, `>`, `&`, and Unicode line separators (`\u2028`, `\u2029`) in embedded bundle JSON.
-- **Templates & Client Hardening**: Located under [templates/viz.html](/okf-visualize/templates/viz.html) (with SHA-384 Subresource Integrity `integrity` + `crossorigin="anonymous"` on Cytoscape.js and Marked.js CDN scripts) and [static/viz.js](/okf-visualize/static/viz.js) (enforcing `isSafeHref` scheme checks and `sanitizeRenderedHtml` on rendered Markdown bodies).
+- **Templates & Client Hardening**: Located under [templates/viz.html](/okf-visualize/templates/viz.html) (embedding bundle data in `<script id="okf-bundle-payload" type="application/json">`, SHA-384 Subresource Integrity `integrity` + `crossorigin="anonymous"` on Cytoscape.js and Marked.js CDN scripts, and a strict `<meta http-equiv="Content-Security-Policy">` pinning `script-src` to `https://cdn.jsdelivr.net` + the computed SHA-256 hash of `viz.js`) and [static/viz.js](/okf-visualize/static/viz.js) (enforcing `isSafeHref` scheme checks and `sanitizeRenderedHtml` on rendered Markdown bodies).
 - **Workflow**:
   1. Walks the bundle directory (skipping `index.md`, `log.md`, and `archive/`) to read active concepts.
   2. Extracts YAML frontmatter (including OKF v0.2 `generated`, `verified`, `sources` strings & objects, `usage_window`, and `Attested Computation` fields `runtime`, `parameters`, `computation`, `executor`, `attester`) and internal links across Markdown body, `sources`, `computation`, `executor.resource`, and `attester.resource`.

@@ -22,6 +22,7 @@ const {
 
 const {
   parseFrontmatter,
+  debugLog,
   resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore,
   detectRuntimeMetadata,
   resolveTelemetryPath,
@@ -85,7 +86,9 @@ function scanConcepts(dir, bundleRoot, workspaceRoot, matches = []) {
             body: body
           });
         }
-      } catch (e) {}
+      } catch (e) {
+        debugLog('query-scanConcepts', e);
+      }
     }
   }
   return matches;

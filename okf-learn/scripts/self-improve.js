@@ -7,6 +7,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const learnMod = require('./learn.js');
+const { getFlagValue } = require('./lib/okf-core.js');
 const {
   resolveWarehouseDir,
   indexCorpus,
@@ -55,11 +56,6 @@ Options:
   --json                    Emit structured JSON output.
   -h, --help                Show this help message and exit.
 `);
-}
-
-function getFlagValue(args, flag) {
-  const idx = args.indexOf(flag);
-  return (idx !== -1 && args[idx + 1] !== undefined) ? args[idx + 1] : null;
 }
 
 function runEvalSubprocess(repoRoot = REPO_ROOT) {

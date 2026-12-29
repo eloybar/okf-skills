@@ -1622,12 +1622,23 @@ test('okf-visualize escapes inline script payloads and embeds sanitization guard
     });
 
     const html = fs.readFileSync(outHtml, 'utf8');
-    const marker = 'window.BUNDLE = ';
+    const marker = '<script id="okf-bundle-payload" type="application/json">';
     const idx = html.indexOf(marker);
-    assert.ok(idx !== -1, 'viz.html must embed window.BUNDLE');
-    const scriptTail = html.slice(idx, html.indexOf('</script>', idx));
-    assert.ok(!scriptTail.includes('alert(1)</script>'), 'raw </script> must not appear inside window.BUNDLE script block');
-    assert.ok(scriptTail.includes('\\u003c/script\\u003e'), 'embedded JSON must escape </script>');
+    assert.ok(idx !== -1, 'viz.html must embed non-executable okf-bundle-payload JSON script');
+    const jsonStart = idx + marker.length;
+    const jsonEnd = html.indexOf('</script>', jsonStart);
+    const payloadText = html.slice(jsonStart, jsonEnd);
+    assert.ok(!payloadText.includes('alert(1)</script>'), 'raw </script> must not appear inside okf-bundle-payload');
+    assert.ok(payloadText.includes('\\u003c/script\\u003e'), 'embedded JSON must escape </script>');
+    const parsedPayload = JSON.parse(payloadText);
+    assert.ok(parsedPayload.bundle && Array.isArray(parsedPayload.bundle.nodes), 'okf-bundle-payload must parse cleanly as JSON');
+
+    const cspMatch = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/);
+    assert.ok(cspMatch, 'viz.html must include a Content-Security-Policy meta tag');
+    assert.ok(!cspMatch[1].includes("script-src 'unsafe-inline'") && !cspMatch[1].includes("'unsafe-inline' https"), 'CSP script-src must not allow unsafe-inline');
+    const vizJsText = fs.readFileSync(path.join(REPO_ROOT, 'okf-visualize', 'static', 'viz.js'), 'utf8');
+    const expectedSha256 = crypto.createHash('sha256').update(vizJsText, 'utf8').digest('base64');
+    assert.ok(cspMatch[1].includes(`'sha256-${expectedSha256}'`), 'CSP script-src must include exact SHA-256 hash of viz.js');
     assert.ok(html.includes('function sanitizeRenderedHtml('), 'viz.html must embed sanitizeRenderedHtml');
     assert.ok(html.includes('function isSafeHref('), 'viz.html must embed isSafeHref');
   } finally {
