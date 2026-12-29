@@ -458,6 +458,59 @@ assert.strictEqual(parsedLog.length, 2, 'parseLogSections must extract dated log
 assert.strictEqual(parsedLog[0].date, '2026-10-15', 'parseLogSections must return newest date first');
 assert.ok(parsedLog[0].entries[0].includes('continued detail'), 'parseLogSections must preserve indented continuation lines');
 
+// Verify shared resolveWorkspaceAndBundle across flag/positional modes
+const osMod = require('os');
+const tmpResolveRoot = fsMod.mkdtempSync(path.join(osMod.tmpdir(), 'okf-resolve-test-'));
+try {
+  const pkgDocsBundle = path.join(tmpResolveRoot, 'subpkg', 'docs', 'okf');
+  const pkgRootBundle = path.join(tmpResolveRoot, 'legacy', 'okf');
+  fsMod.mkdirSync(pkgDocsBundle, { recursive: true });
+  fsMod.mkdirSync(pkgRootBundle, { recursive: true });
+  fsMod.writeFileSync(path.join(pkgDocsBundle, 'index.md'), '---\nokf_version: 0.2\n---\n', 'utf8');
+  fsMod.writeFileSync(path.join(pkgRootBundle, 'index.md'), '---\nokf_version: 0.2\n---\n', 'utf8');
+
+  const rSub = okfCore.resolveWorkspaceAndBundle(['subpkg'], { cwd: tmpResolveRoot });
+  assert.strictEqual(rSub.bundleRoot, pkgDocsBundle);
+  assert.strictEqual(rSub.workspaceRoot, path.join(tmpResolveRoot, 'subpkg'));
+
+  const rDir = okfCore.resolveWorkspaceAndBundle(['--dir', pkgRootBundle], {
+    cwd: tmpResolveRoot,
+    flags: ['--bundle', '--dir'],
+    allowPositional: false
+  });
+  assert.strictEqual(rDir.bundleRoot, pkgRootBundle);
+  assert.strictEqual(rDir.workspaceRoot, path.join(tmpResolveRoot, 'legacy'));
+
+  const rDisabledPos = okfCore.resolveWorkspaceAndBundle(['--verify', 'concepts/svc.md'], {
+    cwd: tmpResolveRoot,
+    positionalDisabledFlags: ['--verify']
+  });
+  assert.strictEqual(rDisabledPos.workspaceRoot, tmpResolveRoot);
+
+  const rFlagSkip = okfCore.resolveWorkspaceAndBundle(['--telemetry', 'tel.jsonl', 'legacy'], {
+    cwd: tmpResolveRoot,
+    valueFlags: ['--bundle', '--telemetry']
+  });
+  assert.strictEqual(rFlagSkip.bundleRoot, pkgRootBundle);
+} finally {
+  fsMod.rmSync(tmpResolveRoot, { recursive: true, force: true });
+}
+
+// Verify okf-visualize inline script escaping and SRI attributes
+const vizMod = require('../okf-visualize/scripts/visualize.js');
+const escapedPayload = vizMod.serializeForInlineScript({
+  body: '</script><script>alert(1)</script><!--x-->\u2028\u2029&'
+});
+assert.ok(!escapedPayload.includes('</script>'), 'serializeForInlineScript must escape </script>');
+assert.ok(!escapedPayload.includes('<!--'), 'serializeForInlineScript must escape <!--');
+assert.ok(escapedPayload.includes('\\u003c/script\\u003e'), 'serializeForInlineScript must encode < and >');
+assert.ok(escapedPayload.includes('\\u0026'), 'serializeForInlineScript must encode &');
+assert.ok(escapedPayload.includes('\\u2028') && escapedPayload.includes('\\u2029'), 'serializeForInlineScript must escape JS line separators');
+
+const vizHtmlTpl = fsMod.readFileSync(path.resolve(__dirname, '..', 'okf-visualize', 'templates', 'viz.html'), 'utf8');
+assert.ok(vizHtmlTpl.includes('integrity="sha384-'), 'viz.html CDN script tags must carry SRI integrity hashes');
+assert.ok(vizHtmlTpl.includes('crossorigin="anonymous"'), 'viz.html CDN script tags must set crossorigin="anonymous"');
+
 console.log('✓ install.sh, hook templates (LF + JSON), shared-core/version sync, and BM25/stemming/aliases verified.');
 
 console.log('\n======================================');

@@ -22,6 +22,7 @@ const {
 
 const {
   parseFrontmatter,
+  resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore,
   detectRuntimeMetadata,
   resolveTelemetryPath,
   resolveTelemetryArchivePath,
@@ -91,33 +92,10 @@ function scanConcepts(dir, bundleRoot, workspaceRoot, matches = []) {
 }
 
 function resolveWorkspaceAndBundle(args) {
-  const cwd = process.cwd();
-  const bundleIdx = args.indexOf('--bundle');
-  const dirIdx = args.indexOf('--dir');
-  const optIdx = bundleIdx !== -1 ? bundleIdx : dirIdx;
-  if (optIdx !== -1 && args[optIdx + 1]) {
-    const candidate = path.resolve(cwd, args[optIdx + 1]);
-    let bundleRoot = candidate;
-    if (!fs.existsSync(path.join(candidate, 'index.md')) && fs.existsSync(path.join(candidate, 'docs', 'okf'))) {
-      bundleRoot = path.join(candidate, 'docs', 'okf');
-    } else if (!fs.existsSync(path.join(candidate, 'index.md')) && fs.existsSync(path.join(candidate, 'okf'))) {
-      bundleRoot = path.join(candidate, 'okf');
-    }
-    if (fs.existsSync(bundleRoot)) {
-      const parentDir = path.dirname(bundleRoot);
-      const derivedRoot = path.basename(parentDir).toLowerCase() === 'docs'
-        ? path.dirname(parentDir)
-        : parentDir;
-      return { workspaceRoot: derivedRoot, bundleRoot };
-    }
-    return { workspaceRoot: cwd, bundleRoot };
-  }
-
-  let bundleRoot = path.join(cwd, 'docs', 'okf');
-  if (!fs.existsSync(bundleRoot)) {
-    bundleRoot = path.join(cwd, 'okf');
-  }
-  return { workspaceRoot: cwd, bundleRoot };
+  return resolveWorkspaceAndBundleCore(args, {
+    flags: ['--bundle', '--dir'],
+    allowPositional: false
+  });
 }
 
 const ROOT_HYGIENE_FILES = new Set([

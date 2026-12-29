@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { debugLog } = require('./okf-core.js');
 
 const WAREHOUSE_ANALYZER_VERSION = '1.0.4';
 
@@ -39,6 +40,7 @@ function atomicWriteJson(filePath, data) {
     fs.writeFileSync(tmpPath, serialized, 'utf8');
     fs.renameSync(tmpPath, filePath);
   } catch (e) {
+    debugLog('atomicWriteJson', e);
     try {
       if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
     } catch (cleanupErr) {}
@@ -61,7 +63,9 @@ function loadCorpusIndex(warehouseDir) {
     if (parsed && typeof parsed === 'object' && parsed.entries && typeof parsed.entries === 'object') {
       return parsed;
     }
-  } catch (e) {}
+  } catch (e) {
+    debugLog('loadCorpusIndex', e);
+  }
   return {
     schemaVersion: 1,
     analyzerVersion: WAREHOUSE_ANALYZER_VERSION,
@@ -96,6 +100,7 @@ function loadTelemetryArchive(archivePath) {
       try {
         ev = JSON.parse(line);
       } catch (e) {
+        debugLog('loadTelemetryArchive-line', e);
         continue;
       }
       if (!ev || typeof ev !== 'object') continue;
@@ -108,7 +113,9 @@ function loadTelemetryArchive(archivePath) {
         byConversationId.get(cid).push(ev);
       }
     }
-  } catch (e) {}
+  } catch (e) {
+    debugLog('loadTelemetryArchive', e);
+  }
   return { events, byConversationId };
 }
 

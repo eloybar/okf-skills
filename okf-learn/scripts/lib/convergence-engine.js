@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const { debugLog } = require('./okf-core.js');
 const {
   atomicWriteJson,
   bootstrapMeanCI,
@@ -59,7 +60,9 @@ function loadConvergenceState(warehouseDir) {
     if (parsed && typeof parsed === 'object') {
       return { ...createInitialState(), ...parsed };
     }
-  } catch (e) {}
+  } catch (e) {
+    debugLog('loadConvergenceState', e);
+  }
   return createInitialState();
 }
 
@@ -83,9 +86,13 @@ function loadExperiments(warehouseDir) {
       if (!line.trim()) continue;
       try {
         list.push(JSON.parse(line));
-      } catch (e) {}
+      } catch (e) {
+        debugLog('loadExperiments-line', e);
+      }
     }
-  } catch (e) {}
+  } catch (e) {
+    debugLog('loadExperiments', e);
+  }
   return list;
 }
 

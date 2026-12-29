@@ -4,6 +4,7 @@ const path = require('path');
 
 const {
   parseFrontmatter,
+  resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore,
   detectRuntimeMetadata,
   resolveTelemetryPath,
   resolveTelemetryArchivePath,
@@ -64,25 +65,7 @@ function recordSkillLearning({ workspaceRoot, skill, category, message }, args =
 }
 
 function resolveWorkspaceAndBundle(args) {
-  const cwd = process.cwd();
-  const bundleIdx = args.indexOf('--bundle');
-  if (bundleIdx !== -1 && args[bundleIdx + 1]) {
-    const bundleRoot = path.resolve(cwd, args[bundleIdx + 1]);
-    if (fs.existsSync(bundleRoot)) {
-      const parentDir = path.dirname(bundleRoot);
-      const derivedRoot = path.basename(parentDir).toLowerCase() === 'docs'
-        ? path.dirname(parentDir)
-        : parentDir;
-      return { workspaceRoot: derivedRoot, bundleRoot };
-    }
-    return { workspaceRoot: cwd, bundleRoot };
-  }
-
-  let bundleRoot = path.join(cwd, 'docs', 'okf');
-  if (!fs.existsSync(bundleRoot)) {
-    bundleRoot = path.join(cwd, 'okf');
-  }
-  return { workspaceRoot: cwd, bundleRoot };
+  return resolveWorkspaceAndBundleCore(args, { allowPositional: false });
 }
 
 const { isPureOkfShellCommand } = require('./lib/shell-classifier.js');

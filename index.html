@@ -1670,6 +1670,7 @@ const {
 
 const {
   parseFrontmatter,
+  resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore,
   detectRuntimeMetadata,
   resolveTelemetryPath,
   resolveTelemetryArchivePath,
@@ -1739,33 +1740,10 @@ function scanConcepts(dir, bundleRoot, workspaceRoot, matches = []) {
 }
 
 function resolveWorkspaceAndBundle(args) {
-  const cwd = process.cwd();
-  const bundleIdx = args.indexOf('--bundle');
-  const dirIdx = args.indexOf('--dir');
-  const optIdx = bundleIdx !== -1 ? bundleIdx : dirIdx;
-  if (optIdx !== -1 &amp;&amp; args[optIdx + 1]) {
-    const candidate = path.resolve(cwd, args[optIdx + 1]);
-    let bundleRoot = candidate;
-    if (!fs.existsSync(path.join(candidate, 'index.md')) &amp;&amp; fs.existsSync(path.join(candidate, 'docs', 'okf'))) {
-      bundleRoot = path.join(candidate, 'docs', 'okf');
-    } else if (!fs.existsSync(path.join(candidate, 'index.md')) &amp;&amp; fs.existsSync(path.join(candidate, 'okf'))) {
-      bundleRoot = path.join(candidate, 'okf');
-    }
-    if (fs.existsSync(bundleRoot)) {
-      const parentDir = path.dirname(bundleRoot);
-      const derivedRoot = path.basename(parentDir).toLowerCase() === 'docs'
-        ? path.dirname(parentDir)
-        : parentDir;
-      return { workspaceRoot: derivedRoot, bundleRoot };
-    }
-    return { workspaceRoot: cwd, bundleRoot };
-  }
-
-  let bundleRoot = path.join(cwd, 'docs', 'okf');
-  if (!fs.existsSync(bundleRoot)) {
-    bundleRoot = path.join(cwd, 'okf');
-  }
-  return { workspaceRoot: cwd, bundleRoot };
+  return resolveWorkspaceAndBundleCore(args, {
+    flags: ['--bundle', '--dir'],
+    allowPositional: false
+  });
 }
 
 const ROOT_HYGIENE_FILES = new Set([
@@ -3202,8 +3180,8 @@ function main() {
   const html = template
     .replace('/*__VIZ_CSS__*/', () =&gt; css)
     .replace('/*__VIZ_JS__*/', () =&gt; js)
-    .replace('__BUNDLE_NAME__', () =&gt; JSON.stringify(name))
-    .replace('__BUNDLE_DATA__', () =&gt; JSON.stringify(graph));
+    .replace('__BUNDLE_NAME__', () =&gt; serializeForInlineScript(name))
+    .replace('__BUNDLE_DATA__', () =&gt; serializeForInlineScript(graph));
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, html, 'utf8');
@@ -3221,10 +3199,20 @@ if (require.main === module) {
   main();
 }
 
+function serializeForInlineScript(value) {
+  return JSON.stringify(value)
+    .replace(/&lt;/g, '\\u003c')
+    .replace(/&gt;/g, '\\u003e')
+    .replace(/&amp;/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 module.exports = {
   parseFrontmatter: parseFrontmatterWithBody,
   extractLinks,
-  buildGraph
+  buildGraph,
+  serializeForInlineScript
 };
 </code></pre>
               </div>
@@ -3240,8 +3228,8 @@ module.exports = {
 &lt;head&gt;
 &lt;meta charset="utf-8"&gt;
 &lt;title&gt;OKF Bundle Viewer&lt;/title&gt;
-&lt;script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.1/dist/cytoscape.min.js"&gt;&lt;/script&gt;
-&lt;script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js"&gt;&lt;/script&gt;
+&lt;script src="https://cdn.jsdelivr.net/npm/cytoscape@3.28.1/dist/cytoscape.min.js" integrity="sha384-J7Q85oZE4GJ/e7+n2aOQsLXfDwwfnA8S2nZAL5BpFsfpCF84zQD7LroZ/dMnLgex" crossorigin="anonymous"&gt;&lt;/script&gt;
+&lt;script src="https://cdn.jsdelivr.net/npm/marked@12.0.0/marked.min.js" integrity="sha384-NNQgBjjuhtXzPmmy4gurS5X7P4uTt1DThyevz4Ua0IVK5+kazYQI1W27JHjbbxQz" crossorigin="anonymous"&gt;&lt;/script&gt;
 &lt;style&gt;
 /*__VIZ_CSS__*/
 &lt;/style&gt;
@@ -3442,6 +3430,50 @@ window.BUNDLE = __BUNDLE_DATA__;
     });
   });
 
+  function isSafeHref(rawUrl) {
+    if (typeof rawUrl !== "string") return false;
+    const compact = rawUrl.replace(/[\u0000-\u001f\u007f\s]+/g, "").toLowerCase();
+    if (!compact) return false;
+    return !/^(?:javascript|vbscript|data):/i.test(compact);
+  }
+
+  function createSafeLink(href, label) {
+    if (!isSafeHref(href)) {
+      const span = document.createElement("span");
+      span.textContent = label;
+      return span;
+    }
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = label;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.className = "external";
+    return a;
+  }
+
+  function sanitizeRenderedHtml(rawHtml) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = rawHtml;
+    const blockedTags = new Set(["script", "iframe", "object", "embed", "link", "meta", "base", "form", "style", "svg", "math"]);
+    const nodes = Array.from(tpl.content.querySelectorAll("*"));
+    for (const el of nodes) {
+      if (blockedTags.has(el.tagName.toLowerCase())) {
+        el.remove();
+        continue;
+      }
+      for (const attr of Array.from(el.attributes)) {
+        const name = attr.name.toLowerCase();
+        if (name.startsWith("on") || name === "srcdoc") {
+          el.removeAttribute(attr.name);
+        } else if ((name === "href" || name === "src" || name === "xlink:href") &amp;&amp; !isSafeHref(attr.value)) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    }
+    return tpl.innerHTML;
+  }
+
   function clearSelection() {
     cy.elements().unselect();
     document.getElementById("detail-empty").hidden = false;
@@ -3486,13 +3518,7 @@ window.BUNDLE = __BUNDLE_DATA__;
     const resourceEl = document.getElementById("detail-resource");
     resourceEl.innerHTML = "";
     if (data.resource) {
-      const a = document.createElement("a");
-      a.href = data.resource;
-      a.textContent = data.resource;
-      a.target = "_blank";
-      a.rel = "noopener";
-      a.className = "external";
-      resourceEl.appendChild(a);
+      resourceEl.appendChild(createSafeLink(data.resource, data.resource));
     } else {
       resourceEl.textContent = "—";
     }
@@ -3587,22 +3613,10 @@ window.BUNDLE = __BUNDLE_DATA__;
           const div = document.createElement("div");
           div.style.marginBottom = "4px";
           if (typeof src === "string") {
-            const a = document.createElement("a");
-            a.href = src;
-            a.textContent = src;
-            a.target = "_blank";
-            a.rel = "noopener";
-            a.className = "external";
-            div.appendChild(a);
+            div.appendChild(createSafeLink(src, src));
           } else {
             if (src.resource) {
-              const a = document.createElement("a");
-              a.href = src.resource;
-              a.textContent = src.title || src.id || src.resource;
-              a.target = "_blank";
-              a.rel = "noopener";
-              a.className = "external";
-              div.appendChild(a);
+              div.appendChild(createSafeLink(src.resource, src.title || src.id || src.resource));
             } else {
               div.textContent = src.title || src.id || "Unnamed source";
             }
@@ -3629,7 +3643,7 @@ window.BUNDLE = __BUNDLE_DATA__;
     }
 
     const body = bundle.bodies[conceptId] || "";
-    const html = marked.parse(body, { breaks: false, gfm: true });
+    const html = sanitizeRenderedHtml(marked.parse(body, { breaks: false, gfm: true }));
     const bodyEl = document.getElementById("detail-body");
     bodyEl.innerHTML = html;
     rewriteInternalLinks(bodyEl);
@@ -3675,6 +3689,10 @@ window.BUNDLE = __BUNDLE_DATA__;
           });
           return;
         }
+      }
+      if (!isSafeHref(href)) {
+        a.removeAttribute("href");
+        return;
       }
       a.className = "external";
       a.setAttribute("target", "_blank");

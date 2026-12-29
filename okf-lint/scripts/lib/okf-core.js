@@ -356,6 +356,12 @@ function resolveTelemetryArchivePath(args = []) {
   return path.join(path.dirname(telPath), 'warehouse', 'telemetry-archive.jsonl');
 }
 
+function debugLog(scope, err) {
+  if (process.env.OKF_DEBUG !== '1') return;
+  const detail = err && err.message ? err.message : String(err);
+  process.stderr.write(`[okf-debug:${scope}] ${detail}\n`);
+}
+
 function recordTelemetry(entry, args = []) {
   const telPath = resolveTelemetryPath(args);
   const archivePath = resolveTelemetryArchivePath(args);
@@ -375,14 +381,18 @@ function recordTelemetry(entry, args = []) {
       const dir = path.dirname(telPath);
       if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
       fs.appendFileSync(telPath, line, 'utf8');
-    } catch (e) {}
+    } catch (e) {
+      debugLog('telemetry-write', e);
+    }
   }
   if (archivePath && archivePath !== telPath) {
     try {
       const archDir = path.dirname(archivePath);
       if (!fs.existsSync(archDir)) fs.mkdirSync(archDir, { recursive: true });
       fs.appendFileSync(archivePath, line, 'utf8');
-    } catch (e) {}
+    } catch (e) {
+      debugLog('telemetry-archive-write', e);
+    }
   }
 }
 
@@ -1251,8 +1261,70 @@ function computeTrustTier(fm) {
   return hasHuman ? 'human-reviewed' : 'machine-confirmed';
 }
 
+/**
+ * Resolve { workspaceRoot, bundleRoot } from CLI flags, positional arguments, or default bundle paths.
+ */
+function resolveWorkspaceAndBundle(args = [], options = {}) {
+  const cwd = options.cwd ? path.resolve(options.cwd) : process.cwd();
+  const flags = Array.isArray(options.flags) && options.flags.length > 0 ? options.flags : ['--bundle'];
+  const allowPositional = options.allowPositional !== false;
+  const valueFlags = options.valueFlags instanceof Set
+    ? options.valueFlags
+    : new Set(Array.isArray(options.valueFlags) ? options.valueFlags : ['--bundle', '--telemetry']);
+  const positionalDisabledFlags = Array.isArray(options.positionalDisabledFlags) ? options.positionalDisabledFlags : [];
+
+  let rawBundleArg = null;
+  for (const flag of flags) {
+    const idx = args.indexOf(flag);
+    if (idx !== -1 && args[idx + 1] !== undefined) {
+      rawBundleArg = args[idx + 1];
+      break;
+    }
+  }
+
+  const positionalDisabled = positionalDisabledFlags.some(f => args.includes(f));
+  if (!rawBundleArg && allowPositional && !positionalDisabled) {
+    for (let i = 0; i < args.length; i++) {
+      if (valueFlags.has(args[i])) {
+        i++;
+        continue;
+      }
+      if (!args[i].startsWith('-')) {
+        rawBundleArg = args[i];
+        break;
+      }
+    }
+  }
+
+  if (rawBundleArg) {
+    const candidate = path.resolve(cwd, rawBundleArg);
+    let bundleRoot = candidate;
+    if (!fs.existsSync(path.join(candidate, 'index.md')) && fs.existsSync(path.join(candidate, 'docs', 'okf'))) {
+      bundleRoot = path.join(candidate, 'docs', 'okf');
+    } else if (!fs.existsSync(path.join(candidate, 'index.md')) && fs.existsSync(path.join(candidate, 'okf'))) {
+      bundleRoot = path.join(candidate, 'okf');
+    }
+    if (fs.existsSync(bundleRoot)) {
+      const parentDir = path.dirname(bundleRoot);
+      const derivedRoot = path.basename(parentDir).toLowerCase() === 'docs'
+        ? path.dirname(parentDir)
+        : parentDir;
+      return { workspaceRoot: derivedRoot, bundleRoot };
+    }
+    return { workspaceRoot: cwd, bundleRoot };
+  }
+
+  let bundleRoot = path.join(cwd, 'docs', 'okf');
+  if (!fs.existsSync(bundleRoot)) {
+    bundleRoot = path.join(cwd, 'okf');
+  }
+  return { workspaceRoot: cwd, bundleRoot };
+}
+
 module.exports = {
   parseFrontmatter,
+  debugLog,
+  resolveWorkspaceAndBundle,
   detectRuntimeMetadata,
   resolveTelemetryPath,
   resolveTelemetryArchivePath,

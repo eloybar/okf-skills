@@ -7,7 +7,7 @@ status: stable
 tags: [synchronization, documentation, skills, simulator, readme, invariants]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-29T20:21:50.335Z
+  at: 2026-12-29T21:46:37.992Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -37,7 +37,7 @@ Running `node scripts/sync-skills.js` (automatically invoked by [OKF Maintain Sk
 
 1. **Automated Content, Shared-Core & Version Synchronization**:
    - **Canonical Shared Core (`syncSharedCoreModules` / `SHARED_CORE_MODULE_TARGETS`)**: Copies `scripts/lib/okf-core.js` byte-for-byte into each scripted skill's standalone `scripts/lib/okf-core.js` (`okf-lint`, `okf-maintain`, `okf-query`, `okf-wayfinder`, `okf-learn`, `okf-visualize`) — asserting exact parity in `--check` and failing if any legacy inline `// === BEGIN OKF SHARED` marker comment remains anywhere under `<skill>/scripts/`.
-     - Exports `parseFrontmatter`, `detectRuntimeMetadata`/`resolveTelemetryPath`/`resolveTelemetryArchivePath`/`recordTelemetry`, `resolveResourceLocalPath`, `isLogArchiveFile`/`isReservedBundleFile`, `createGitDriftCore` (+ default git-drift exports), and the `frontier-filter` constants/helpers (`IGNORED_FRONTIER_EXTENSIONS`, `IGNORED_FRONTIER_FILES`, `IGNORED_FRONTIER_DIRS`, `isBoilerplateFrontierFile`, `isHashedBuildAsset`, `compileGitignorePattern`, `loadGitignorePatterns`, `isOkfBundleDir`, `isCoveredByResource`).
+     - Exports `parseFrontmatter`, `debugLog` (`OKF_DEBUG=1`), `resolveWorkspaceAndBundle`, `detectRuntimeMetadata`/`resolveTelemetryPath`/`resolveTelemetryArchivePath`/`recordTelemetry`, `resolveResourceLocalPath`, `isLogArchiveFile`/`isReservedBundleFile`, `createGitDriftCore` (+ default git-drift exports), and the `frontier-filter` constants/helpers (`IGNORED_FRONTIER_EXTENSIONS`, `IGNORED_FRONTIER_FILES`, `IGNORED_FRONTIER_DIRS`, `isBoilerplateFrontierFile`, `isHashedBuildAsset`, `compileGitignorePattern`, `loadGitignorePatterns`, `isOkfBundleDir`, `isCoveredByResource`).
    - **Single-Source Version Sync (`syncSuiteVersions` / `getSuiteVersion` / `getSteeringTemplateVersion`)**: Reads the canonical suite semver from `package.json` to synchronize `INSTALLED_VERSION` (`okf-lint/scripts/lint.js`) and `version:` frontmatter across all 7 `<skill>/SKILL.md` manifests, while reading `TARGET_STEERING_VERSION` canonically from `okf-maintain/scripts/lib/steering.js` (`getSteeringTemplateVersion`) so `lint.js` and the `index.html` steering panel (`#details-panel-4`) only advance when the steering template text itself changes, preventing false steering-outdated warnings on non-template suite releases.
    - **`index.html` ([Interactive Simulator & Playbook](/concepts/interactive-simulator.md))**: Injects the live `SKILL.md` and script contents for all pipeline steps (`#details-panel-2` through `#details-panel-11`, mapped via `PANEL_MAPPINGS`) directly into `<pre><code>` blocks in `index.html`.
    - **`README.md` ([The Knowledge Loop Lifecycle](/concepts/knowledge-loop.md))**: Rewrites the `npx skills@latest update <SKILLS>` and `npx skills@latest remove <SKILLS>` command lines from the canonical `SKILLS` array (`buildSyncedReadmeMd`) and synchronizes the Method 3 pinned release tag examples (`-Ref v<ver>`, `/v<ver>/install.sh`, `--ref v<ver>`) against `package.json`.

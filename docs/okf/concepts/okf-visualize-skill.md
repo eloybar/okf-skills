@@ -6,7 +6,7 @@ resource: okf-visualize/SKILL.md
 tags: [visualization, graph, network]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-28T15:58:04.200Z
+  at: 2026-12-29T21:46:37.992Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -21,8 +21,8 @@ sources:
 The `okf-visualize` skill parses the active concepts in the OKF bundle, extracts their frontmatter metadata and internal markdown links, builds a concept network graph, and compiles it into a self-contained interactive `viz.html` page.
 
 # Architecture & Script
-- **Script**: Located at [visualize.js](/okf-visualize/scripts/visualize.js), importing `parseFrontmatter` from its standalone synced `okf-visualize/scripts/lib/okf-core.js`.
-- **Templates**: Located under [templates/viz.html](/okf-visualize/templates/viz.html).
+- **Script**: Located at [visualize.js](/okf-visualize/scripts/visualize.js), importing `parseFrontmatter` from its standalone synced `okf-visualize/scripts/lib/okf-core.js`, and exporting `serializeForInlineScript` to escape `<`, `>`, `&`, and Unicode line separators (`\u2028`, `\u2029`) in embedded bundle JSON.
+- **Templates & Client Hardening**: Located under [templates/viz.html](/okf-visualize/templates/viz.html) (with SHA-384 Subresource Integrity `integrity` + `crossorigin="anonymous"` on Cytoscape.js and Marked.js CDN scripts) and [static/viz.js](/okf-visualize/static/viz.js) (enforcing `isSafeHref` scheme checks and `sanitizeRenderedHtml` on rendered Markdown bodies).
 - **Workflow**:
   1. Walks the bundle directory (skipping `index.md`, `log.md`, and `archive/`) to read active concepts.
   2. Extracts YAML frontmatter (including OKF v0.2 `generated`, `verified`, `sources` strings & objects, `usage_window`, and `Attested Computation` fields `runtime`, `parameters`, `computation`, `executor`, `attester`) and internal links across Markdown body, `sources`, `computation`, `executor.resource`, and `attester.resource`.
