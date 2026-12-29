@@ -3,6 +3,10 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-29
+- `okf-maintain`: timestamps (11, --ack-no-doc-change: Refactored resolveWorkspaceAndBundle into shared okf-core.js, added OKF_DEBUG=1 debugLog diagnostics, synced index.html, and added unit/integration tests; documented in skill-catalog-sync.md and okf-visualize-skill.md.): concepts/interactive-simulator.md, concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/okf-learn-skill.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-prune-skill.md, concepts/okf-query-skill.md, concepts/okf-upgrade-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-installers.md.
+- `okf-maintain`: timestamps (2): concepts/okf-visualize-skill.md, concepts/skill-catalog-sync.md.
+- Unified CLI bundle/workspace resolution (`resolveWorkspaceAndBundle`) and optional `OKF_DEBUG=1` error diagnostics (`debugLog`) in `scripts/lib/okf-core.js`, replacing duplicated per-CLI resolvers across `okf-lint`, `okf-maintain`, `okf-prune`, `okf-upgrade`, `okf-query`, `okf-learn`, and `okf-wayfinder`, and surfacing fallback catches in `corpus-warehouse.js` and `convergence-engine.js`.
+- Hardened `okf-visualize` against script breakout and unsafe Markdown/link rendering via `serializeForInlineScript` (`visualize.js`), SHA-384 SRI attributes (`templates/viz.html`), and `isSafeHref` / `sanitizeRenderedHtml` (`static/viz.js`), with unit and integration test coverage.
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Bumped WAREHOUSE_ANALYZER_VERSION to 1.0.4 and added anonymized regression tests; behavior documented in okf-learn-skill.md and okf-maintain-skill.md.): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (2): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md.
 - Fixed Stop Gate shell-write blind spot and `isUserCorrectionTurn` product-bug false positives surfaced by `/okf-learn --latest` (bumped `WAREHOUSE_ANALYZER_VERSION` to `1.0.4`):

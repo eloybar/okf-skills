@@ -5,6 +5,7 @@ const { execSync, execFileSync } = require('child_process');
 
 const {
   parseFrontmatter,
+  resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore,
   detectRuntimeMetadata,
   resolveTelemetryPath,
   resolveTelemetryArchivePath,
@@ -102,53 +103,14 @@ const {
 });
 
 function resolveWorkspaceAndBundle(args) {
-  const cwd = process.cwd();
-  const bundleIdx = args.indexOf('--bundle');
-  let rawBundleArg = (bundleIdx !== -1 && args[bundleIdx + 1]) ? args[bundleIdx + 1] : null;
-  const hasPositionalModeFlag = args.some(a =>
-    a === '--verify' || a === '--stale-after' || a === '--clear-stale' || a === '--evaluate'
-  );
-  if (!rawBundleArg && !hasPositionalModeFlag) {
-    const valueFlags = new Set([
+  return resolveWorkspaceAndBundleCore(args, {
+    valueFlags: [
       '--bundle', '--actor', '--by', '--stale-after', '--telemetry',
       '--brain-dir', '--user', '--agent', '--home', '--source', '--ack-reason',
       '--keep-dates', '--max-kb'
-    ]);
-    for (let i = 0; i < args.length; i++) {
-      if (valueFlags.has(args[i])) {
-        i++;
-        continue;
-      }
-      if (!args[i].startsWith('-')) {
-        rawBundleArg = args[i];
-        break;
-      }
-    }
-  }
-
-  if (rawBundleArg) {
-    const candidate = path.resolve(cwd, rawBundleArg);
-    let bundleRoot = candidate;
-    if (!fs.existsSync(path.join(candidate, 'index.md')) && fs.existsSync(path.join(candidate, 'docs', 'okf'))) {
-      bundleRoot = path.join(candidate, 'docs', 'okf');
-    } else if (!fs.existsSync(path.join(candidate, 'index.md')) && fs.existsSync(path.join(candidate, 'okf'))) {
-      bundleRoot = path.join(candidate, 'okf');
-    }
-    if (fs.existsSync(bundleRoot)) {
-      const parentDir = path.dirname(bundleRoot);
-      const derivedRoot = path.basename(parentDir).toLowerCase() === 'docs'
-        ? path.dirname(parentDir)
-        : parentDir;
-      return { workspaceRoot: derivedRoot, bundleRoot };
-    }
-    return { workspaceRoot: cwd, bundleRoot };
-  }
-
-  let bundleRoot = path.join(cwd, 'docs', 'okf');
-  if (!fs.existsSync(bundleRoot)) {
-    bundleRoot = path.join(cwd, 'okf');
-  }
-  return { workspaceRoot: cwd, bundleRoot };
+    ],
+    positionalDisabledFlags: ['--verify', '--stale-after', '--clear-stale', '--evaluate']
+  });
 }
 
 const {

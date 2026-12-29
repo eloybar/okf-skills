@@ -27,7 +27,7 @@ function getConceptBody(content) {
   return content.replace(/^---[\s\S]*?---\r?\n/, '');
 }
 
-const { parseFrontmatter } = require('./lib/okf-core.js');
+const { parseFrontmatter, resolveWorkspaceAndBundle } = require('./lib/okf-core.js');
 
 function serializeFrontmatter(fm) {
   let lines = ['---'];
@@ -180,38 +180,10 @@ function main() {
     targetActor = rawUser.includes(':') ? rawUser : `human:${rawUser}`;
   }
 
-  const cwd = process.cwd();
-  const bundleIdx = args.indexOf('--bundle');
-  let rawBundleArg = (bundleIdx !== -1 && args[bundleIdx + 1]) ? args[bundleIdx + 1] : null;
-  if (!rawBundleArg && !isSkillsUpdate) {
-    const valueFlags = new Set(['--bundle', '--user', '--agent', '--home', '--source', '--telemetry']);
-    for (let i = 0; i < args.length; i++) {
-      if (valueFlags.has(args[i])) {
-        i++;
-        continue;
-      }
-      if (!args[i].startsWith('-')) {
-        rawBundleArg = args[i];
-        break;
-      }
-    }
-  }
-  let bundleRoot;
-  if (rawBundleArg) {
-    const candidate = path.resolve(cwd, rawBundleArg);
-    if (!fs.existsSync(path.join(candidate, 'index.md')) && fs.existsSync(path.join(candidate, 'docs', 'okf'))) {
-      bundleRoot = path.join(candidate, 'docs', 'okf');
-    } else if (!fs.existsSync(path.join(candidate, 'index.md')) && fs.existsSync(path.join(candidate, 'okf'))) {
-      bundleRoot = path.join(candidate, 'okf');
-    } else {
-      bundleRoot = candidate;
-    }
-  } else {
-    bundleRoot = path.join(cwd, 'docs', 'okf');
-    if (!fs.existsSync(bundleRoot)) {
-      bundleRoot = path.join(cwd, 'okf');
-    }
-  }
+  const { workspaceRoot, bundleRoot } = resolveWorkspaceAndBundle(args, {
+    valueFlags: ['--bundle', '--user', '--agent', '--home', '--source', '--telemetry'],
+    positionalDisabledFlags: ['--skills']
+  });
 
   if (!fs.existsSync(bundleRoot)) {
     if (isAllUpgrade) {
@@ -220,11 +192,6 @@ function main() {
     console.error(`Error: OKF bundle root not found. (To update installed OKF skills across all agents, pass --skills)`);
     process.exit(1);
   }
-
-  const parentDir = path.dirname(bundleRoot);
-  const workspaceRoot = rawBundleArg
-    ? (path.basename(parentDir).toLowerCase() === 'docs' ? path.dirname(parentDir) : parentDir)
-    : cwd;
 
   console.log(`Starting OKF upgrade to Version 0.2 in: ${bundleRoot}`);
   console.log(`Target Generated Actor: ${targetActor}`);

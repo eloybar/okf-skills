@@ -311,8 +311,8 @@ function main() {
   const html = template
     .replace('/*__VIZ_CSS__*/', () => css)
     .replace('/*__VIZ_JS__*/', () => js)
-    .replace('__BUNDLE_NAME__', () => JSON.stringify(name))
-    .replace('__BUNDLE_DATA__', () => JSON.stringify(graph));
+    .replace('__BUNDLE_NAME__', () => serializeForInlineScript(name))
+    .replace('__BUNDLE_DATA__', () => serializeForInlineScript(graph));
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, html, 'utf8');
@@ -330,8 +330,18 @@ if (require.main === module) {
   main();
 }
 
+function serializeForInlineScript(value) {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
 module.exports = {
   parseFrontmatter: parseFrontmatterWithBody,
   extractLinks,
-  buildGraph
+  buildGraph,
+  serializeForInlineScript
 };

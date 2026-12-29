@@ -129,6 +129,50 @@
     });
   });
 
+  function isSafeHref(rawUrl) {
+    if (typeof rawUrl !== "string") return false;
+    const compact = rawUrl.replace(/[\u0000-\u001f\u007f\s]+/g, "").toLowerCase();
+    if (!compact) return false;
+    return !/^(?:javascript|vbscript|data):/i.test(compact);
+  }
+
+  function createSafeLink(href, label) {
+    if (!isSafeHref(href)) {
+      const span = document.createElement("span");
+      span.textContent = label;
+      return span;
+    }
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = label;
+    a.target = "_blank";
+    a.rel = "noopener";
+    a.className = "external";
+    return a;
+  }
+
+  function sanitizeRenderedHtml(rawHtml) {
+    const tpl = document.createElement("template");
+    tpl.innerHTML = rawHtml;
+    const blockedTags = new Set(["script", "iframe", "object", "embed", "link", "meta", "base", "form", "style", "svg", "math"]);
+    const nodes = Array.from(tpl.content.querySelectorAll("*"));
+    for (const el of nodes) {
+      if (blockedTags.has(el.tagName.toLowerCase())) {
+        el.remove();
+        continue;
+      }
+      for (const attr of Array.from(el.attributes)) {
+        const name = attr.name.toLowerCase();
+        if (name.startsWith("on") || name === "srcdoc") {
+          el.removeAttribute(attr.name);
+        } else if ((name === "href" || name === "src" || name === "xlink:href") && !isSafeHref(attr.value)) {
+          el.removeAttribute(attr.name);
+        }
+      }
+    }
+    return tpl.innerHTML;
+  }
+
   function clearSelection() {
     cy.elements().unselect();
     document.getElementById("detail-empty").hidden = false;
@@ -173,13 +217,7 @@
     const resourceEl = document.getElementById("detail-resource");
     resourceEl.innerHTML = "";
     if (data.resource) {
-      const a = document.createElement("a");
-      a.href = data.resource;
-      a.textContent = data.resource;
-      a.target = "_blank";
-      a.rel = "noopener";
-      a.className = "external";
-      resourceEl.appendChild(a);
+      resourceEl.appendChild(createSafeLink(data.resource, data.resource));
     } else {
       resourceEl.textContent = "—";
     }
@@ -274,22 +312,10 @@
           const div = document.createElement("div");
           div.style.marginBottom = "4px";
           if (typeof src === "string") {
-            const a = document.createElement("a");
-            a.href = src;
-            a.textContent = src;
-            a.target = "_blank";
-            a.rel = "noopener";
-            a.className = "external";
-            div.appendChild(a);
+            div.appendChild(createSafeLink(src, src));
           } else {
             if (src.resource) {
-              const a = document.createElement("a");
-              a.href = src.resource;
-              a.textContent = src.title || src.id || src.resource;
-              a.target = "_blank";
-              a.rel = "noopener";
-              a.className = "external";
-              div.appendChild(a);
+              div.appendChild(createSafeLink(src.resource, src.title || src.id || src.resource));
             } else {
               div.textContent = src.title || src.id || "Unnamed source";
             }
@@ -316,7 +342,7 @@
     }
 
     const body = bundle.bodies[conceptId] || "";
-    const html = marked.parse(body, { breaks: false, gfm: true });
+    const html = sanitizeRenderedHtml(marked.parse(body, { breaks: false, gfm: true }));
     const bodyEl = document.getElementById("detail-body");
     bodyEl.innerHTML = html;
     rewriteInternalLinks(bodyEl);
@@ -362,6 +388,10 @@
           });
           return;
         }
+      }
+      if (!isSafeHref(href)) {
+        a.removeAttribute("href");
+        return;
       }
       a.className = "external";
       a.setAttribute("target", "_blank");

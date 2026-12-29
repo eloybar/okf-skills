@@ -17,6 +17,7 @@ const {
 
 const {
   parseFrontmatter,
+  resolveWorkspaceAndBundle,
   detectRuntimeMetadata,
   resolveTelemetryPath,
   resolveTelemetryArchivePath,
@@ -41,47 +42,8 @@ const {
 
 
 
-function resolveWorkspaceAndBundle(args) {
-  const cwd = process.cwd();
-  const bundleIdx = args.indexOf('--bundle');
-  let rawBundleArg = (bundleIdx !== -1 && args[bundleIdx + 1]) ? args[bundleIdx + 1] : null;
-  if (!rawBundleArg) {
-    const valueFlags = new Set(['--bundle', '--telemetry']);
-    for (let i = 0; i < args.length; i++) {
-      if (valueFlags.has(args[i])) {
-        i++;
-        continue;
-      }
-      if (!args[i].startsWith('-')) {
-        rawBundleArg = args[i];
-        break;
-      }
-    }
-  }
-
-  if (rawBundleArg) {
-    const candidate = path.resolve(cwd, rawBundleArg);
-    let bundleRoot = candidate;
-    if (!fs.existsSync(path.join(candidate, 'index.md')) && fs.existsSync(path.join(candidate, 'docs', 'okf'))) {
-      bundleRoot = path.join(candidate, 'docs', 'okf');
-    } else if (!fs.existsSync(path.join(candidate, 'index.md')) && fs.existsSync(path.join(candidate, 'okf'))) {
-      bundleRoot = path.join(candidate, 'okf');
-    }
-    if (fs.existsSync(bundleRoot)) {
-      const parentDir = path.dirname(bundleRoot);
-      const derivedRoot = path.basename(parentDir).toLowerCase() === 'docs'
-        ? path.dirname(parentDir)
-        : parentDir;
-      return { workspaceRoot: derivedRoot, bundleRoot };
-    }
-    return { workspaceRoot: cwd, bundleRoot };
-  }
-
-  let bundleRoot = path.join(cwd, 'docs', 'okf');
-  if (!fs.existsSync(bundleRoot)) {
-    bundleRoot = path.join(cwd, 'okf');
-  }
-  return { workspaceRoot: cwd, bundleRoot };
+function resolveWorkspaceAndBundleForLint(args) {
+  return resolveWorkspaceAndBundle(args, { valueFlags: ['--bundle', '--telemetry'] });
 }
 
 
@@ -444,7 +406,7 @@ async function main() {
   const checkDrift = args.includes('--drift');
   const strictLinks = args.includes('--strict-links') || args.includes('--strict');
   
-  const { workspaceRoot, bundleRoot } = resolveWorkspaceAndBundle(args);
+  const { workspaceRoot, bundleRoot } = resolveWorkspaceAndBundleForLint(args);
 
   if (!fs.existsSync(bundleRoot)) {
     if (outputJson) {

@@ -4,6 +4,7 @@ const { execFileSync } = require('child_process');
 
 const {
   parseFrontmatter,
+  resolveWorkspaceAndBundle,
   resolveResourceLocalPath,
   IGNORED_FRONTIER_EXTENSIONS,
   IGNORED_FRONTIER_FILES,
@@ -441,34 +442,13 @@ function main() {
     printHelp();
     process.exit(0);
   }
-  const cwd = process.cwd();
-
-  let bundleArg = null;
-  const bundleIdx = args.indexOf('--bundle');
-  if (bundleIdx !== -1 && args[bundleIdx + 1]) {
-    bundleArg = args[bundleIdx + 1];
-  }
-
   let inspectArg = null;
   const inspectIdx = args.indexOf('--inspect');
   if (inspectIdx !== -1 && args[inspectIdx + 1]) {
     inspectArg = args[inspectIdx + 1];
   }
 
-  let bundlePath = bundleArg
-    ? path.resolve(cwd, bundleArg)
-    : path.resolve(cwd, 'docs/okf');
-  if (!bundleArg && !fs.existsSync(bundlePath)) {
-    bundlePath = path.resolve(cwd, 'okf');
-  }
-
-  let workspaceRoot = cwd;
-  if (bundleArg && fs.existsSync(bundlePath)) {
-    const parentDir = path.dirname(bundlePath);
-    workspaceRoot = path.basename(parentDir).toLowerCase() === 'docs'
-      ? path.dirname(parentDir)
-      : parentDir;
-  }
+  const { workspaceRoot, bundleRoot: bundlePath } = resolveWorkspaceAndBundle(args, { allowPositional: false });
 
   if (!fs.existsSync(bundlePath)) {
     console.error(JSON.stringify({ error: `OKF bundle root not found in ${workspaceRoot}` }));

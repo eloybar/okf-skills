@@ -1591,3 +1591,46 @@ test('hooks templates match hooks-installer exports and skip out-of-workspace Pr
   assert.ok(claudePreToolCmd.includes('path.relative(cwd,path.resolve(cwd,p))'), 'Claude PreToolUse hook must guard out-of-workspace paths');
   assert.ok(agPreToolCmd.includes('path.relative(cwd,path.resolve(cwd,p))'), 'Antigravity PreToolUse hook must guard out-of-workspace paths');
 });
+
+test('okf-visualize escapes inline script payloads and embeds sanitization guards', () => {
+  const tmpDir = createTempDir('okf-viz-hardening-');
+  try {
+    const bundleDir = path.join(tmpDir, 'docs', 'okf');
+    fs.mkdirSync(path.join(bundleDir, 'concepts'), { recursive: true });
+    fs.writeFileSync(path.join(bundleDir, 'index.md'), '---\nokf_version: 0.2\n---\n\n# Test Bundle\n', 'utf8');
+    fs.writeFileSync(
+      path.join(bundleDir, 'concepts', 'xss-probe.md'),
+      [
+        '---',
+        'type: Concept',
+        'title: "Probe </script><script>alert(1)</script>"',
+        'description: "Checks <!-- comment --> & payload"',
+        'resource: "javascript:alert(1)"',
+        'status: stable',
+        '---',
+        '',
+        '# Overview',
+        'Body payload: </script><img src=x onerror=alert(1)> [click](javascript:alert(2))'
+      ].join('\n'),
+      'utf8'
+    );
+
+    const outHtml = path.join(bundleDir, 'viz.html');
+    execFileSync(process.execPath, [SCRIPTS.visualize, '--bundle', bundleDir, '--out', outHtml, '--no-open'], {
+      cwd: tmpDir,
+      encoding: 'utf8'
+    });
+
+    const html = fs.readFileSync(outHtml, 'utf8');
+    const marker = 'window.BUNDLE = ';
+    const idx = html.indexOf(marker);
+    assert.ok(idx !== -1, 'viz.html must embed window.BUNDLE');
+    const scriptTail = html.slice(idx, html.indexOf('</script>', idx));
+    assert.ok(!scriptTail.includes('alert(1)</script>'), 'raw </script> must not appear inside window.BUNDLE script block');
+    assert.ok(scriptTail.includes('\\u003c/script\\u003e'), 'embedded JSON must escape </script>');
+    assert.ok(html.includes('function sanitizeRenderedHtml('), 'viz.html must embed sanitizeRenderedHtml');
+    assert.ok(html.includes('function isSafeHref('), 'viz.html must embed isSafeHref');
+  } finally {
+    cleanupDir(tmpDir);
+  }
+});
