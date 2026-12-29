@@ -2,6 +2,14 @@
 
 Newest changes recorded chronologically.
 
+## 2026-12-29
+- `okf-maintain`: timestamps (3, --ack-no-doc-change: Updated Stop Gate protocol/ops heuristics and anonymized regression tests; documented in okf-maintain-skill.md and templates/hooks/README.md.): concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (1): concepts/okf-maintain-skill.md.
+- Fixed Claude Code Stop Gate error presentation and reduced ops-nudge false positives in `okf-maintain/scripts/lib/hook-stop-gate.js`:
+  - Changed `runStopGateCli('claude')` to emit structured JSON (`{"decision":"block","reason":"..."}`) on `stdout` with `exit 0` instead of `stderr` + `exit 2`, preventing Claude Code from surfacing intentional gate blocks as `"Stop hook reported a problem"`.
+  - Updated `inspectCurrentTurnForUnmaintainedOps` to skip backgrounded/daemon shell calls (`run_in_background: true`, `IsDaemon: true`) and split `READONLY_OPS_RE` (`journalctl`, `docker logs|ps|inspect|stats`, read-only `systemctl` subcommands, requiring `>=2` calls) from `REMOTE_OR_OPS_RE` (interactive/mutating ops, triggering on 1 call), exported `commandHasReadonlyOpsInvocation`, and updated `templates/hooks/README.md` and `docs/okf/concepts/okf-maintain-skill.md`.
+  - Added anonymized regression tests in `scripts/tests/lifecycle-hardening.test.js` covering Claude/Antigravity CLI output protocols, backgrounded command skipping, and read-only vs. mutating ops thresholds.
+
 ## 2026-12-28
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Added anonymized regression tests for Stop Gate VCS/heredoc handling and synthetic user turns; behavior documented in okf-maintain-skill.md and okf-learn-skill.md.): concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (2): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md.
