@@ -62,7 +62,11 @@ function discoverJsFiles(rootDir = DEFAULT_ROOT) {
     if (files.length > 0) {
       return Array.from(new Set(files)).sort();
     }
-  } catch (e) {}
+  } catch (e) {
+    if (process.env.OKF_DEBUG === '1') {
+      process.stderr.write(`[okf-debug:check-js-discover] ${e.message}\n`);
+    }
+  }
   return walkJsFiles(rootDir).sort();
 }
 

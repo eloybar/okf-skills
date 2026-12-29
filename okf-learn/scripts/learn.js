@@ -4,6 +4,7 @@ const path = require('path');
 
 const {
   parseFrontmatter,
+  debugLog,
   resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore,
   detectRuntimeMetadata,
   resolveTelemetryPath,
@@ -45,7 +46,9 @@ function readResetTimestampMs(statePath) {
       const ms = new Date(data.resetAt).getTime();
       return isNaN(ms) ? null : ms;
     }
-  } catch (e) {}
+  } catch (e) {
+    debugLog('learn-readResetTimestampMs', e);
+  }
   return null;
 }
 

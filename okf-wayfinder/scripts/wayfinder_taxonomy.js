@@ -4,6 +4,7 @@ const { execFileSync } = require('child_process');
 
 const {
   parseFrontmatter,
+  debugLog,
   resolveWorkspaceAndBundle,
   resolveResourceLocalPath,
   IGNORED_FRONTIER_EXTENSIONS,
@@ -117,7 +118,7 @@ function scanBundleTaxonomy(
           });
         }
       } catch (err) {
-        // Fail silently for individual read errors
+        debugLog('wayfinder-scanBundleTaxonomy', err);
       }
     }
   }

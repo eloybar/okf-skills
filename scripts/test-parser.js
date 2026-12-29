@@ -510,6 +510,86 @@ assert.ok(escapedPayload.includes('\\u2028') && escapedPayload.includes('\\u2029
 const vizHtmlTpl = fsMod.readFileSync(path.resolve(__dirname, '..', 'okf-visualize', 'templates', 'viz.html'), 'utf8');
 assert.ok(vizHtmlTpl.includes('integrity="sha384-'), 'viz.html CDN script tags must carry SRI integrity hashes');
 assert.ok(vizHtmlTpl.includes('crossorigin="anonymous"'), 'viz.html CDN script tags must set crossorigin="anonymous"');
+assert.ok(vizHtmlTpl.includes('Content-Security-Policy'), 'viz.html must carry Content-Security-Policy meta tag');
+assert.ok(vizHtmlTpl.includes('id="okf-bundle-payload" type="application/json"'), 'viz.html must embed bundle data via application/json script');
+
+// Verify getFlagValue and debugLog in okf-core
+assert.strictEqual(okfCore.getFlagValue(['--bundle', 'docs/okf'], '--bundle'), 'docs/okf');
+assert.strictEqual(okfCore.getFlagValue(['--bundle'], '--bundle', 'fallback'), 'fallback');
+const prevOkfDebug = process.env.OKF_DEBUG;
+const debugLines = [];
+const origStderrWrite = process.stderr.write.bind(process.stderr);
+process.stderr.write = (chunk, ...rest) => {
+  debugLines.push(String(chunk));
+  return true;
+};
+try {
+  process.env.OKF_DEBUG = '0';
+  okfCore.debugLog('unit-test', new Error('hidden error'));
+  assert.strictEqual(debugLines.length, 0, 'debugLog must stay silent when OKF_DEBUG !== 1');
+  process.env.OKF_DEBUG = '1';
+  okfCore.debugLog('unit-test', new Error('visible error'));
+  assert.ok(debugLines.some(l => l.includes('[okf-debug:unit-test] visible error')), 'debugLog must write to stderr when OKF_DEBUG=1');
+} finally {
+  process.stderr.write = origStderrWrite;
+  if (prevOkfDebug === undefined) delete process.env.OKF_DEBUG;
+  else process.env.OKF_DEBUG = prevOkfDebug;
+}
+
+// Verify viz.js pure client sanitization helpers (isSafeHref + sanitizeRenderedHtml)
+const vizClient = require('../okf-visualize/static/viz.js');
+assert.strictEqual(vizClient.isSafeHref('https://example.com/docs'), true);
+assert.strictEqual(vizClient.isSafeHref('bigquery://proj.ds.tbl'), true);
+assert.strictEqual(vizClient.isSafeHref('src/app.js'), true);
+assert.strictEqual(vizClient.isSafeHref('javascript:alert(1)'), false);
+assert.strictEqual(vizClient.isSafeHref('  java\nscript:alert(1)'), false);
+assert.strictEqual(vizClient.isSafeHref('vbscript:msgbox(1)'), false);
+assert.strictEqual(vizClient.isSafeHref('data:text/html,<script>alert(1)</script>'), false);
+
+// Lightweight DOM template stub to verify sanitizeRenderedHtml strips active elements, on* attrs, and unsafe URIs
+const stubNodes = [
+  { tagName: 'SCRIPT', removed: false, attributes: [], remove() { this.removed = true; }, removeAttribute() {} },
+  { tagName: 'IFRAME', removed: false, attributes: [{ name: 'srcdoc', value: '<p>x</p>' }], remove() { this.removed = true; }, removeAttribute() {} },
+  {
+    tagName: 'IMG',
+    removed: false,
+    attributes: [
+      { name: 'src', value: 'https://example.com/logo.png' },
+      { name: 'onerror', value: 'alert(1)' }
+    ],
+    remove() { this.removed = true; },
+    removeAttribute(attrName) { this.attributes = this.attributes.filter(a => a.name !== attrName); }
+  },
+  {
+    tagName: 'A',
+    removed: false,
+    attributes: [{ name: 'href', value: 'javascript:alert(2)' }],
+    remove() { this.removed = true; },
+    removeAttribute(attrName) { this.attributes = this.attributes.filter(a => a.name !== attrName); }
+  }
+];
+const mockDoc = {
+  createElement(tag) {
+    assert.strictEqual(tag, 'template');
+    return {
+      _innerHTML: '',
+      content: { querySelectorAll: () => stubNodes },
+      set innerHTML(v) { this._innerHTML = v; },
+      get innerHTML() {
+        return stubNodes
+          .filter(n => !n.removed)
+          .map(n => `<${n.tagName.toLowerCase()} ${n.attributes.map(a => `${a.name}="${a.value}"`).join(' ')}>`)
+          .join('');
+      }
+    };
+  }
+};
+const sanitizedOut = vizClient.sanitizeRenderedHtml('<script>1</script><img src="https://example.com/logo.png" onerror="alert(1)"><a href="javascript:alert(2)">bad</a>', mockDoc);
+assert.strictEqual(stubNodes[0].removed, true, 'sanitizeRenderedHtml must remove <script>');
+assert.strictEqual(stubNodes[1].removed, true, 'sanitizeRenderedHtml must remove <iframe>');
+assert.ok(!sanitizedOut.includes('onerror'), 'sanitizeRenderedHtml must strip on* event handlers');
+assert.ok(!sanitizedOut.includes('javascript:'), 'sanitizeRenderedHtml must strip javascript: hrefs');
+assert.ok(sanitizedOut.includes('https://example.com/logo.png'), 'sanitizeRenderedHtml must preserve safe img src');
 
 console.log('✓ install.sh, hook templates (LF + JSON), shared-core/version sync, and BM25/stemming/aliases verified.');
 

@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { debugLog } = require('./okf-core.js');
 const { isPureOkfShellCommand } = require('./shell-classifier.js');
 const {
   fileUriToPath,
@@ -116,7 +117,9 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
   for (const line of lines) {
     try {
       parsedRecords.push(JSON.parse(line));
-    } catch (e) {}
+    } catch (e) {
+      debugLog('transcript-parse-line', e);
+    }
   }
 
   const format = detectTranscriptFormat(parsedRecords);

@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { execSync, spawnSync } = require('child_process');
+const { execFileSync, spawnSync } = require('child_process');
 const assert = require('assert').strict;
 
 const rootDir = path.resolve(__dirname, '..');
@@ -27,22 +27,24 @@ for (const rel of requiredSandboxFiles) {
 
 // 2. Verify okf-query works against sandbox Attested Computation and file resource
 const queryScript = path.join(rootDir, 'okf-query', 'scripts', 'query.js');
-const queryOut = execSync(
-  `node "${queryScript}" --search "MRR"`,
-  { cwd: sandboxDir }
-).toString();
+const queryOut = execFileSync(
+  process.execPath,
+  [queryScript, '--search', 'MRR'],
+  { cwd: sandboxDir, encoding: 'utf8' }
+);
 assert.ok(queryOut.includes('Monthly Recurring Revenue (MRR)'), 'Sandbox query should return MRR Attested Computation');
 assert.ok(queryOut.includes('human-reviewed'), 'MRR concept in sandbox should have human-reviewed trust tier');
 
-const fileQueryOut = execSync(
-  `node "${queryScript}" --file "src/payments.js"`,
-  { cwd: sandboxDir }
-).toString();
+const fileQueryOut = execFileSync(
+  process.execPath,
+  [queryScript, '--file', 'src/payments.js'],
+  { cwd: sandboxDir, encoding: 'utf8' }
+);
 assert.ok(fileQueryOut.includes('Legacy Payment Service'), 'Sandbox file query should match src/payments.js');
 
 // 3. Verify wayfinder_taxonomy.js detects src/invoice-tax-engine.js in frontier
 const taxonomyScript = path.join(rootDir, 'okf-wayfinder', 'scripts', 'wayfinder_taxonomy.js');
-const taxOut = JSON.parse(execSync(`node "${taxonomyScript}"`, { cwd: sandboxDir }).toString());
+const taxOut = JSON.parse(execFileSync(process.execPath, [taxonomyScript], { cwd: sandboxDir, encoding: 'utf8' }));
 assert.ok(taxOut.frontier.some(f => f.path === 'src/invoice-tax-engine.js'), 'Wayfinder taxonomy should detect undocumented src/invoice-tax-engine.js');
 
 // 4. Verify okf-maintain --prune --dry-run detects expired-auth-flow.md without deleting it

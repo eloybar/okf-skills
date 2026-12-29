@@ -1,7 +1,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 const workspaceRoot = path.resolve(__dirname, '..');
 const isCheck = process.argv.includes('--check');
@@ -343,8 +343,7 @@ function verifyPublicRepoSanitization(options = {}) {
     filesToScan = options.mockFiles;
   } else {
     try {
-      const tracked = execSync('git ls-files', { cwd: rootDir, stdio: ['ignore', 'pipe', 'ignore'] })
-        .toString()
+      const tracked = execFileSync('git', ['ls-files'], { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
         .trim()
         .split(/\r?\n/)
         .filter(Boolean);
@@ -393,7 +392,7 @@ function verifyPublicRepoSanitization(options = {}) {
     ? options.authorEmail
     : (() => {
         try {
-          return execSync('git log -1 --format=%ae', { cwd: rootDir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+          return execFileSync('git', ['log', '-1', '--format=%ae'], { cwd: rootDir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
         } catch {
           return '';
         }
