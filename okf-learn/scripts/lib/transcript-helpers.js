@@ -35,6 +35,8 @@ function isSyntheticUserTurn(rawText) {
   if (/^\s*Stop hook feedback:/i.test(rawText)) return true;
   if (/^\s*This session is being continued from a previous conversation that ran out of context\b/i.test(rawText)) return true;
   if (/^\s*\[Request interrupted by user\b/i.test(rawText)) return true;
+  if (/^\s*<local-command-(?:caveat|stdout|stderr)\b/i.test(rawText)) return true;
+  if (/^\s*<command-(?:name|message)\b/i.test(rawText) && /<command-name\b[^>]*>\s*\/?(?:add-dir|clear|compact|config|context|cost|doctor|export|help|login|logout|mcp|memory|model|permissions|resume|status|theme|vim)\s*<\/command-name>/i.test(rawText)) return true;
   return false;
 }
 
@@ -182,7 +184,7 @@ function createWorkspacePreInferrer(inferWorkspaceFromPath) {
 function hasConceptCitation(text, bundleHints = null) {
   if (!text || typeof text !== 'string') return false;
   if (
-    /OKF Check|OKF Citations|\[Concept:\s*[^\]]+\]|docs[\/\\]okf[\/\\](?!log\.md\b|SKILL\.md\b)|[`"'](?:[^`"'\r\n]*[\/\\])?okf[\/\\][`"']|(?:^|[\s\/\\(`"'])okf[\/\\](?!log\.md\b|SKILL\.md\b)[a-z0-9_.-]+(?:[\/\\][a-z0-9_.-]+)*\.md\b/i.test(
+    /OKF Check|OKF Citations|\[Concept:\s*[^\]]+\]|docs[\/\\]okf[\/\\](?!log\.md\b|SKILL\.md\b)|[`"'](?:[^`"'\r\n]*[\/\\]okf[\/\\]?|okf[\/\\])[`"']|(?:^|[\s\/\\(`"'])okf[\/\\](?!log\.md\b|SKILL\.md\b)[a-z0-9_.-]+(?:[\/\\][a-z0-9_.-]+)*\.md\b/i.test(
       text
     )
   ) {

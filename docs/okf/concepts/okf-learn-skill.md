@@ -7,7 +7,7 @@ status: stable
 tags: [self-improvement, telemetry, evaluation, learning]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-28T17:59:43.453Z
+  at: 2026-12-29T16:45:44.729Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
@@ -24,11 +24,11 @@ The `okf-learn` skill closes the retrospective self-improvement loop in [The Kno
 Orchestrated by [`okf-learn/scripts/learn.js`](/okf-learn/scripts/learn.js) with zero-dependency modules under [`okf-learn/scripts/lib/`](/okf-learn/scripts/lib/):
 - `okf-core.js` — synced byte-for-byte from `scripts/lib/okf-core.js` (frontmatter & telemetry).
 - `transcript-discovery.js` — multi-runtime discovery across Antigravity (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript.jsonl`) and Claude Code (`~/.claude/projects/`, `~/.claude-*/projects/`, `$CLAUDE_CONFIG_DIR/projects/`), ranking by `lastActivityMs` and skipping meta/subagent/aborted/pre-reset transcripts.
-- `transcript-analyzer.js` — parses Antigravity and Claude Code formats (deduplicating `message.usage` by `message.id`, counting only `user`/`assistant` records toward `stepCount`), computes gate compliance, friction, and efficacy proxies.
-- `transcript-helpers.js` — `sanitizeUserTurnText`, `isSyntheticUserTurn` (including `Stop hook feedback:` turns), `isUserCorrectionTurn`, `isManualMaintainUserTurn`, `hasConceptCitation` (excludes `docs/okf/log.md` and `docs/okf/SKILL.md`), `isOkfBundleReadPath`, `countCommandPreWorkQueries`, `measureOkfContextBlockBytes`, `collectWorkspaceConceptHints`, and `filterRawLinesAfterReset`.
+- `transcript-analyzer.js` — parses Antigravity and Claude Code formats (deduplicating `message.usage` by `message.id`, counting only `user`/`assistant` records toward `stepCount`, skipping `<local-command-caveat>`-preceded local slash commands), computes gate compliance, friction, and efficacy proxies.
+- `transcript-helpers.js` — `sanitizeUserTurnText`, `isSyntheticUserTurn` (including `Stop hook feedback:`, `<local-command-caveat|stdout|stderr>`, and known Claude Code local UI slash commands such as `/add-dir`), `isUserCorrectionTurn`, `isManualMaintainUserTurn`, `hasConceptCitation` (matches path-prefixed `` `.../okf` `` bundle dirs without trailing slash; excludes `docs/okf/log.md` and `docs/okf/SKILL.md`), `isOkfBundleReadPath`, `countCommandPreWorkQueries`, `measureOkfContextBlockBytes`, `collectWorkspaceConceptHints`, and `filterRawLinesAfterReset`.
 - `shell-classifier.js` — `isPureOkfShellCommand` rejects unquoted pipes (`|`) and file redirections (`>`/`>>`) while allowing benign stderr redirects (`2>&1`, `2>/dev/null`, `2>$null`, `*>$null`), and handles PowerShell `if ($LASTEXITCODE ...)` blocks.
 - `bundle-remediation.js` — `--bind` source-binding auto-remediation preserving CRLF/LF.
-- `corpus-warehouse.js` (`WAREHOUSE_ANALYZER_VERSION = '1.0.2'`), `judge-pipeline.js`, `convergence-engine.js`, `eval-miner.js` — documented in [OKF Efficacy & Convergence Engine](/concepts/okf-efficacy-engine.md).
+- `corpus-warehouse.js` (`WAREHOUSE_ANALYZER_VERSION = '1.0.3'`), `judge-pipeline.js`, `convergence-engine.js`, `eval-miner.js` — documented in [OKF Efficacy & Convergence Engine](/concepts/okf-efficacy-engine.md).
 
 # CLI Modes
 - **Audit (`node okf-learn/scripts/learn.js [<id> | --latest] [--recent [N]] [--workspace <path> | --all-workspaces] [--exclude <id>] [--brain-dir <path>] [--json]`)**:
@@ -46,6 +46,6 @@ Orchestrated by [`okf-learn/scripts/learn.js`](/okf-learn/scripts/learn.js) with
   - `fallbacksUsed`, `contextBloat` (`>40 KB` per individual `OKF CONTEXT BLOCK`), `truncatedQueries` (`9.5 KB–40 KB` Antigravity truncated blocks), `slowCommands` (pure-OKF backgrounded calls only), and `toolErrors` (ignoring cancelled prompts).
   - Passive telemetry tracks `queryMisses`, `fallbacksUsed`, `contextBloats`, `slowRuns`, and `driftGuardBlocks` (`blockedCount`), synthesizing prioritized `HIGH`/`MED`/`LOW` recommendations (annotating external-workspace misses with `[in <workspace>]`).
 - **Qualitative Learning Signals**:
-  - `userCorrections`: strips synthetic/meta records, pasted logs, code fences, `/okf-*` commands, numbered `yes`/`no` answers, elliptical `"don't."` replies, and benign phrasing (`"should be fine"`, `"don't forget"`, `"I don't have it"`), while catching regressions (`"no longer"`, `"Actually,"`/`"Wait,"`/`"Hold on,"` corrections, `"rather than"`, `"please undo/revert"`, `"you missed"`, `"that broke"`, `"why did you ... instead of"`, `"why was it missed"`), and omission/manual-intervention complaints (`"why didn't you"`, `"why wasn't"`, `"why was ... not"`, `"had to manually/explicitly call"`, `"why did I have to"`). Guarded by `hasAssistantTurn || conversation.userTurnCount > 1 || Boolean(resetAtMs)` in `transcript-analyzer.js` so Turn-1 initial bug reports are never misclassified as corrections.
+  - `userCorrections`: strips synthetic/meta records, pasted logs, code fences, `/okf-*` commands, numbered `yes`/`no` answers, elliptical `"don't."` replies, and benign phrasing (`"should be fine"`, `"don't forget"`, `"I don't have it"`), while catching regressions (`"no longer"`, `"Actually,"`/`"Wait,"`/`"Hold on,"` corrections, `"rather than"`, `"please undo/revert"`, `"you missed"`, `"that broke"`, `"why did you ... instead of"`, `"why was it missed"`), and omission/manual-intervention complaints (`"why didn't you"`, `"why wasn't"`, `"why was ... not"`, `"had to manually/explicitly call"`, `"why did I have to"`). Guarded by `hasAssistantTurn || conversation.userTurnCount > 1 || hadPreResetHistory` in `transcript-analyzer.js` (ignoring timestampless pre-reset envelope records) so Turn-1 initial bug reports are never misclassified as corrections even after `okf-learn --reset`.
   - `oversizedConcepts`: flags active bundle concepts with body `> 12 KB`.
 - **Mandatory Fixture Sanitization**: Anonymize all real project names, usernames, LAN IPs, drive URIs, and session UUIDs before adding fixtures, concepts, or `log.md` entries (`verifyPublicRepoSanitization` in [Skill Lifecycle & Documentation Synchronization Playbook](/concepts/skill-catalog-sync.md)).

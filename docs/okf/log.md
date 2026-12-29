@@ -3,6 +3,14 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-29
+- `okf-maintain`: timestamps (1, --ack-no-doc-change: Updated test import in lifecycle-query-learn.test.js; no concept prose change.): concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (2, --ack-no-doc-change: Updated okf-learn analyzer guards, bumped WAREHOUSE_ANALYZER_VERSION to 1.0.3, and added anonymized regression tests; documented in okf-learn-skill.md.): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (1): concepts/okf-learn-skill.md.
+- Fixed three `okf-learn` transcript-analysis bugs surfaced by `/okf-learn --latest` and recent post-reset sessions (bumped `WAREHOUSE_ANALYZER_VERSION` to `1.0.3`):
+  - Replaced `Boolean(resetAtMs)` with `hadPreResetHistory` in `okf-learn/scripts/lib/transcript-analyzer.js`, requiring a timestamped prior conversation turn before `resetAtMs` so timestampless envelope records (`last-prompt`, `mode`, `permission-mode`) never cause Turn-1 bug reports to be flagged in `userCorrections`.
+  - Filtered Claude Code local UI command turns (`<local-command-caveat|stdout|stderr>`, known local slash commands such as `/add-dir` in `isSyntheticUserTurn`, and `<local-command-caveat>`-preceded `<command-name>`/`<command-message>` turns in `transcript-analyzer.js`) so they no longer inflate `userTurnCount` or mask meta `/okf-learn` sessions.
+  - Updated `hasConceptCitation` (`okf-learn/scripts/lib/transcript-helpers.js`) to match backticked/quoted path-prefixed `.../okf` bundle directory citations without a trailing slash while still rejecting bare `` `okf` ``.
+  - Added anonymized regression tests in `scripts/tests/efficacy-loop.test.js` and `scripts/tests/lifecycle-query-learn.test.js`, and updated `docs/okf/concepts/okf-learn-skill.md`.
 - `okf-maintain`: timestamps (3, --ack-no-doc-change: Updated Stop Gate protocol/ops heuristics and anonymized regression tests; documented in okf-maintain-skill.md and templates/hooks/README.md.): concepts/knowledge-loop.md, concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (1): concepts/okf-maintain-skill.md.
 - Fixed Claude Code Stop Gate error presentation and reduced ops-nudge false positives in `okf-maintain/scripts/lib/hook-stop-gate.js`:

@@ -123,6 +123,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
   let recordsToAnalyze = parsedRecords;
   let preSessionQueries = 0;
   let preSessionCitations = 0;
+  let hadPreResetHistory = false;
   const initialWorkspace = preInferWorkspaceFromRecords(parsedRecords) || options.workspaceRoot || null;
   const bundleHints = collectWorkspaceConceptHints(initialWorkspace);
 
@@ -178,6 +179,17 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
     if (postRecords.length > 0) {
       recordsToAnalyze = postRecords;
       for (const pr of preRecords) {
+        if (
+          getRecordTimestampMs(pr) !== null &&
+          (
+            pr.type === 'assistant' ||
+            pr.type === 'PLANNER_RESPONSE' ||
+            pr.type === 'USER_INPUT' ||
+            (pr.type === 'user' && !pr.isMeta && !pr.isSidechain && !pr.isCompactSummary)
+          )
+        ) {
+          hadPreResetHistory = true;
+        }
         if (!conversation.inferredWorkspace && pr.cwd && typeof pr.cwd === 'string') {
           conversation.inferredWorkspace = pr.cwd.replace(/\\+/g, '/');
         }
@@ -252,6 +264,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
     const seenAssistantMsgIds = new Set();
     const citedAssistantMsgIds = new Set();
     const toolUseById = new Map();
+    let prevWasLocalCommandCaveat = false;
 
     for (let idx = 0; idx < recordsToAnalyze.length; idx++) {
       const rec = recordsToAnalyze[idx];
@@ -284,6 +297,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
 
       if (rec.type === 'assistant' && rec.message && typeof rec.message === 'object') {
         hasAssistantTurn = true;
+        prevWasLocalCommandCaveat = false;
         const msg = rec.message;
         const msgKey = msg.id || `line_${stepNum}`;
         if (msg.usage && typeof msg.usage === 'object' && !seenAssistantMsgIds.has(msgKey)) {
@@ -354,6 +368,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
         const toolResults = blocks ? blocks.filter(b => b && b.type === 'tool_result') : [];
 
         if (toolResults.length > 0) {
+          prevWasLocalCommandCaveat = false;
           for (const tr of toolResults) {
             const origin = tr.tool_use_id ? toolUseById.get(tr.tool_use_id) : null;
             const isReadTool = origin && /^(?:Read|read_file)$/i.test(origin.name);
@@ -411,7 +426,20 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
               lastHadError = true;
             }
           }
-        } else if (!rec.isMeta && !rec.isSidechain && !rec.isCompactSummary) {
+        } else if (rec.isMeta && !rec.isSidechain && !rec.isCompactSummary) {
+          let metaText = '';
+          if (typeof msg.content === 'string') {
+            metaText = msg.content;
+          } else if (blocks) {
+            metaText = blocks
+              .filter(b => b && b.type === 'text' && typeof b.text === 'string')
+              .map(b => b.text)
+              .join('\n');
+          }
+          prevWasLocalCommandCaveat = /<local-command-caveat\b/i.test(metaText);
+        } else if (!rec.isSidechain && !rec.isCompactSummary) {
+          const isAfterLocalCmdCaveat = prevWasLocalCommandCaveat;
+          prevWasLocalCommandCaveat = false;
           let rawUserText = '';
           if (typeof msg.content === 'string') {
             rawUserText = msg.content;
@@ -420,6 +448,9 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
               .filter(b => b && b.type === 'text' && typeof b.text === 'string')
               .map(b => b.text)
               .join('\n');
+          }
+          if (isAfterLocalCmdCaveat && /^\s*<command-(?:name|message)\b/i.test(rawUserText)) {
+            continue;
           }
           if (!isSyntheticUserTurn(rawUserText)) {
             const hasSlashCmd = /<command-name\b[^>]*>[\s\S]*?<\/command-name>/i.test(rawUserText);
@@ -433,7 +464,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
             } else {
               currentTurnIsManualMaintain = false;
             }
-            if ((hasAssistantTurn || conversation.userTurnCount > 1 || Boolean(resetAtMs)) && isUserCorrectionTurn(cleanedText)) {
+            if ((hasAssistantTurn || conversation.userTurnCount > 1 || hadPreResetHistory) && isUserCorrectionTurn(cleanedText)) {
               userCorrections.push({
                 step: stepNum,
                 excerpt: cleanedText.slice(0, 240)
@@ -466,7 +497,7 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
             currentTurnIsManualMaintain = false;
           }
           const userText = sanitizeUserTurnText(rawUserText);
-          if ((hasAssistantTurn || conversation.userTurnCount > 1 || Boolean(resetAtMs)) && isUserCorrectionTurn(userText)) {
+          if ((hasAssistantTurn || conversation.userTurnCount > 1 || hadPreResetHistory) && isUserCorrectionTurn(userText)) {
             userCorrections.push({
               step: step.step_index,
               excerpt: userText.slice(0, 240)
