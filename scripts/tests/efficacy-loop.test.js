@@ -357,6 +357,38 @@ test('Phase 1B: efficacy proxies, incremental corpus warehouse, splits, and coho
     ]);
     const turn1Cc = learnMod.analyzeSingleTranscript(turn1CcPath, '00000000-0000-4000-8000-000000000203');
     assert.equal(turn1Cc.userCorrections.length, 0);
+
+    // Post-reset Turn-1 initial bug reports (even with leading timestampless Claude Code envelope records) must not trigger userCorrections
+    const resetAtMs = Date.parse('2026-12-01T00:00:00Z');
+    const turn1CcResetPath = path.join(tmp, 'turn1-cc-reset.jsonl');
+    writeJsonl(turn1CcResetPath, [
+      { type: 'last-prompt', lastPrompt: 'investigate service outage' },
+      { type: 'mode', mode: 'code' },
+      { type: 'permission-mode', permissionMode: 'default' },
+      { type: 'user', timestamp: '2026-12-05T10:00:00Z', cwd: wsPlain, message: { role: 'user', content: 'The following was reported: the gateway is still broken and should be restarted instead of ignored.' } },
+      { type: 'assistant', timestamp: '2026-12-05T10:00:05Z', cwd: wsPlain, message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'Investigating GatewayService.' }] } }
+    ]);
+    const turn1CcReset = learnMod.analyzeSingleTranscript(turn1CcResetPath, '00000000-0000-4000-8000-000000000204', { resetAtMs });
+    assert.equal(turn1CcReset.userCorrections.length, 0);
+
+    const turn1AgResetPath = path.join(tmp, 'turn1-ag-reset.jsonl');
+    writeJsonl(turn1AgResetPath, [
+      { step_index: 1, type: 'USER_INPUT', created_at: '2026-12-05T10:00:00Z', content: '<USER_REQUEST>The service is still broken and should run in kiosk mode instead of desktop.</USER_REQUEST>' },
+      { step_index: 2, type: 'PLANNER_RESPONSE', created_at: '2026-12-05T10:00:05Z', content: 'Checking ServiceAlpha config.' }
+    ]);
+    const turn1AgReset = learnMod.analyzeSingleTranscript(turn1AgResetPath, '00000000-0000-4000-8000-000000000205', { resetAtMs });
+    assert.equal(turn1AgReset.userCorrections.length, 0);
+
+    // Genuinely continued session across resetAtMs must still flag a post-reset corrective turn
+    const contResetPath = path.join(tmp, 'cont-ag-reset.jsonl');
+    writeJsonl(contResetPath, [
+      { step_index: 1, type: 'USER_INPUT', created_at: '2026-11-30T23:55:00Z', content: '<USER_REQUEST>Check ServiceAlpha config.</USER_REQUEST>' },
+      { step_index: 2, type: 'PLANNER_RESPONSE', created_at: '2026-11-30T23:55:10Z', content: 'Updated ServiceAlpha config.' },
+      { step_index: 3, type: 'USER_INPUT', created_at: '2026-12-05T10:00:00Z', content: '<USER_REQUEST>No, that is wrong, revert the timeout change.</USER_REQUEST>' },
+      { step_index: 4, type: 'PLANNER_RESPONSE', created_at: '2026-12-05T10:00:10Z', content: 'Reverting.' }
+    ]);
+    const contReset = learnMod.analyzeSingleTranscript(contResetPath, '00000000-0000-4000-8000-000000000206', { resetAtMs });
+    assert.equal(contReset.userCorrections.length, 1);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

@@ -2734,6 +2734,41 @@ test('OKF lifecycle query, telemetry & learn (Steps 21-23): ranking, budgeting, 
   assert.equal(stopFeedbackEval.conversation.userTurnCount, 1, 'Stop hook feedback without isMeta must not inflate userTurnCount');
   assert.equal(stopFeedbackEval.userCorrections.length, 0, 'Stop hook feedback without isMeta must not trigger userCorrections');
 
+  // Claude Code local UI commands (/add-dir, <local-command-caveat>, <local-command-stdout>) must not inflate userTurnCount
+  const localCmdPath = path.join(tempDir, '00000000-0000-4000-8000-000000000036.jsonl');
+  fs.writeFileSync(
+    localCmdPath,
+    [
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T13:00:00Z', isMeta: true, message: { content: '<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>' } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T13:00:01Z', message: { content: '<command-name>/add-dir</command-name>\n<command-message>add-dir</command-message>\n<command-args>/workspace/GatewayService</command-args>' } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T13:00:02Z', message: { content: '<local-command-stdout>Added /workspace/GatewayService</local-command-stdout>' } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T13:00:03Z', isMeta: true, message: { content: '<local-command-caveat>The command below was run directly in Claude Code.</local-command-caveat>' } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T13:00:04Z', message: { content: '<command-name>/custom-local</command-name>\n<command-message>custom-local</command-message>' } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T13:00:05Z', message: { content: '<command-name>/okf</command-name>\n<command-message>okf</command-message>' } }),
+      JSON.stringify({ type: 'assistant', timestamp: '2026-12-24T13:00:10Z', message: { id: 'msg_30', content: [{ type: 'text', text: 'Bundle initialized in `GatewayService/okf`.' }] } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-12-24T13:00:15Z', message: { content: 'Inspect the gateway service configuration.' } }),
+      JSON.stringify({ type: 'assistant', timestamp: '2026-12-24T13:00:20Z', message: { id: 'msg_31', content: [{ type: 'text', text: 'All good.' }] } })
+    ].join('\n') + '\n',
+    'utf8'
+  );
+  const localCmdEval = learnMod33.analyzeSingleTranscript(localCmdPath, '00000000-0000-4000-8000-000000000036');
+  assert.equal(localCmdEval.conversation.userTurnCount, 2, 'Local UI commands must not inflate userTurnCount');
+  assert.ok(localCmdEval.conversation.gateCompliance.conceptCitations > 0, 'Path-prefixed `GatewayService/okf` citation must count');
+
+  // isMetaLearnTranscript must treat /add-dir + /okf-learn as a meta /okf-learn session
+  const transcriptDiscovery = require(path.join(repoRoot, 'okf-learn', 'scripts', 'lib', 'transcript-discovery.js'));
+  const metaWithAddDirLines = [
+    JSON.stringify({ type: 'user', timestamp: '2026-12-24T14:00:00Z', message: { content: '<command-name>/add-dir</command-name>\n<command-args>/workspace/webapp</command-args>' } }),
+    JSON.stringify({ type: 'user', timestamp: '2026-12-24T14:00:01Z', message: { content: '<local-command-stdout>Added /workspace/webapp</local-command-stdout>' } }),
+    JSON.stringify({ type: 'user', timestamp: '2026-12-24T14:00:02Z', message: { content: '<command-name>/okf-learn</command-name>\n<command-message>okf-learn</command-message>' } })
+  ];
+  assert.equal(transcriptDiscovery.isMetaLearnTranscript(metaWithAddDirLines), true, 'isMetaLearnTranscript must ignore /add-dir local commands');
+
+  // hasConceptCitation must accept path-prefixed okf bundle dirs without trailing slash, and reject bare `okf`
+  assert.equal(transcriptHelpers.hasConceptCitation('Updated `GatewayService/okf` findings.'), true, 'Path-prefixed `GatewayService/okf` must match');
+  assert.equal(transcriptHelpers.hasConceptCitation('Checked `docs/okf` bundle.'), true, 'Path-prefixed `docs/okf` must match');
+  assert.equal(transcriptHelpers.hasConceptCitation('Discussed `okf` in general.'), false, 'Bare `okf` must not match as a concept citation');
+
   } finally {
     cleanupDir(tempDir);
   }
