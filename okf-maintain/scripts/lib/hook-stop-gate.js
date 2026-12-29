@@ -10,6 +10,10 @@ const STEERING_WARNING_RE = /Warning:\s*Steering notice\b/i;
 const OKF_PATH_RE = /(?:^|[\\/])(?:docs[\\/])?okf[\\/]/i;
 const OKF_SCRIPT_NAME_RE = /\b(?:lint|query|maintain|learn|visualize|wayfinder_taxonomy)\.js\b/i;
 const OKF_MAINTAIN_CMD_RE = /\bmaintain\.js\b|\blearn\.js\b[^\r\n]*--bind\b/i;
+const SHELL_WRITE_OKF_RE = /(?:>>?|\btee\b(?:\s+-[a-zA-Z]+)*)\s*["']?(?:[^\s;&|'"]*[\\/])?(?:docs[\\/])?okf[\\/][^\s;&|'"]*\.md\b/i;
+const SED_INPLACE_OKF_RE = /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)*sed\b[\s\S]*(?:\s-[a-zA-Z]*i|\s--in-place\b)[\s\S]*(?:^|[\s"'\\/])(?:docs[\\/])?okf[\\/][^\s;&|'"]*\.md\b/i;
+const PS_WRITE_OKF_RE = /\b(?:Set-Content|Out-File|Add-Content)\b[^\r\n;&|]*(?:docs[\\/])?okf[\\/][^\s;&|'"]*\.md\b/i;
+const SCRIPT_WRITE_OKF_RE = /(?:(?:docs[\\/])?okf[\\/][^\s"'`]*\.md\b[\s\S]*?(?:\bopen\s*\([^)]*,\s*["'][wa]|writeFileSync|writeFile\b)|(?:\bopen\s*\([^)]*,\s*["'][wa]|writeFileSync|writeFile\b)[\s\S]*?(?:docs[\\/])?okf[\\/][^\s"'`]*\.md\b)/i;
 const REMOTE_OR_OPS_RE = /\b(?:ssh|scp|sftp|rsync|kubectl|helm|docker(?!\s+(?:logs|ps|inspect|stats|images|info|version)\b)\b|systemctl(?!(?:\s+--?[A-Za-z0-9_-]+(?:=\S+)?)*\s+(?:status|is-active|is-enabled|is-failed|show|list-units|list-unit-files|list-timers|cat)\b)|rport|psexec|Invoke-Command|Enter-PSSession|plink|pscp|sshpass)\b/i;
 const READONLY_OPS_RE = /\b(?:journalctl|docker\s+(?:logs|ps|inspect|stats)|systemctl(?:\s+--?[A-Za-z0-9_-]+(?:=\S+)?)*\s+(?:status|is-active|is-enabled|is-failed|show|list-units|list-unit-files|list-timers|cat))\b/i;
 const SYNTHETIC_USER_PREFIX_RE = /^\s*(?:Base directory for this skill:|Stop hook feedback:|This session is being continued from a previous conversation that ran out of context\b|<local-command-caveat>|\[Request interrupted by user\b)/i;
@@ -497,6 +501,34 @@ function commandHasReadonlyOpsInvocation(cmd) {
   return commandMatchesOpsRegex(cmd, READONLY_OPS_RE);
 }
 
+function commandMutatesOkfBundle(cmd) {
+  const trimmed = String(cmd || '').trim();
+  if (!trimmed || !OKF_PATH_RE.test(trimmed)) return false;
+  const blocks = parseShellLinesWithHeredocs(trimmed);
+  for (const block of blocks) {
+    const segs = splitShellSegments(block.headerLine);
+    for (const seg of segs) {
+      const s = seg.trim();
+      if (!s) continue;
+      if (SHELL_WRITE_OKF_RE.test(s) || SED_INPLACE_OKF_RE.test(s) || PS_WRITE_OKF_RE.test(s)) {
+        return true;
+      }
+      if (/\b(?:python\d*|node)\b/i.test(s) && SCRIPT_WRITE_OKF_RE.test(s)) {
+        return true;
+      }
+    }
+    if (Array.isArray(block.heredocs)) {
+      for (const h of block.heredocs) {
+        if (h.isVcsTarget) continue;
+        if (/\b(?:python\d*|node)\b/i.test(h.targetSeg || '') && SCRIPT_WRITE_OKF_RE.test(h.body)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
 function isSimpleOkfShellCommand(cmd) {
   const trimmed = String(cmd || '').trim();
   if (!trimmed || !OKF_SCRIPT_NAME_RE.test(trimmed)) return false;
@@ -583,7 +615,7 @@ function inspectCurrentTurnForUnmaintainedOps(transcriptPath) {
       }
     } else if (/^(?:Bash|PowerShell|powershell|pwsh|run_command)$/i.test(name)) {
       const cmd = String(args.command || args.CommandLine || '');
-      if (OKF_MAINTAIN_CMD_RE.test(cmd)) {
+      if (OKF_MAINTAIN_CMD_RE.test(cmd) || commandMutatesOkfBundle(cmd)) {
         maintainedInTurn = true;
       }
       if (args.run_in_background === true || args.IsDaemon === true) {
@@ -778,6 +810,7 @@ module.exports = {
   isPureLocalReadonlyInspectionCommand,
   commandHasRemoteOrOpsInvocation,
   commandHasReadonlyOpsInvocation,
+  commandMutatesOkfBundle,
   evaluateStopGate,
   runStopGateCli
 };

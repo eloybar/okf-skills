@@ -65,6 +65,9 @@ function isUserCorrectionTurn(cleanedText) {
   if (!cleanedText || typeof cleanedText !== 'string') return false;
   const trimmed = cleanedText.trim();
   if (/^\/okf-(?:wayfinder|maintain|learn|lint|query|visualize)\b/i.test(trimmed)) return false;
+  if (/^\s*(?:i\s+(?:just\s+)?(?:received|got)\s+the\s+following\s+(?:message|email|report|note|ticket)|(?:the\s+following|someone|a\s+user|the\s+customer|client|field\s+tech)\s+(?:was\s+)?reported|forwarded\s+message)\s*:/i.test(trimmed)) {
+    return false;
+  }
   const normalized = trimmed
     .replace(/\b(?:i|we|they)\s+(?:(?:still|just|really|actually|even)\s+)?don't(?:\s+(?:have|know|think|see|remember|need|mind|care|just)\b|(?=[.!?,;\r\n]|$))/gi, ' ')
     .replace(/\bdon't\s+have\s+(?:it|that|them|the\s+\w+|any|access)\b/gi, ' ')
@@ -76,7 +79,7 @@ function isUserCorrectionTurn(cleanedText) {
     .replace(/\bwhich\s+(?:\w+\s+){1,4}should\s+be\b/gi, ' ')
     .replace(/\bwhy\s+(?:is|are|was|were|does|do)\b[^.!?\r\n]*?\binstead\s+of\b/gi, ' ')
     .replace(/(?:^|\r?\n)\s*\d+[.)]\s*(?:yes|no)\b[,.]?/gi, ' ');
-  return /(?:^|[.!?]\s+)(?:no(?:,|\s+(?:that|this|it|we|you|do|don't|please|not|actually|wait)\b)|(?:actually|wait|hold on),\s+(?:keep|revert|undo|use|that\s+(?:broke|still|didn't|doesn't|isn't))\b)|\b(?:no\s+longer|instead|don't|wrong|not working|still broken|should be|why did you|rather than|please\s+(?:undo|revert)|you\s+missed|that\s+broke)\b|\bwhy\s+(?:was\s+(?:it|that|this)\s+missed|did\s+(?:you|we)\s+miss|didn't\s+(?:you|it|this|that)|did\s+not\s+(?:you|it|this|that)|wasn't|weren't|(?:was|were)\s+(?:(?:the|this|that)\s+\w+\s+|it\s+|this\s+|that\s+){1,3}not|did\s+i\s+have\s+to)\b|\b(?:had|have)\s+to\s+(?:manually|explicitly)\s+(?:call|run|invoke|trigger|update|fix|remind)\b/i.test(normalized);
+  return /(?:^|[.!?]\s+)(?:no(?:,|\s+(?:that|this|it|we|you|do|don't|please|not|actually|wait)\b)|(?:actually|wait|hold on),\s+(?:keep|revert|undo|use|that\s+(?:broke|still|didn't|doesn't|isn't))\b)|\b(?:no\s+longer|instead|don't|not working|still broken|should be|why did you|rather than|please\s+(?:undo|revert)|you\s+missed|that\s+broke)\b|\b(?:that(?:'s| is| was)|it(?:'s| is| was)|this(?:'s| is| was)|you(?:r|'re| are)?)\s+(?:\w+\s+)?wrong\b|\b(?:edited|picked|chose|used|updated|modified|read|checked|queried|guessed|took|hit|ran)\s+(?:the\s+)?wrong\b|\bwrong\s+(?:\w+\s+)?(?:file|concept|bundle|path|branch|commit|approach|answer|method|dir|directory|repo|repository|module|function|script|line|doc|docs)\b|\bwhy\s+(?:was\s+(?:it|that|this)\s+missed|did\s+(?:you|we)\s+miss|didn't\s+(?:you|it|this|that)|did\s+not\s+(?:you|it|this|that)|wasn't|weren't|(?:was|were)\s+(?:(?:the|this|that)\s+\w+\s+|it\s+|this\s+|that\s+){1,3}not|did\s+i\s+have\s+to)\b|\b(?:had|have)\s+to\s+(?:manually|explicitly)\s+(?:call|run|invoke|trigger|update|fix|remind)\b/i.test(normalized);
 }
 
 function isManualMaintainUserTurn(rawText) {

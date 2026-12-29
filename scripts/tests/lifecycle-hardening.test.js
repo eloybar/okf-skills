@@ -1095,6 +1095,68 @@ test('hook-stop-gate handles multiline VCS commits, PR payload heredocs, and pur
     const evilPrRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tEvilPr);
     assert.equal(evilPrRes.hasRemoteOrOpsCommand, true, 'PR heredoc invoking subprocess ssh must still flag ops');
     assert.equal(evilPrRes.shouldNudge, true);
+
+    // 8. Shell writes/edits targeting okf/*.md mark maintainedInTurn = true (parity with Edit/Write)
+    const shellCatOkfCmd = [
+      'cd /acme/webapp',
+      "cat > docs/okf/concepts/incident.md <<'EOF'",
+      '# Incident',
+      'EOF',
+      "python - <<'EOF'",
+      'p = "docs/okf/log.md"',
+      's = open(p, encoding="utf-8").read()',
+      'open(p, "w", encoding="utf-8").write(s + "\\n- Fixed\\n")',
+      'EOF'
+    ].join('\n');
+    const tShellCatOkf = writeRecords('shell-cat-okf.jsonl', [
+      { type: 'user', message: { content: 'Check staging and document incident' } },
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', name: 'Bash', input: { command: 'ssh ops@192.0.2.10 "systemctl status gateway"' } },
+            { type: 'tool_use', name: 'Bash', input: { command: shellCatOkfCmd } }
+          ]
+        }
+      }
+    ]);
+    const shellCatOkfRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tShellCatOkf);
+    assert.equal(shellCatOkfRes.maintainedInTurn, true, 'Bash cat > docs/okf/*.md and python open(..., "w") must set maintainedInTurn');
+    assert.equal(shellCatOkfRes.shouldNudge, false);
+
+    const shellSedOkfCmd = "sed -i '10s/.*/Updated line 1\\n  line 2/' docs/okf/concepts/gateway.md";
+    const tShellSedOkf = writeRecords('shell-sed-okf.jsonl', [
+      { type: 'user', message: { content: 'Verify ssh and update notes' } },
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', name: 'Bash', input: { command: 'ssh ops@192.0.2.10 "id"' } },
+            { type: 'tool_use', name: 'Bash', input: { command: shellSedOkfCmd } }
+          ]
+        }
+      }
+    ]);
+    const shellSedOkfRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tShellSedOkf);
+    assert.equal(shellSedOkfRes.maintainedInTurn, true, 'Multiline sed -i targeting okf/*.md must set maintainedInTurn');
+    assert.equal(shellSedOkfRes.shouldNudge, false);
+
+    // 9. Negative guard: read-only cat okf/index.md + ops must NOT set maintainedInTurn
+    const tReadOnlyOkf = writeRecords('shell-read-okf.jsonl', [
+      { type: 'user', message: { content: 'Check docs and server' } },
+      {
+        type: 'assistant',
+        message: {
+          content: [
+            { type: 'tool_use', name: 'Bash', input: { command: 'cat docs/okf/index.md > /tmp/idx.txt' } },
+            { type: 'tool_use', name: 'Bash', input: { command: 'ssh ops@192.0.2.10 "systemctl status gateway"' } }
+          ]
+        }
+      }
+    ]);
+    const readOnlyOkfRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tReadOnlyOkf);
+    assert.equal(readOnlyOkfRes.maintainedInTurn, false, 'Reading docs/okf/index.md must not set maintainedInTurn');
+    assert.equal(readOnlyOkfRes.shouldNudge, true);
   } finally {
     cleanupDir(tmp);
   }
