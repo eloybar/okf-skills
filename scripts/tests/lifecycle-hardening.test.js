@@ -1157,6 +1157,44 @@ test('hook-stop-gate handles multiline VCS commits, PR payload heredocs, and pur
     const readOnlyOkfRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tReadOnlyOkf);
     assert.equal(readOnlyOkfRes.maintainedInTurn, false, 'Reading docs/okf/index.md must not set maintainedInTurn');
     assert.equal(readOnlyOkfRes.shouldNudge, true);
+
+    // 10. Ops keywords in directory paths, filenames, grep patterns, or ssh-keygen must NOT trigger false positives
+    const envCommitCmd = [
+      'PW=$(sed -nE "s/^TOKEN=//p" /acme/rport-server/.env.local | tr -d "\\r")',
+      'git commit -q -F - -- docs/okf <<"E"',
+      'docs: update gateway notes',
+      'E'
+    ].join('\n');
+    const tEnvCommit = writeRecords('env-commit.jsonl', [
+      { type: 'user', message: { content: 'Check for secrets and commit docs' } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: envCommitCmd } }] } }
+    ]);
+    const envCommitRes = stopGate.inspectCurrentTurnForUnmaintainedOps(tEnvCommit);
+    assert.equal(envCommitRes.hasRemoteOrOpsCommand, false, 'Reading /acme/rport-server/.env.local via sed must not flag ops');
+    assert.equal(envCommitRes.shouldNudge, false);
+
+    const inspectOpsNamedFilesCmd = [
+      'cd /acme/tools; git status -sb | head; ls -la rport-server rport-server/okf;',
+      'cat rport-joining/rport.sh | head -50;',
+      'grep -rliE "pairing|rport-installer|rport\\.exe" .'
+    ].join(' ');
+    assert.equal(stopGate.isPureLocalReadonlyInspectionCommand(inspectOpsNamedFilesCmd), true);
+    assert.equal(stopGate.commandHasRemoteOrOpsInvocation(inspectOpsNamedFilesCmd), false);
+    const tInspectOpsNamedFiles = writeRecords('inspect-ops-named-files.jsonl', [
+      { type: 'user', message: { content: 'Inspect local repo scripts' } },
+      { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: inspectOpsNamedFilesCmd } }] } }
+    ]);
+    assert.equal(stopGate.inspectCurrentTurnForUnmaintainedOps(tInspectOpsNamedFiles).shouldNudge, false);
+    assert.equal(stopGate.commandHasRemoteOrOpsInvocation('ssh-keygen -lf /acme/.ssh/id_ed25519.pub'), false);
+    assert.equal(stopGate.isPureVcsOrOkfShellCommand('node okf-query/scripts/query.js --file docs/rport-server.md'), true);
+
+    // 11. Negative guards: wrapped/subshell/backtick ops invocations and mutating docker still flag ops
+    assert.equal(stopGate.commandHasRemoteOrOpsInvocation('sudo /usr/bin/ssh ops@192.0.2.10 "systemctl status gateway"'), true);
+    assert.equal(stopGate.commandHasRemoteOrOpsInvocation('bash -c "kubectl rollout restart deploy/web"'), true);
+    assert.equal(stopGate.commandHasRemoteOrOpsInvocation('echo `ssh ops@192.0.2.10 id`'), true);
+    assert.equal(stopGate.commandHasRemoteOrOpsInvocation('docker logs api'), false);
+    assert.equal(stopGate.commandHasReadonlyOpsInvocation('docker logs api'), true);
+    assert.equal(stopGate.commandHasRemoteOrOpsInvocation('docker exec -it api sh'), true);
   } finally {
     cleanupDir(tmp);
   }

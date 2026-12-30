@@ -26,6 +26,10 @@ const DATA_FILE_HEREDOC_SEG_RE = /^(?:cat|tee)\b[^;&|]*?(?:>>?\s*|\s+)["']?[^\s;
 const ACTIVE_OPS_EXEC_IN_HEREDOC_RE = /\b(?:subprocess|os\.system|os\.popen|paramiko|rport[-_.]|ssh\s+(?:-[A-Za-z]|\S+@\S+)|scp\s+(?:-[A-Za-z]|\S+:)|sftp\s+(?:-[A-Za-z]|\S+@\S+)|rsync\s+(?:-[A-Za-z]|\S+:)|systemctl\s+(?:restart|stop|start|reload|enable|disable)|kubectl\s+(?:exec|apply|delete|rollout|restart|scale|patch|edit|logs|get|describe)|helm\s+(?:install|upgrade|uninstall|rollback)|docker\s+(?:exec|run|restart|stop|rm))\b/i;
 const LOCAL_READONLY_CMD_RE = /^(?:ls|dir|pwd|echo|printf|cat|head|tail|wc|stat|file|grep|egrep|fgrep|rg|find|sed|awk|cut|sort|uniq|tr|basename|dirname|read|test|\[|true|false|which|type|date|uname|diff|comm|du|df|realpath|readlink|Get-ChildItem|Get-Content|Get-Item|Get-Location|Select-String|Select-Object|Where-Object|Sort-Object|Measure-Object|Format-Table|Format-List|Test-Path|Write-Output|Write-Host)\b/i;
 const LOCAL_CMDSUB_ALLOW_RE = /^(?:git|ls|dir|pwd|echo|printf|cat|head|tail|wc|stat|file|grep|egrep|fgrep|rg|find|sed|awk|cut|sort|uniq|tr|basename|dirname|date|uname|diff|comm|du|df|realpath|readlink|which|type)\b/i;
+const OPS_CMD_BASENAME_RE = /^(?:ssh|scp|sftp|rsync|kubectl|helm|docker|systemctl|rport|psexec|Invoke-Command|Enter-PSSession|plink|pscp|sshpass|journalctl)$/i;
+const SHELL_WRAPPER_WITH_VALUE_FLAG_RE = /^-(?:u|g|C|k|s|t|I|L|n|P|J)$/i;
+const SUBSHELL_CMD_BASENAME_RE = /^(?:bash|sh|zsh|dash|ksh|pwsh|powershell)$/i;
+const SCRIPT_RUNTIME_BASENAME_RE = /^(?:python\d*|node|ruby|perl)$/i;
 const SHELL_CONTROL_PREFIX_RE = /^(?:(?:for\s+[A-Za-z_][A-Za-z0-9_]*\s+in\b[^;&|]*|while\b|until\b|if\b|elif\b|then\b|do\b|done\b|fi\b|else\b)\s*)+/i;
 const SHELL_CONTROL_ONLY_RE = /^(?:for\s+[A-Za-z_][A-Za-z0-9_]*\s+in\b[^;&|]*|while|until|if|elif|then|do|done|fi|else)$/i;
 
@@ -330,8 +334,19 @@ function hasUnquotedWriteRedirect(seg) {
   return false;
 }
 
-function hasUnquotedBacktick(seg) {
+function stripShellControlPrefixes(seg) {
+  let s = String(seg || '').trim();
+  while (SHELL_CONTROL_PREFIX_RE.test(s)) {
+    const next = s.replace(SHELL_CONTROL_PREFIX_RE, '').trim();
+    if (next === s) break;
+    s = next;
+  }
+  return s;
+}
+
+function extractBacktickSubstitutions(seg) {
   const input = String(seg || '');
+  const subs = [];
   let inSingle = false;
   for (let i = 0; i < input.length; i++) {
     const ch = input[i];
@@ -341,10 +356,24 @@ function hasUnquotedBacktick(seg) {
       continue;
     }
     if (!inSingle && ch === '`' && prev !== '\\') {
-      return true;
+      let j = i + 1;
+      while (j < input.length && !(input[j] === '`' && input[j - 1] !== '\\')) {
+        j++;
+      }
+      if (j < input.length) {
+        subs.push(input.slice(i + 1, j).trim());
+        i = j;
+      } else {
+        subs.push(input.slice(i + 1).trim());
+        break;
+      }
     }
   }
-  return false;
+  return subs;
+}
+
+function hasUnquotedBacktick(seg) {
+  return extractBacktickSubstitutions(seg).length > 0;
 }
 
 function extractCommandSubstitutions(seg) {
@@ -423,12 +452,7 @@ function isPureLocalReadonlyInspectionCommand(cmd) {
         }
       }
 
-      let stripped = s;
-      while (SHELL_CONTROL_PREFIX_RE.test(stripped)) {
-        const next = stripped.replace(SHELL_CONTROL_PREFIX_RE, '').trim();
-        if (next === stripped) break;
-        stripped = next;
-      }
+      let stripped = stripShellControlPrefixes(s);
       if (!stripped || SHELL_CONTROL_ONLY_RE.test(stripped)) {
         continue;
       }
@@ -446,6 +470,120 @@ function isPureLocalReadonlyInspectionCommand(cmd) {
     }
   }
   return totalSegments > 0;
+}
+
+function extractFirstShellToken(s) {
+  const input = String(s || '').trimStart();
+  if (!input) return { token: '', rest: '' };
+  const first = input[0];
+  if (first === '"' || first === "'") {
+    let i = 1;
+    while (i < input.length) {
+      if (input[i] === first && (first === "'" || input[i - 1] !== '\\')) {
+        return {
+          token: input.slice(1, i),
+          rest: input.slice(i + 1)
+        };
+      }
+      i++;
+    }
+    return { token: input.slice(1), rest: '' };
+  }
+  const m = input.match(/^(\S+)([\s\S]*)$/);
+  return m ? { token: m[1], rest: m[2] } : { token: input, rest: '' };
+}
+
+function stripLeadingCommandWrappers(seg) {
+  let s = stripShellControlPrefixes(seg);
+  s = s.replace(/^&\s+/, '').trim();
+  s = s.replace(ENV_ASSIGN_PREFIX_RE, '').trim();
+  if (!s || SHELL_CONTROL_ONLY_RE.test(s) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(s)) {
+    return '';
+  }
+
+  for (let pass = 0; pass < 8; pass++) {
+    const { token, rest } = extractFirstShellToken(s);
+    if (!token) return '';
+    const base = token.replace(/^.*[/\\]/, '').toLowerCase();
+    if (!/^(?:sudo|env|command|nohup|time|nice|timeout|xargs)$/.test(base)) {
+      return s;
+    }
+    let next = rest.trimStart();
+    if (base === 'env') {
+      next = next.replace(ENV_ASSIGN_PREFIX_RE, '').trimStart();
+    }
+    while (next.startsWith('-')) {
+      const flagTok = extractFirstShellToken(next);
+      next = flagTok.rest.trimStart();
+      if (SHELL_WRAPPER_WITH_VALUE_FLAG_RE.test(flagTok.token) && next && !next.startsWith('-')) {
+        next = extractFirstShellToken(next).rest.trimStart();
+      }
+    }
+    if (base === 'timeout' && next) {
+      const durTok = extractFirstShellToken(next);
+      if (/^\d+(?:\.\d+)?[smhd]?$/i.test(durTok.token)) {
+        next = durTok.rest.trimStart();
+      }
+    }
+    s = next.trim();
+    if (!s) return '';
+  }
+  return s;
+}
+
+function extractInlineSubshellScript(rest) {
+  let cur = String(rest || '').trimStart();
+  while (cur.startsWith('-')) {
+    const flagTok = extractFirstShellToken(cur);
+    cur = flagTok.rest.trimStart();
+    if (/^(?:-[a-zA-Z]*c|-Command|-c)$/i.test(flagTok.token)) {
+      const scriptTok = extractFirstShellToken(cur);
+      return scriptTok.token || '';
+    }
+  }
+  return '';
+}
+
+function segmentHasOpsInvocation(seg, regex, depth = 0) {
+  if (depth > 4) return false;
+  const trimmed = String(seg || '').trim();
+  if (!trimmed) return false;
+
+  const subCommands = [
+    ...extractCommandSubstitutions(trimmed),
+    ...extractBacktickSubstitutions(trimmed)
+  ];
+  for (const inner of subCommands) {
+    for (const innerSeg of splitShellSegments(inner)) {
+      if (segmentHasOpsInvocation(innerSeg, regex, depth + 1)) return true;
+    }
+  }
+
+  const commandExpr = stripLeadingCommandWrappers(trimmed);
+  if (!commandExpr) return false;
+
+  const { token, rest } = extractFirstShellToken(commandExpr);
+  if (!token) return false;
+  const base = token.replace(/^.*[/\\]/, '').replace(/\.(?:exe|cmd|bat)$/i, '');
+
+  if (SUBSHELL_CMD_BASENAME_RE.test(base)) {
+    const inlineScript = extractInlineSubshellScript(rest);
+    if (inlineScript) {
+      for (const block of parseShellLinesWithHeredocs(inlineScript)) {
+        for (const innerSeg of splitShellSegments(block.headerLine)) {
+          if (segmentHasOpsInvocation(innerSeg, regex, depth + 1)) return true;
+        }
+      }
+    }
+  }
+
+  if (SCRIPT_RUNTIME_BASENAME_RE.test(base) && /(?:^|\s)-(?:c|e)\s+/i.test(rest)) {
+    if (ACTIVE_OPS_EXEC_IN_HEREDOC_RE.test(rest)) return true;
+  }
+
+  if (!OPS_CMD_BASENAME_RE.test(base)) return false;
+  const anchored = new RegExp(`^(?:${regex.source})${''}`, regex.flags.replace('g', ''));
+  return anchored.test(`${base}${rest}`);
 }
 
 function commandMatchesOpsRegex(cmd, regex) {
@@ -466,7 +604,7 @@ function commandMatchesOpsRegex(cmd, regex) {
     for (const seg of segs) {
       if (!seg) continue;
       if (isHarmlessVcsOrNavSegment(seg) || isSimpleOkfShellCommand(seg)) continue;
-      if (regex.test(seg)) return true;
+      if (segmentHasOpsInvocation(seg, regex)) return true;
     }
     if (Array.isArray(block.heredocs) && block.heredocs.length > 0) {
       for (const h of block.heredocs) {
@@ -532,11 +670,12 @@ function commandMutatesOkfBundle(cmd) {
 function isSimpleOkfShellCommand(cmd) {
   const trimmed = String(cmd || '').trim();
   if (!trimmed || !OKF_SCRIPT_NAME_RE.test(trimmed)) return false;
-  if (REMOTE_OR_OPS_RE.test(trimmed) || READONLY_OPS_RE.test(trimmed)) return false;
-  const segments = trimmed.split(/(?:&&|\|\||;)/).map(s => s.trim()).filter(Boolean);
+  const segments = splitShellSegments(trimmed);
   if (segments.length === 0) return false;
   return segments.every(seg =>
-    OKF_SCRIPT_NAME_RE.test(seg) || /^(?:cd|Set-Location)\b/i.test(seg)
+    (OKF_SCRIPT_NAME_RE.test(seg) || /^(?:cd|Set-Location)\b/i.test(seg)) &&
+    !segmentHasOpsInvocation(seg, REMOTE_OR_OPS_RE) &&
+    !segmentHasOpsInvocation(seg, READONLY_OPS_RE)
   );
 }
 

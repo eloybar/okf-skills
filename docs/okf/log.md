@@ -2,6 +2,14 @@
 
 Newest changes recorded chronologically.
 
+## 2026-12-30
+- `okf-maintain`: timestamps (2, --ack-no-doc-change: Bumped WAREHOUSE_ANALYZER_VERSION to 1.0.5 and added anonymized regression tests; documented in okf-learn-skill.md and okf-maintain-skill.md.): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
+- `okf-maintain`: timestamps (2): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md.
+- Remediated `/okf-learn --latest` false-positive findings across `hook-stop-gate.js` and `okf-learn` (`WAREHOUSE_ANALYZER_VERSION = '1.0.5'`):
+  - Updated `okf-maintain/scripts/lib/hook-stop-gate.js` (`segmentHasOpsInvocation`, `stripLeadingCommandWrappers`, `extractBacktickSubstitutions`) so ops commands (`ssh`, `rport`, `docker`, `kubectl`, `systemctl`, etc.) are matched at command-invocation position (including wrappers like `sudo`/`env`/`timeout`, `$()`/backticks, and `bash -c`) rather than inside directory paths, filenames (`rport-server/.env.local`, `rport.sh`), or `grep` patterns.
+  - Hardened `measureOkfContextBlockBytes` (`okf-learn/scripts/lib/transcript-helpers.js`) and `recordInjectedFromOutput` (`okf-learn/scripts/lib/transcript-analyzer.js`) to require column-0 `=== OKF CONTEXT BLOCK (<N> concept(s) found) ===` and `={40}` lines, eliminating false-positive `truncatedQueries` from truncated `rg`/diff test output; bumped `WAREHOUSE_ANALYZER_VERSION` to `'1.0.5'`.
+  - Added anonymized regression tests in `scripts/tests/lifecycle-hardening.test.js` and `scripts/tests/lifecycle-learn-transcripts.test.js`, and updated `okf-maintain-skill.md` and `okf-learn-skill.md`.
+
 ## 2026-12-29
 - `okf-maintain`: timestamps (1, --ack-no-doc-change: Fixed REPO_ROOT import in split lifecycle-drift-stopgate.test.js.): concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (10, --ack-no-doc-change: Hardened okf-visualize CSP/JSON payload, wired debugLog/getFlagValue, replaced execSync in sync/course scripts, and split lifecycle-query-learn.test.js into 3 suites; documented in okf-visualize-skill.md and skill-catalog-sync.md.): concepts/interactive-simulator.md, concepts/knowledge-loop.md, concepts/okf-course.md, concepts/okf-efficacy-engine.md, concepts/okf-learn-skill.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-query-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-installers.md.

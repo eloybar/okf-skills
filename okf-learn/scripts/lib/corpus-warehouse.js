@@ -5,7 +5,7 @@ const os = require('os');
 const path = require('path');
 const { debugLog } = require('./okf-core.js');
 
-const WAREHOUSE_ANALYZER_VERSION = '1.0.4';
+const WAREHOUSE_ANALYZER_VERSION = '1.0.5';
 
 function resolveWarehouseDir(args = []) {
   const idx = args.indexOf('--warehouse');
