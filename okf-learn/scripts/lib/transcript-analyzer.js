@@ -152,11 +152,11 @@ function analyzeSingleTranscript(transcriptPath, convId, options = {}) {
   function recordInjectedFromOutput(text) {
     if (!text || !text.includes('=== OKF CONTEXT BLOCK')) return;
     const blockBytes = measureOkfContextBlockBytes(text);
-    if (blockBytes > 0) {
-      conversation.efficacy.okfContextBytes += blockBytes;
-    }
-    const startIdx = text.indexOf('=== OKF CONTEXT BLOCK');
-    const slice = text.slice(startIdx);
+    if (blockBytes <= 0) return;
+    conversation.efficacy.okfContextBytes += blockBytes;
+    const headerMatch = /^=== OKF CONTEXT BLOCK \(\d+ concept\(s\) found\) ===\r?$/m.exec(text);
+    if (!headerMatch) return;
+    const slice = text.slice(headerMatch.index);
     const fileRe = /^File:\s*([^\r\n]+)$/gm;
     let m;
     while ((m = fileRe.exec(slice)) !== null) {

@@ -12,17 +12,31 @@ function fileUriToPath(uri) {
   return path.normalize(cleaned);
 }
 
+const OKF_CONTEXT_HEADER_RE = /^=== OKF CONTEXT BLOCK \(\d+ concept\(s\) found\) ===\r?$/gm;
+const OKF_CONTEXT_SEP_RE = /^={40}\r?$/gm;
+
 function measureOkfContextBlockBytes(rawText) {
   if (!rawText || typeof rawText !== 'string') return 0;
-  const startIdx = rawText.indexOf('=== OKF CONTEXT BLOCK');
-  if (startIdx === -1) return 0;
-  const sep = '========================================';
-  const blocks = rawText.slice(startIdx).split(/(?==== OKF CONTEXT BLOCK)/);
+  OKF_CONTEXT_HEADER_RE.lastIndex = 0;
+  const headerStarts = [];
+  let match;
+  while ((match = OKF_CONTEXT_HEADER_RE.exec(rawText)) !== null) {
+    headerStarts.push(match.index);
+  }
+  if (headerStarts.length === 0) return 0;
+
   let maxBlockBytes = 0;
-  for (const blk of blocks) {
-    if (!blk.startsWith('=== OKF CONTEXT BLOCK')) continue;
-    const lastSepIdx = blk.lastIndexOf(sep);
-    const slice = lastSepIdx !== -1 ? blk.slice(0, lastSepIdx + sep.length) : blk;
+  for (let i = 0; i < headerStarts.length; i++) {
+    const start = headerStarts[i];
+    const end = i + 1 < headerStarts.length ? headerStarts[i + 1] : rawText.length;
+    const blk = rawText.slice(start, end);
+    OKF_CONTEXT_SEP_RE.lastIndex = 0;
+    let lastSepEnd = -1;
+    let sepMatch;
+    while ((sepMatch = OKF_CONTEXT_SEP_RE.exec(blk)) !== null) {
+      lastSepEnd = sepMatch.index + sepMatch[0].length;
+    }
+    const slice = lastSepEnd !== -1 ? blk.slice(0, lastSepEnd) : blk;
     const bytes = Buffer.byteLength(slice, 'utf8');
     if (bytes > maxBlockBytes) maxBlockBytes = bytes;
   }

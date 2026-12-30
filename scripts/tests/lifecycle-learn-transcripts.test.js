@@ -771,6 +771,8 @@ test('OKF learn transcript analysis, citation matching, gitignore scoping, and d
   fs.mkdirSync(path.join(truncConvRoot, 'steps', '3'), { recursive: true });
   const truncOkfPath = path.join(truncConvRoot, 'steps', '2', 'output.txt');
   const truncSmallOkfChainedPath = path.join(truncConvRoot, 'steps', '3', 'output.txt');
+  const truncRgTestOutputPath = path.join(truncConvRoot, 'steps', '4', 'output.txt');
+  fs.mkdirSync(path.join(truncConvRoot, 'steps', '4'), { recursive: true });
   fs.writeFileSync(
     truncOkfPath,
     '=== OKF CONTEXT BLOCK (2 concept(s) found) ===\n' + 'Q'.repeat(15000) + '\n========================================\n',
@@ -779,6 +781,11 @@ test('OKF learn transcript analysis, citation matching, gitignore scoping, and d
   fs.writeFileSync(
     truncSmallOkfChainedPath,
     '=== OKF CONTEXT BLOCK (1 concept(s) found) ===\n' + 'S'.repeat(3000) + '\n========================================\n' + 'G'.repeat(18000),
+    'utf8'
+  );
+  fs.writeFileSync(
+    truncRgTestOutputPath,
+    "1845:    '=== OKF CONTEXT BLOCK (1 concept(s) found) ===\\n' +\n" + '1846:  File: concepts/routing.md\n' + 'R'.repeat(14000) + '\n========================================\n',
     'utf8'
   );
   const truncTranscriptPath = path.join(truncConvRoot, 'logs', 'transcript.jsonl');
@@ -809,6 +816,13 @@ test('OKF learn transcript analysis, citation matching, gitignore scoping, and d
     },
     {
       step_index: 4,
+      type: 'GENERIC',
+      status: 'DONE',
+      created_at: '2026-12-02T10:00:10Z',
+      content: `The tool's output was truncated due to being too long. You can find the full output in a file at file:///${truncRgTestOutputPath.replace(/\\/g, '/')}.`
+    },
+    {
+      step_index: 5,
       type: 'PLANNER_RESPONSE',
       status: 'DONE',
       created_at: '2026-12-02T10:00:12Z',
@@ -836,6 +850,16 @@ test('OKF learn transcript analysis, citation matching, gitignore scoping, and d
     'truncatedQueries must detect the 15KB truncated OKF CONTEXT BLOCK and ignore the 3KB OKF block chained with large non-OKF output'
   );
   assert.equal(truncEval.conversation.friction.truncatedQueries[0].step, 2);
+  assert.equal(
+    learnMod.measureOkfContextBlockBytes(fs.readFileSync(truncRgTestOutputPath, 'utf8')),
+    0,
+    'measureOkfContextBlockBytes must ignore quoted/line-numbered rg output containing OKF CONTEXT BLOCK'
+  );
+  assert.equal(
+    truncEval.conversation.efficacy.injectedConcepts.length,
+    0,
+    'Truncated rg output containing quoted OKF CONTEXT BLOCK must not pollute injectedConcepts'
+  );
   assert.ok(
     truncEval.recommendations.some(r => r.category === 'context-truncation'),
     'learn.js must emit a context-truncation recommendation when truncatedQueries is non-empty'
