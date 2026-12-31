@@ -530,6 +530,55 @@ assert.strictEqual(notifyHits[0].concept.relativePath, 'concepts/notify.md', 'He
 const deployHits = queryMod.rankSearchMatches(rankingFixtures, 'blue green traffic drain abort');
 assert.ok(deployHits.length > 0 && deployHits[0].concept.relativePath === 'concepts/deploy.md', 'Hyphenated compound bigram blue-green in description must rescue blue green query');
 
+// Directly exercise hasPureBodyScatterExact: distractor contains all query tokens verbatim in body only
+const scatterFixtures = [
+  {
+    relativePath: 'concepts/scattered-notes.md',
+    frontmatter: {
+      title: 'Telemetry Notes',
+      description: 'Tracing and logging notes.',
+      tags: ['telemetry']
+    },
+    body: 'Tracks outbound RPC calls, span event records, delivery rates, verification failure counts, and memory queue capacity.'
+  },
+  {
+    relativePath: 'concepts/webhook-queue.md',
+    frontmatter: {
+      title: 'Webhook Queue',
+      description: 'Outbound delivery queue with event retries.',
+      tags: ['webhook', 'queue', 'delivery']
+    },
+    body: 'Processes outbound delivery retries.'
+  }
+];
+const scatterHits = queryMod.rankSearchMatches(scatterFixtures, 'outbound event delivery failure queue');
+assert.strictEqual(scatterHits[0].concept.relativePath, 'concepts/webhook-queue.md', 'Strong header-matched partial must beat full scattered body-only exactAndFullMatches entry');
+
+// Directly isolate the hyphenated bigram rescue loop: 3-char tokens skip single-token headerRescue (tok.length >= 4)
+const bigramFixtures = [
+  {
+    relativePath: 'concepts/release-guide.md',
+    frontmatter: {
+      title: 'Release Guide',
+      description: 'Emergency hot-fix patching runbook.',
+      tags: ['ops']
+    },
+    body: 'Follow verification steps.'
+  },
+  {
+    relativePath: 'concepts/metrics-guide.md',
+    frontmatter: {
+      title: 'Metrics Guide',
+      description: 'Collects latency charts.',
+      tags: ['metrics']
+    },
+    body: 'Stores dashboard history.'
+  }
+];
+const hotFixHits = queryMod.rankSearchMatches(bigramFixtures, 'hot fix schema purge window');
+assert.strictEqual(hotFixHits.length, 1, 'Only hyphenated bigram hot-fix should rescue release-guide.md');
+assert.strictEqual(hotFixHits[0].concept.relativePath, 'concepts/release-guide.md', '3-char hyphenated bigram hot-fix in description must rescue hot fix query');
+
 const parsedLog = queryMod.parseLogSections('# Log\n\n## 2026-08-01\n- Older entry\n\n## 2026-10-15\n- Newer entry\n  continued detail\n');
 assert.strictEqual(parsedLog.length, 2, 'parseLogSections must extract dated log sections');
 assert.strictEqual(parsedLog[0].date, '2026-10-15', 'parseLogSections must return newest date first');
