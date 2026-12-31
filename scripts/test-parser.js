@@ -385,6 +385,35 @@ for (const relTarget of SHARED_CORE_MODULE_TARGETS) {
   assert.ok(fsMod.existsSync(absTarget), `Synced core module missing: ${relTarget}`);
   assert.ok(canonicalCoreBuf.equals(fsMod.readFileSync(absTarget)), `Synced core module out of parity: ${relTarget}`);
 }
+const canonicalCoreDir = path.resolve(__dirname, 'lib', 'core');
+const coreSubfiles = fsMod.readdirSync(canonicalCoreDir).filter(f => f.endsWith('.js')).sort();
+assert.ok(coreSubfiles.length >= 6, 'scripts/lib/core must contain modular core files');
+for (const skill of ['okf-lint', 'okf-maintain', 'okf-query', 'okf-wayfinder', 'okf-learn', 'okf-visualize']) {
+  for (const subfile of coreSubfiles) {
+    const srcBuf = fsMod.readFileSync(path.join(canonicalCoreDir, subfile));
+    const destPath = path.resolve(__dirname, '..', skill, 'scripts', 'lib', 'core', subfile);
+    assert.ok(fsMod.existsSync(destPath), `Synced core submodule missing: ${skill}/scripts/lib/core/${subfile}`);
+    assert.ok(srcBuf.equals(fsMod.readFileSync(destPath)), `Synced core submodule out of parity: ${skill}/scripts/lib/core/${subfile}`);
+  }
+}
+assert.strictEqual(typeof okfCore.extractLinks, 'function');
+assert.strictEqual(typeof okfCore.resolveMarkdownLinks, 'function');
+assert.strictEqual(typeof okfCore.stripCodeFromBody, 'function');
+assert.strictEqual(typeof okfCore.extractFootnoteRefs, 'function');
+assert.strictEqual(typeof okfCore.walkConceptFiles, 'function');
+assert.ok(okfCore.PLANNING_OR_SCRATCH_RE instanceof RegExp, 'PLANNING_OR_SCRATCH_RE must be exported');
+assert.ok(okfCore.OS_TEMP_PATH_RE instanceof RegExp, 'OS_TEMP_PATH_RE must be exported');
+assert.strictEqual(typeof okfCore.getRepoHeadSha, 'function', 'getRepoHeadSha must remain exported');
+assert.deepStrictEqual(
+  okfCore.extractLinks('See [Auth](concepts/auth.md#jwt) and `ignore [x](y.md)`'),
+  [{ label: 'Auth', target: 'concepts/auth.md' }]
+);
+assert.deepStrictEqual(
+  okfCore.extractFootnoteRefs('---\ntitle: T\n---\nFact[^src1] and `code[^ign]`.\n\n[^src1]: note'),
+  ['src1']
+);
+const syncedRuntimeMeta = require('../okf-query/scripts/lib/core/telemetry.js').detectRuntimeMetadata();
+assert.strictEqual(syncedRuntimeMeta.okfVersion, getSuiteVersion(), 'synced core telemetry must detect suite version');
 const shellClassifier = require('../okf-learn/scripts/lib/shell-classifier.js');
 assert.strictEqual(shellClassifier.isPureOkfShellCommand('node okf-query/scripts/query.js --file src/a.js | Select-String auth'), false, 'shell-classifier must reject piped OKF commands');
 assert.strictEqual(shellClassifier.isPureOkfShellCommand('node okf-query/scripts/query.js --search jwt > out.txt'), false, 'shell-classifier must reject redirected OKF commands');
