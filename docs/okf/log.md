@@ -2,6 +2,15 @@
 
 Newest changes recorded chronologically.
 
+## 2026-12-31
+- `okf-maintain`: timestamps (4, --ack-no-doc-change: Mechanical index.html panel refresh, internal maintain/prune modularization, and test-parser retrieval coverage without contract changes): concepts/interactive-simulator.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-installers.md.
+- `okf-maintain`: timestamps (8): concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-query-skill.md, concepts/okf-visualize-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-catalog-sync.md.
+- Modularized shared core, skill entrypoints, and lifecycle test suites, deduplicated helpers, and tuned `okf-query` retrieval ranking:
+  - Split `scripts/lib/okf-core.js` into `scripts/lib/core/` (`frontmatter.js`, `paths-and-bundles.js`, `markdown.js`, `git-drift.js`, `frontier-rules.js`, `telemetry.js`), retaining `okf-core.js` as a backwards-compatible barrel synced alongside `core/` across all 6 scripted skills via `scripts/sync-skills.js`.
+  - Deduplicated Markdown/link/concept-walking helpers across `okf-lint/scripts/lib/link-parser.js`, `okf-visualize/scripts/visualize.js`, `okf-maintain/scripts/prune.js`, `okf-query/scripts/query.js`, and `okf-query/scripts/lib/search-ranker.js`.
+  - Decomposed `okf-maintain/scripts/lib/hook-stop-gate.js` (`hook-shell-classifier.js`, `hook-transcript-inspector.js`), `okf-maintain/scripts/maintain.js` (`maintain-subcommands.js`, `maintain-sync.js`), `okf-learn/scripts/learn.js` (`performance-evaluator.js`, `learn-cli-modes.js`), and `okf-query/scripts/query.js` (`file-matcher.js`, `output-budgeter.js`), and split `scripts/tests/lifecycle-hardening.test.js` and `lifecycle-query-learn.test.js` into `hardening-hooks.test.js`, `hardening-platform.test.js`, `lifecycle-query.test.js`, and `lifecycle-learn-audit.test.js`.
+  - Tuned `okf-query/scripts/lib/search-ranker.js` (precompiled word-boundary token matching, strong-header partial rescue alongside pure-body-scatter exact matches, and hyphenated-bigram + `description` rescue), lifting golden eval `ALL Raw` from `95.48` to `98.31` while staying below the `98.5` non-saturation ceiling.
+
 ## 2026-12-30
 - `okf-maintain`: timestamps (2, --ack-no-doc-change: Bumped WAREHOUSE_ANALYZER_VERSION to 1.0.5 and added anonymized regression tests; documented in okf-learn-skill.md and okf-maintain-skill.md.): concepts/okf-efficacy-engine.md, concepts/skill-catalog-sync.md.
 - `okf-maintain`: timestamps (2): concepts/okf-learn-skill.md, concepts/okf-maintain-skill.md.
