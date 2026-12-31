@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node.js (CommonJS, built-in `node:test` & `node:assert`), pure zero-dependency JS, OKF lint/maintain/eval/sync scripts.
 
-**Spec:** [docs/superpowers/specs/2026-12-31-okf-modularization-and-retrieval-design.md](file:///D:/projects/okf-skills/docs/superpowers/specs/2026-12-31-okf-modularization-and-retrieval-design.md)
+**Spec:** [docs/superpowers/specs/2026-12-31-okf-modularization-and-retrieval-design.md](../specs/2026-12-31-okf-modularization-and-retrieval-design.md)
 
 ## Global Constraints
 
