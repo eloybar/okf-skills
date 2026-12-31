@@ -3,15 +3,9 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 const os = require('os');
 const {
-  SEARCH_STOPWORDS,
-  GENERIC_SUBTOKEN_STOPWORDS,
-  GENERIC_HEADER_RESCUE_STOPWORDS,
-  extractCasePreservedTerms,
   tokenizeSearchQuery,
   expandCompoundSubTokens,
   stemToken,
-  extractStemCounts,
-  normalizeAliases,
   rankSearchMatches
 } = require('./lib/search-ranker.js');
 const {
@@ -19,6 +13,8 @@ const {
   formatRecentLogBlock,
   searchLogSections
 } = require('./lib/log-query.js');
+const { matchFileTargets } = require('./lib/file-matcher.js');
+const { formatQueryContextBlock } = require('./lib/output-budgeter.js');
 
 const {
   parseFrontmatter,
@@ -29,11 +25,7 @@ const {
   isRootHygieneFile,
   debugLog,
   resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore,
-  detectRuntimeMetadata,
-  resolveTelemetryPath,
-  resolveTelemetryArchivePath,
-  recordTelemetry,
-  resolveResourceLocalPath
+  recordTelemetry
 } = require('./lib/okf-core.js');
 
 function collectPrimaryResourceUris(fm) {
@@ -82,26 +74,6 @@ function resolveWorkspaceAndBundle(args) {
     flags: ['--bundle', '--dir'],
     allowPositional: false
   });
-}
-
-const GIT_HYGIENE_FILES = new Set(['.gitignore', '.gitattributes', '.gitmodules']);
-
-function normalizeComparablePath(p) {
-  if (!p || typeof p !== 'string') return '';
-  const norm = path.normalize(p);
-  const root = path.parse(norm).root;
-  const stripped = norm === root ? norm : norm.replace(/[\\/]+$/, '');
-  return stripped.toLowerCase();
-}
-
-function isExternalToWorkspace(filePath, workspaceRoot) {
-  if (!filePath || typeof filePath !== 'string' || !workspaceRoot) return false;
-  const raw = filePath.trim();
-  if (!raw) return false;
-  const isAbsLike = path.isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw);
-  if (!isAbsLike) return false;
-  const rel = path.relative(path.resolve(workspaceRoot), path.resolve(raw));
-  return rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel);
 }
 
 function printHelp() {
@@ -213,213 +185,16 @@ function main() {
       }
     }
 
-    function matchSingleFile(rawFileArg) {
-      const fileMatches = [];
-      const wsTarget = path.resolve(workspaceRoot, rawFileArg);
-      const cwdTarget = path.resolve(process.cwd(), rawFileArg);
-      const strippedBundleRel = rawFileArg.replace(/^[\/\\]+/, '').replace(/^(?:docs[\/\\])?okf[\/\\]/i, '');
-      const bundleTarget = path.resolve(bundleRoot, strippedBundleRel);
-      const targetFile = fs.existsSync(wsTarget)
-        ? wsTarget
-        : (fs.existsSync(cwdTarget) ? cwdTarget : (fs.existsSync(bundleTarget) ? bundleTarget : wsTarget));
-      const targetExists = fs.existsSync(targetFile);
-      const normalizedTarget = normalizeComparablePath(targetFile);
-
-      // Tier 1A (primary resource / direct concept file) & Tier 1B (secondary sources): Exact file match or enclosing directory resource
-      const tier1Primary = [];
-      const tier1Secondary = [];
-      for (const c of allConcepts) {
-        if (normalizeComparablePath(c.absolutePath) === normalizedTarget) {
-          tier1Primary.push({ concept: c, matchTier: 'primary' });
-          continue;
-        }
-        let matchedPrimary = false;
-        for (const uri of collectPrimaryResourceUris(c.frontmatter)) {
-          const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
-          if (resPath) {
-            const normalizedRes = normalizeComparablePath(resPath);
-            if (normalizedTarget === normalizedRes || normalizedTarget.startsWith(normalizedRes + path.sep)) {
-              tier1Primary.push({ concept: c, matchTier: 'primary' });
-              matchedPrimary = true;
-              break;
-            }
-          }
-        }
-        if (matchedPrimary) continue;
-
-        for (const uri of collectSecondarySourceUris(c.frontmatter)) {
-          const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
-          if (resPath) {
-            const normalizedRes = normalizeComparablePath(resPath);
-            if (normalizedTarget === normalizedRes || normalizedTarget.startsWith(normalizedRes + path.sep)) {
-              tier1Secondary.push({ concept: c, matchTier: 'secondary' });
-              break;
-            }
-          }
-        }
-      }
-      fileMatches.push(...tier1Primary, ...tier1Secondary);
-
-      // Tier 1C: Suffix / Basename fallback when the queried path does not exist at that exact relative location
-      if (fileMatches.length === 0 && !targetExists) {
-        const rawRelNorm = rawFileArg.replace(/\\/g, '/').replace(/^\.?\//, '').toLowerCase();
-        const targetBase = path.basename(normalizedTarget);
-        const suffixPrimary = [];
-        const suffixSecondary = [];
-        const basePrimary = [];
-        const baseSecondary = [];
-
-        for (const c of allConcepts) {
-          let hitPrimarySuffix = false;
-          let hitPrimaryBase = false;
-          if (rawRelNorm.endsWith('.md')) {
-            const cRel = String(c.relativePath || '').replace(/\\/g, '/').toLowerCase();
-            const cBase = path.basename(cRel);
-            if (rawRelNorm.includes('/') && (cRel === rawRelNorm || cRel.endsWith('/' + rawRelNorm))) {
-              suffixPrimary.push({ concept: c, matchTier: 'primary', fallback: 'fallback-suffix' });
-              continue;
-            }
-            if (targetBase && cBase === targetBase) {
-              basePrimary.push({ concept: c, matchTier: 'primary', fallback: 'fallback-basename' });
-              hitPrimaryBase = true;
-            }
-          }
-          for (const uri of collectPrimaryResourceUris(c.frontmatter)) {
-            const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
-            if (!resPath) continue;
-            const resRel = path.relative(workspaceRoot, resPath).replace(/\\/g, '/').toLowerCase();
-            const resBase = path.basename(resPath).toLowerCase();
-            if (rawRelNorm.includes('/') && (resRel === rawRelNorm || resRel.endsWith('/' + rawRelNorm))) {
-              suffixPrimary.push({ concept: c, matchTier: 'primary', fallback: 'fallback-suffix' });
-              hitPrimarySuffix = true;
-              break;
-            }
-            if (targetBase && resBase === targetBase) {
-              basePrimary.push({ concept: c, matchTier: 'primary', fallback: 'fallback-basename' });
-              hitPrimaryBase = true;
-            }
-          }
-          if (hitPrimarySuffix) continue;
-
-          for (const uri of collectSecondarySourceUris(c.frontmatter)) {
-            const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
-            if (!resPath) continue;
-            const resRel = path.relative(workspaceRoot, resPath).replace(/\\/g, '/').toLowerCase();
-            const resBase = path.basename(resPath).toLowerCase();
-            if (rawRelNorm.includes('/') && (resRel === rawRelNorm || resRel.endsWith('/' + rawRelNorm))) {
-              suffixSecondary.push({ concept: c, matchTier: 'secondary', fallback: 'fallback-suffix' });
-              break;
-            }
-            if (!hitPrimaryBase && targetBase && resBase === targetBase) {
-              baseSecondary.push({ concept: c, matchTier: 'secondary', fallback: 'fallback-basename' });
-              break;
-            }
-          }
-        }
-
-        if (suffixPrimary.length > 0 || suffixSecondary.length > 0) {
-          fileMatches.push(...suffixPrimary, ...suffixSecondary);
-        } else if (basePrimary.length > 0 || baseSecondary.length > 0) {
-          fileMatches.push(...basePrimary, ...baseSecondary);
-        }
-      }
-
-      // Tier 2: Directory / Subsystem match (target resides in the same directory as a documented resource)
-      if (fileMatches.length === 0) {
-        const wsNorm = normalizeComparablePath(workspaceRoot);
-        const tier2Primary = [];
-        const tier2Secondary = [];
-        for (const c of allConcepts) {
-          let matchedDirPrimary = false;
-          for (const uri of collectPrimaryResourceUris(c.frontmatter)) {
-            const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
-            if (resPath) {
-              const resDir = normalizeComparablePath(path.dirname(path.normalize(resPath)));
-              if (resDir !== wsNorm && (normalizedTarget === resDir || normalizedTarget.startsWith(resDir + path.sep))) {
-                tier2Primary.push({ concept: c, matchTier: 'directory' });
-                matchedDirPrimary = true;
-                break;
-              }
-            }
-          }
-          if (matchedDirPrimary) continue;
-
-          for (const uri of collectSecondarySourceUris(c.frontmatter)) {
-            const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
-            if (resPath) {
-              const resDir = normalizeComparablePath(path.dirname(path.normalize(resPath)));
-              if (resDir !== wsNorm && (normalizedTarget === resDir || normalizedTarget.startsWith(resDir + path.sep))) {
-                tier2Secondary.push({ concept: c, matchTier: 'directory' });
-                break;
-              }
-            }
-          }
-        }
-        fileMatches.push(...tier2Primary, ...tier2Secondary);
-      }
-
-      // Tier 2B: Root repository hygiene/config file fallback (e.g. .gitignore, .gitattributes, LICENSE)
-      if (fileMatches.length === 0 && !isExternalToWorkspace(rawFileArg, workspaceRoot) && isRootHygieneFile(rawFileArg, workspaceRoot)) {
-        const baseName = path.basename(normalizedTarget).toLowerCase();
-        if (GIT_HYGIENE_FILES.has(baseName)) {
-          for (const c of allConcepts) {
-            const fm = c.frontmatter || {};
-            const rel = (c.relativePath || '').toLowerCase();
-            const title = (fm.title || '').toLowerCase();
-            const tags = (fm.tags || []).map(t => String(t).toLowerCase());
-            if (rel.includes('git') || title.includes('git') || tags.includes('git')) {
-              fileMatches.push({ concept: c, matchTier: 'root-config' });
-            }
-          }
-        }
-        if (fileMatches.length === 0) {
-          const rootReadme = normalizeComparablePath(path.join(workspaceRoot, 'README.md'));
-          const rootPkg = normalizeComparablePath(path.join(workspaceRoot, 'package.json'));
-          for (const c of allConcepts) {
-            for (const uri of collectPrimaryResourceUris(c.frontmatter)) {
-              const resPath = resolveResourceLocalPath(uri, workspaceRoot, bundleRoot);
-              if (resPath) {
-                const normRes = normalizeComparablePath(resPath);
-                if (normRes === rootReadme || normRes === rootPkg) {
-                  fileMatches.push({ concept: c, matchTier: 'root-config' });
-                  break;
-                }
-              }
-            }
-            if (fileMatches.length > 0) break;
-          }
-        }
-      }
-
-      if (!targetExists && fileMatches.length > 0 && !missingQueriedFiles.includes(rawFileArg)) {
-        missingQueriedFiles.push(rawFileArg);
-      }
-
-      return fileMatches;
-    }
-
-    const byRelPath = new Map();
-    const tierPriority = { primary: 3, secondary: 2, directory: 1, 'root-config': 1 };
-    for (const rawFileArg of rawFileArgs) {
-      for (const entry of matchSingleFile(rawFileArg)) {
-        const key = entry.concept.relativePath;
-        if (!byRelPath.has(key)) {
-          byRelPath.set(key, { ...entry });
-        } else {
-          const existing = byRelPath.get(key);
-          if ((tierPriority[entry.matchTier] || 0) > (tierPriority[existing.matchTier] || 0)) {
-            existing.matchTier = entry.matchTier;
-          }
-          if (!existing.fallback && entry.fallback) {
-            existing.fallback = entry.fallback;
-          }
-        }
-      }
-    }
-    const deduped = Array.from(byRelPath.values());
-    const primaries = deduped.filter(e => e.matchTier === 'primary');
-    const others = deduped.filter(e => e.matchTier !== 'primary');
-    matchedEntries.push(...primaries, ...others);
+    const matchRes = matchFileTargets({
+      rawFileArgs,
+      allConcepts,
+      workspaceRoot,
+      bundleRoot,
+      collectPrimaryResourceUris,
+      collectSecondarySourceUris
+    });
+    missingQueriedFiles.push(...matchRes.missingQueriedFiles);
+    matchedEntries.push(...matchRes.matchedEntries);
   } else if (searchIndex !== -1 && searchKeyword) {
     const chosen = rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceUris);
     for (const item of chosen) {
@@ -488,298 +263,19 @@ function main() {
     return;
   }
 
-  const MAX_CONCEPT_CHARS = 12000;
-  const MAX_FULL_SEARCH_BODY_CHARS = 32000;
-  const MAX_FILE_FULL_CONCEPTS = 3;
-  const MAX_SEARCH_FULL_CONCEPTS = 5;
-  const MAX_DISPLAYED_MATCHES = 10;
-  const isMultiSearchFull = forceFull && searchIndex !== -1 && matchedEntries.length > 1;
-  let totalBodyCharsPrinted = 0;
-
-  function sliceToUtf8Bytes(str, maxBytes) {
-    if (!str || maxBytes <= 0) return '';
-    if (Buffer.byteLength(str, 'utf8') <= maxBytes) return str;
-    let low = 0;
-    let high = Math.min(str.length, maxBytes);
-    while (low < high) {
-      const mid = Math.ceil((low + high) / 2);
-      if (Buffer.byteLength(str.slice(0, mid), 'utf8') <= maxBytes) {
-        low = mid;
-      } else {
-        high = mid - 1;
-      }
-    }
-    // Avoid splitting a UTF-16 surrogate pair
-    if (low > 0 && low < str.length) {
-      const code = str.charCodeAt(low - 1);
-      if (code >= 0xd800 && code <= 0xdbff) low--;
-    }
-    let cut = str.slice(0, low);
-    // Prefer breaking cleanly on a newline near the end of the slice
-    const lastNl = cut.lastIndexOf('\n');
-    if (lastNl > Math.floor(low * 0.78)) {
-      cut = cut.slice(0, lastNl);
-    }
-    return cut;
-  }
-
-  function buildBoundedToc(sections, maxTocBytes) {
-    const headings = sections
-      .filter(s => s.heading !== '(Introduction)')
-      .map(s => '  ' + s.heading);
-    if (headings.length === 0) return '';
-    const fullToc = headings.join('\n');
-    if (Buffer.byteLength(fullToc, 'utf8') <= maxTocBytes) return fullToc;
-    const kept = [];
-    let used = 0;
-    for (let i = 0; i < headings.length; i++) {
-      const lineBytes = Buffer.byteLength(headings[i] + '\n', 'utf8');
-      if (kept.length > 0 && used + lineBytes + 32 > maxTocBytes) {
-        kept.push(`  ... (+${headings.length - i} more sections)`);
-        break;
-      }
-      kept.push(headings[i]);
-      used += lineBytes;
-    }
-    return kept.join('\n');
-  }
-
-  function formatConceptBody(concept, maxBytes = MAX_CONCEPT_CHARS) {
-    const trimmed = concept.body.trim();
-    const trimmedBytes = Buffer.byteLength(trimmed, 'utf8');
-    if ((forceFull && !isMultiSearchFull) || trimmedBytes <= maxBytes) {
-      return trimmed;
-    }
-
-    const lines = trimmed.split(/\r?\n/);
-    const sections = [];
-    let current = { heading: '(Introduction)', lines: [] };
-    for (const line of lines) {
-      if (/^#{1,3}\s+/.test(line)) {
-        if (current.lines.length > 0 || current.heading !== '(Introduction)') {
-          sections.push(current);
-        }
-        current = { heading: line.trim(), lines: [line] };
-      } else {
-        current.lines.push(line);
-      }
-    }
-    if (current.lines.length > 0) sections.push(current);
-
-    const maxTocBytes = Math.max(240, Math.min(1400, Math.floor(maxBytes * 0.25)));
-    const toc = buildBoundedToc(sections, maxTocBytes);
-
-    if (searchKeyword) {
-      const subToks = extractCasePreservedTerms(rawSearchString).flatMap(expandCompoundSubTokens);
-      const allSectionTokens = Array.from(new Set([...searchTokens, ...subToks]));
-
-      let matchingSections = sections
-        .map((s, order) => {
-          const headLower = s.heading.toLowerCase();
-          const bodyLower = s.lines.join('\n').toLowerCase();
-          let score = 0;
-          if (headLower.includes(searchKeyword)) score += 20;
-          else if (bodyLower.includes(searchKeyword)) score += 10;
-          for (const tok of allSectionTokens) {
-            if (headLower.includes(tok)) score += 3;
-            else if (bodyLower.includes(tok)) score += 1;
-          }
-          return { section: s, order, score };
-        })
-        .filter(item => item.score > 0);
-
-      if (matchingSections.length > 0) {
-        matchingSections.sort((a, b) => (b.score - a.score) || (a.order - b.order));
-        const prefix = `[Concept Outline (${concept.relativePath})]\n${toc}\n\n[Matching Sections for "${rawSearchString}"]\n`;
-        const suffix = `\n\n(Note: Showing matching sections from ${concept.relativePath} [${trimmed.length} chars total]. Pass --full to print entire concept.)`;
-        const availExcerptBytes = maxBytes - Buffer.byteLength(prefix + suffix, 'utf8');
-        if (availExcerptBytes >= 280) {
-          const picked = [];
-          let usedBytes = 0;
-          const sep = '\n\n---\n\n';
-          const sepBytes = Buffer.byteLength(sep, 'utf8');
-          for (const item of matchingSections) {
-            const secText = item.section.lines.join('\n').trim();
-            const secBytes = Buffer.byteLength(secText, 'utf8');
-            const needed = picked.length > 0 ? sepBytes + secBytes : secBytes;
-            if (usedBytes + needed <= availExcerptBytes) {
-              picked.push(secText);
-              usedBytes += needed;
-            } else {
-              const remainingForSection = availExcerptBytes - usedBytes - (picked.length > 0 ? sepBytes : 0);
-              const trimNote = '\n... [Section truncated; pass --full]';
-              const minUseful = picked.length === 0 ? 120 : 500;
-              const trimBudget = remainingForSection - Buffer.byteLength(trimNote, 'utf8');
-              if (trimBudget >= minUseful) {
-                picked.push(sliceToUtf8Bytes(secText, trimBudget) + trimNote);
-                usedBytes = availExcerptBytes;
-              }
-              break;
-            }
-          }
-          if (picked.length > 0) {
-            return `${prefix}${picked.join(sep)}${suffix}`;
-          }
-        }
-      }
-    }
-
-    const truncSuffix = `\n\n... [Truncated at ${maxBytes}B of ${trimmedBytes}B from ${concept.relativePath}. Pass --full or read ${concept.relativePath} directly for remaining sections]${toc ? `\nSection Outline:\n${toc}` : ''}`;
-    const availHeadBytes = Math.max(160, maxBytes - Buffer.byteLength(truncSuffix, 'utf8'));
-    return `${sliceToUtf8Bytes(trimmed, availHeadBytes)}${truncSuffix}`;
-  }
-
-  function buildConceptHeaderLines(c, includeFullMeta) {
-    const headerLines = [
-      `[Concept: ${c.frontmatter.title || c.relativePath}]`,
-      `File:        ${c.relativePath}`,
-      `Type:        ${c.frontmatter.type}`
-    ];
-    if (includeFullMeta) {
-      if (c.frontmatter.description) headerLines.push(`Description: ${c.frontmatter.description}`);
-      if (c.frontmatter.resource)    headerLines.push(`Resource:    ${c.frontmatter.resource}`);
-      const secondaryUris = collectSecondarySourceUris(c.frontmatter);
-      if (secondaryUris.length > 0) {
-        const previewUris = secondaryUris.slice(0, 8);
-        const moreSuffix = secondaryUris.length > 8 ? ` (+${secondaryUris.length - 8} more)` : '';
-        headerLines.push(`Sources:     ${previewUris.join(', ')}${moreSuffix}`);
-      }
-      if (c.frontmatter.runtime)     headerLines.push(`Runtime:     ${c.frontmatter.runtime}`);
-      if (c.frontmatter.computation) headerLines.push(`Computation: ${c.frontmatter.computation}`);
-      if (c.frontmatter.tags)        headerLines.push(`Tags:        ${c.frontmatter.tags.join(', ')}`);
-      if (c.frontmatter.status)      headerLines.push(`Status:      ${c.frontmatter.status}`);
-      if (c.frontmatter.stale_after) headerLines.push(`Stale After: ${c.frontmatter.stale_after}`);
-
-      let trustTier = 'unverified';
-      if (c.frontmatter.verified) {
-        const verifications = Array.isArray(c.frontmatter.verified) ? c.frontmatter.verified : [c.frontmatter.verified];
-        const hasHuman = verifications.some(v => v && v.by && String(v.by).startsWith('human:'));
-        trustTier = hasHuman ? 'human-reviewed' : 'machine-confirmed';
-      }
-      headerLines.push(`Trust Tier:  ${trustTier}`);
-    }
-    return headerLines;
-  }
-
-  function buildCompactNoticeLine(entry, idx, totalCount, withinCountBudget) {
-    const c = entry.concept;
-    if (!isMultiSearchFull && !withinCountBudget && entry.matchTier === 'search') {
-      return `(Additional search match [${idx + 1} of ${totalCount}]. Query --file ${c.relativePath} --full or read ${c.relativePath} for full concept body.)`;
-    }
-    if (!isMultiSearchFull && !withinCountBudget) {
-      return `(Matched via secondary sources: binding [${idx + 1} of ${totalCount}]. Read ${c.relativePath} or pass --full for full concept body.)`;
-    }
-    return `(Omitted full body to stay within cumulative context budget [${idx + 1} of ${totalCount}]. Query --file ${c.relativePath} --full or read ${c.relativePath} for full concept body.)`;
-  }
-
-  function estimateCompactEntryBytes(entry, idx, totalCount) {
-    const c = entry.concept;
-    const within =
-      entry.matchTier === 'search'
-        ? idx < MAX_SEARCH_FULL_CONCEPTS
-        : (entry.matchTier === 'primary' || idx < MAX_FILE_FULL_CONCEPTS);
-    const lines = [
-      ...buildConceptHeaderLines(c, false),
-      '----------------------------------------',
-      buildCompactNoticeLine(entry, idx, totalCount, within),
-      '\n========================================\n'
-    ];
-    return Buffer.byteLength(lines.join('\n') + '\n', 'utf8');
-  }
-
-  // Format and output matched concepts
-  let outputBytes = 0;
-  const origConsoleLog = console.log;
-  console.log = (...logArgs) => {
-    outputBytes += Buffer.byteLength(logArgs.map(String).join(' ') + '\n', 'utf8');
-    origConsoleLog(...logArgs);
-  };
-  console.log(`=== OKF CONTEXT BLOCK (${matchedEntries.length} concept(s) found) ===\n`);
-  if (missingQueriedFiles.length > 0) {
-    console.log(`Note: Queried path(s) not found on disk: ${missingQueriedFiles.join(', ')} (matched via fallback/directory — check Resource/Sources below for exact file paths).\n`);
-  }
-  const displayedCount = forceFull ? matchedEntries.length : Math.min(matchedEntries.length, MAX_DISPLAYED_MATCHES);
-  let omittedFooterText = '';
-  if (matchedEntries.length > displayedCount) {
-    const remainingEntries = matchedEntries.slice(displayedCount);
-    const previewRemaining = remainingEntries.slice(0, 15).map(e => `  - ${e.concept.relativePath} (${e.concept.frontmatter.title || e.concept.frontmatter.type || 'Concept'})`);
-    const extraTail = remainingEntries.length > 15 ? `\n  ... and ${remainingEntries.length - 15} more.` : '';
-    omittedFooterText = `Additional matches omitted for context budget (${remainingEntries.length} more):\n${previewRemaining.join('\n')}${extraTail}\n\n========================================\n`;
-  }
-  const logSearchBytes = (logSearch && logSearch.found) ? Buffer.byteLength(logSearch.text + '\n', 'utf8') : 0;
-  const omittedFooterBytes = (omittedFooterText ? Buffer.byteLength(omittedFooterText + '\n', 'utf8') : 0) + logSearchBytes;
-  const compactEntryBytesList = [];
-  for (let i = 0; i < displayedCount; i++) {
-    compactEntryBytesList.push(estimateCompactEntryBytes(matchedEntries[i], i, matchedEntries.length));
-  }
-  const dividerAndFooterBytes = Buffer.byteLength('----------------------------------------\n\n========================================\n\n', 'utf8');
-
-  for (let idx = 0; idx < displayedCount; idx++) {
-    const entry = matchedEntries[idx];
-    const c = entry.concept;
-    const withinCountBudget =
-      entry.matchTier === 'search'
-        ? idx < MAX_SEARCH_FULL_CONCEPTS
-        : (entry.matchTier === 'primary' || idx < MAX_FILE_FULL_CONCEPTS);
-
-    let trailingReservedBytes = omittedFooterBytes;
-    for (let j = idx + 1; j < displayedCount; j++) {
-      trailingReservedBytes += compactEntryBytesList[j];
-    }
-    const fullHeaderLines = buildConceptHeaderLines(c, true);
-    const fullHeaderBytes = Buffer.byteLength(fullHeaderLines.join('\n') + '\n', 'utf8') + dividerAndFooterBytes;
-    const remainingOutputBytes = DEFAULT_MAX_OUTPUT_BYTES - outputBytes - fullHeaderBytes - trailingReservedBytes;
-    const remainingFullSearchBudget = MAX_FULL_SEARCH_BODY_CHARS - totalBodyCharsPrinted;
-
-    const shouldPrintFull = isMultiSearchFull
-      ? (idx === 0 || remainingFullSearchBudget >= 1500)
-      : (forceFull || (withinCountBudget && (idx === 0 || remainingOutputBytes >= 750)));
-
-    const headerLinesToPrint = shouldPrintFull ? fullHeaderLines : buildConceptHeaderLines(c, false);
-    for (const hLine of headerLinesToPrint) {
-      console.log(hLine);
-    }
-
-    console.log(`----------------------------------------`);
-    if (shouldPrintFull) {
-      let perConceptBudget;
-      if (isMultiSearchFull) {
-        perConceptBudget = idx === 0 ? MAX_FULL_SEARCH_BODY_CHARS : Math.max(1500, remainingFullSearchBudget);
-      } else if (forceFull) {
-        perConceptBudget = MAX_CONCEPT_CHARS;
-      } else if (displayedCount === 1) {
-        perConceptBudget = Math.max(1200, remainingOutputBytes);
-      } else if (idx === 0) {
-        const nextEntry = matchedEntries[1];
-        const nextWithin =
-          nextEntry.matchTier === 'search'
-            ? 1 < MAX_SEARCH_FULL_CONCEPTS
-            : (nextEntry.matchTier === 'primary' || 1 < MAX_FILE_FULL_CONCEPTS);
-        if (nextWithin && remainingOutputBytes > 2400) {
-          const nextBodyBytes = Buffer.byteLength(nextEntry.concept.body.trim(), 'utf8');
-          const reserveForNext = Math.min(nextBodyBytes + 400, Math.floor(remainingOutputBytes * 0.42));
-          perConceptBudget = Math.max(1600, remainingOutputBytes - reserveForNext);
-        } else {
-          perConceptBudget = Math.max(1200, remainingOutputBytes);
-        }
-      } else {
-        perConceptBudget = Math.max(700, remainingOutputBytes);
-      }
-      const renderedBody = formatConceptBody(c, perConceptBudget);
-      totalBodyCharsPrinted += renderedBody.length;
-      console.log(renderedBody);
-    } else {
-      console.log(buildCompactNoticeLine(entry, idx, matchedEntries.length, withinCountBudget));
-    }
-    console.log(`\n========================================\n`);
-  }
-  if (omittedFooterText) {
-    console.log(omittedFooterText);
-  }
-  if (logSearch && logSearch.found) {
-    console.log(logSearch.text);
-  }
-  console.log = origConsoleLog;
+  const { text: formattedText, outputBytes } = formatQueryContextBlock({
+    matchedEntries,
+    missingQueriedFiles,
+    forceFull,
+    isSearchMode: searchIndex !== -1,
+    maxOutputBytes: DEFAULT_MAX_OUTPUT_BYTES,
+    searchKeyword,
+    rawSearchString,
+    searchTokens,
+    logSearch,
+    collectSecondarySourceUris
+  });
+  console.log(formattedText);
 
   const durationMs = Date.now() - startTime;
   const matchTiers = Array.from(new Set(matchedEntries.map(e => e.fallback || e.matchTier)));
