@@ -22,6 +22,11 @@ const {
 
 const {
   parseFrontmatter,
+  getConceptBody,
+  walkConceptFiles,
+  collectConceptResourceUris,
+  ROOT_HYGIENE_FILES,
+  isRootHygieneFile,
   debugLog,
   resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore,
   detectRuntimeMetadata,
@@ -30,14 +35,6 @@ const {
   recordTelemetry,
   resolveResourceLocalPath
 } = require('./lib/okf-core.js');
-
-
-
-function getConceptBody(content) {
-  return content.replace(/^---[\s\S]*?---\r?\n/, '');
-}
-
-
 
 function collectPrimaryResourceUris(fm) {
   const uris = [];
@@ -59,36 +56,22 @@ function collectSecondarySourceUris(fm) {
   return uris;
 }
 
-function collectConceptResourceUris(fm) {
-  return [...collectPrimaryResourceUris(fm), ...collectSecondarySourceUris(fm)];
-}
-
 function scanConcepts(dir, bundleRoot, workspaceRoot, matches = []) {
-  if (!fs.existsSync(dir)) return matches;
-  const files = fs.readdirSync(dir);
-  for (const file of files) {
-    const fullPath = path.join(dir, file);
-    const stat = fs.statSync(fullPath);
-    if (stat.isDirectory()) {
-      if (file.toLowerCase() === 'archive') continue;
-      scanConcepts(fullPath, bundleRoot, workspaceRoot, matches);
-    } else if (stat.isFile() && file.endsWith('.md')) {
-      if (file === 'index.md' || file === 'log.md') continue;
-      try {
-        const content = fs.readFileSync(fullPath, 'utf8');
-        const fm = parseFrontmatter(content);
-        const body = getConceptBody(content);
-        if (fm) {
-          matches.push({
-            relativePath: path.relative(bundleRoot, fullPath).replace(/\\/g, '/'),
-            absolutePath: fullPath,
-            frontmatter: fm,
-            body: body
-          });
-        }
-      } catch (e) {
-        debugLog('query-scanConcepts', e);
+  for (const fullPath of walkConceptFiles(dir, bundleRoot)) {
+    try {
+      const content = fs.readFileSync(fullPath, 'utf8');
+      const fm = parseFrontmatter(content);
+      const body = getConceptBody(content);
+      if (fm) {
+        matches.push({
+          relativePath: path.relative(bundleRoot, fullPath).replace(/\\/g, '/'),
+          absolutePath: fullPath,
+          frontmatter: fm,
+          body: body
+        });
       }
+    } catch (e) {
+      debugLog('query-scanConcepts', e);
     }
   }
   return matches;
@@ -101,17 +84,7 @@ function resolveWorkspaceAndBundle(args) {
   });
 }
 
-const ROOT_HYGIENE_FILES = new Set([
-  '.gitignore', '.gitattributes', '.gitmodules', '.editorconfig',
-  '.nvmrc', '.node-version', '.npmrc', '.yarnrc', '.yarnrc.yml',
-  '.prettierignore', '.eslintignore', '.dockerignore', '.stylelintignore',
-  'license', 'license.md', 'license.txt', 'skills-lock.json',
-  'agents.md', 'claude.md', 'gemini.md', '.cursorrules', '.windsurfrules', '.clinerules'
-]);
 const GIT_HYGIENE_FILES = new Set(['.gitignore', '.gitattributes', '.gitmodules']);
-
-const PLANNING_OR_SCRATCH_RE = /(?:^|\/)(?:docs\/superpowers|\.(?:superpowers|agents|claude|gemini|scratch)|scratch|scratchpad)\//i;
-const OS_TEMP_PATH_RE = /(?:^|\/)(?:AppData\/Local\/Temp|private\/tmp|var\/folders)\//i;
 
 function normalizeComparablePath(p) {
   if (!p || typeof p !== 'string') return '';
@@ -129,30 +102,6 @@ function isExternalToWorkspace(filePath, workspaceRoot) {
   if (!isAbsLike) return false;
   const rel = path.relative(path.resolve(workspaceRoot), path.resolve(raw));
   return rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel);
-}
-
-function isRootHygieneFile(filePath, workspaceRoot = null) {
-  if (!filePath || typeof filePath !== 'string') return false;
-  const raw = filePath.trim();
-  if (!raw) return false;
-  const isAbsLike = path.isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw);
-  if (workspaceRoot && isAbsLike) {
-    const rel = path.relative(path.resolve(workspaceRoot), path.resolve(raw));
-    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
-      return true;
-    }
-    const relNorm = rel.replace(/\\/g, '/');
-    if (PLANNING_OR_SCRATCH_RE.test(relNorm)) return true;
-    return ROOT_HYGIENE_FILES.has(path.basename(relNorm).toLowerCase());
-  }
-  const cleaned = raw.replace(/\\/g, '/').replace(/^\.?\//, '');
-  if (!cleaned) return false;
-  if (PLANNING_OR_SCRATCH_RE.test(cleaned)) return true;
-  if (!workspaceRoot && (OS_TEMP_PATH_RE.test(cleaned) || /^\/tmp\//i.test(raw.replace(/\\/g, '/')))) {
-    return true;
-  }
-  const base = path.basename(cleaned).toLowerCase();
-  return ROOT_HYGIENE_FILES.has(base);
 }
 
 function printHelp() {

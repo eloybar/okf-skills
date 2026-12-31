@@ -18,7 +18,7 @@ function parseArgs() {
   return args;
 }
 
-const { parseFrontmatter } = require('./lib/okf-core.js');
+const { parseFrontmatter, resolveMarkdownLinks, walkConceptFiles } = require('./lib/okf-core.js');
 
 function parseFrontmatterWithBody(content) {
   const match = content.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
@@ -32,62 +32,7 @@ function parseFrontmatterWithBody(content) {
 }
 
 function extractLinks(body, docDir, bundleRoot) {
-  // Strip fenced code blocks and inline backticked code
-  const stripped = body
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/`[^`\r\n]+`/g, '');
-
-  const linkRe = /\]\(([^)\s]+\.md)(?:#[A-Za-z0-9_\-]*)?\)/g;
-  const out = [];
-  const seen = new Set();
-  const bundleRootResolved = path.resolve(bundleRoot);
-
-  let match;
-  while ((match = linkRe.exec(stripped)) !== null) {
-    const target = match[1];
-    if (target.includes('://')) {
-      continue;
-    }
-    try {
-      let resolvedPath;
-      if (target.startsWith('/')) {
-        resolvedPath = path.join(bundleRootResolved, target);
-      } else {
-        resolvedPath = path.resolve(docDir, target);
-      }
-      const relative = path.relative(bundleRootResolved, resolvedPath);
-      let rel = relative.split(path.sep).join('/');
-      if (rel.endsWith('.md')) {
-        rel = rel.slice(0, -3);
-      }
-      if (rel && !seen.has(rel)) {
-        seen.add(rel);
-        out.push(rel);
-      }
-    } catch (e) {
-      // Ignore resolving errors
-    }
-  }
-  return out;
-}
-
-function walkConcepts(dir, bundleRoot, list = []) {
-  const files = fs.readdirSync(dir);
-  for (const file of files) {
-    const fullPath = path.join(dir, file);
-    const stat = fs.statSync(fullPath);
-    if (stat.isDirectory()) {
-      if (file.toLowerCase() === 'archive') continue;
-      walkConcepts(fullPath, bundleRoot, list);
-    } else if (stat.isFile() && file.endsWith('.md')) {
-      const lowerFile = file.toLowerCase();
-      if (lowerFile === 'index.md' || lowerFile === 'log.md') {
-        continue;
-      }
-      list.push(fullPath);
-    }
-  }
-  return list;
+  return resolveMarkdownLinks(body, docDir, bundleRoot);
 }
 
 function buildGraph(concepts) {
@@ -214,7 +159,7 @@ function main() {
     process.exit(1);
   }
 
-  const mdFiles = walkConcepts(bundleRoot, bundleRoot);
+  const mdFiles = walkConceptFiles(bundleRoot, bundleRoot);
   const concepts = [];
 
   for (const mdPath of mdFiles) {

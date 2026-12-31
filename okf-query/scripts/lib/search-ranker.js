@@ -10,21 +10,7 @@ const GENERIC_HEADER_RESCUE_STOPWORDS = new Set([
   'architecture', 'guide', 'overview', 'config', 'configuration'
 ]);
 
-function defaultCollectConceptResourceUris(fm) {
-  const uris = [];
-  if (!fm) return uris;
-  if (fm.resource) uris.push(fm.resource);
-  if (Array.isArray(fm.sources)) {
-    for (const src of fm.sources) {
-      const raw = typeof src === 'string' ? src : (src && src.resource);
-      if (raw) uris.push(raw);
-    }
-  }
-  if (fm.computation) uris.push(fm.computation);
-  if (fm.executor && fm.executor.resource) uris.push(fm.executor.resource);
-  if (fm.attester && fm.attester.resource) uris.push(fm.attester.resource);
-  return uris;
-}
+const { collectConceptResourceUris: defaultCollectConceptResourceUris } = require('./okf-core.js');
 
 function extractCasePreservedTerms(rawQuery) {
   if (!rawQuery || typeof rawQuery !== 'string') return [];
