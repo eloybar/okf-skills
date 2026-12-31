@@ -114,13 +114,18 @@ function extractStemCounts(text) {
   return { counts, total };
 }
 
-function hasWordBoundaryMatch(blob, term) {
-  if (!blob || !term) return false;
-  if (/[./\\:_-]/.test(term)) {
-    return blob.includes(term);
-  }
+function compileWordBoundaryRegex(term) {
+  if (!term || /[./\\:_-]/.test(term)) return null;
   const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:^|[^a-z0-9_-])${escaped}(?:$|[^a-z0-9_-])`).test(blob);
+  return new RegExp(`(?:^|[^a-z0-9_-])${escaped}(?:$|[^a-z0-9_-])`);
+}
+
+function hasWordBoundaryMatch(blob, term, compiledRegex) {
+  if (!blob || !term) return false;
+  if (compiledRegex === undefined) {
+    compiledRegex = compileWordBoundaryRegex(term);
+  }
+  return compiledRegex ? compiledRegex.test(blob) : blob.includes(term);
 }
 
 function normalizeAliases(rawAliases) {
@@ -145,12 +150,15 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
   const termGroups = caseTerms.map(rawTerm => {
     const tok = rawTerm.toLowerCase();
     const strippedSlash = tok.replace(/^\/+|\/+$/g, '');
+    const alt = strippedSlash && strippedSlash !== tok ? strippedSlash : null;
     const stem = stemToken(strippedSlash || tok);
     return {
       rawTerm,
       tok,
+      tokRegex: compileWordBoundaryRegex(tok),
       stem,
-      strippedSlash: strippedSlash && strippedSlash !== tok ? strippedSlash : null,
+      strippedSlash: alt,
+      altRegex: alt ? compileWordBoundaryRegex(alt) : null,
       subTokens: expandCompoundSubTokens(rawTerm)
     };
   });
@@ -222,28 +230,30 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
     let weightedScore = (isExactPhrase ? 100 : 0) + (isHeaderExactPhrase ? 50 : 0);
     for (const group of termGroups) {
       const tok = group.tok;
+      const tokRe = group.tokRegex;
       const alt = group.strippedSlash;
-      const matchedFull = hasWordBoundaryMatch(fullBlob, tok) || (alt && hasWordBoundaryMatch(fullBlob, alt));
+      const altRe = group.altRegex;
+      const matchedFull = hasWordBoundaryMatch(fullBlob, tok, tokRe) || (alt && hasWordBoundaryMatch(fullBlob, alt, altRe));
       if (matchedFull) {
         tokenHitCount++;
         let inHeader = false;
-        if (hasWordBoundaryMatch(title, tok) || (alt && hasWordBoundaryMatch(title, alt))) {
+        if (hasWordBoundaryMatch(title, tok, tokRe) || (alt && hasWordBoundaryMatch(title, alt, altRe))) {
           weightedScore += 10;
           inHeader = true;
         }
-        if (aliases.some(a => hasWordBoundaryMatch(a, tok) || (alt && hasWordBoundaryMatch(a, alt)))) {
+        if (aliases.some(a => hasWordBoundaryMatch(a, tok, tokRe) || (alt && hasWordBoundaryMatch(a, alt, altRe)))) {
           weightedScore += 10;
           inHeader = true;
         }
-        if (tags.some(t => hasWordBoundaryMatch(t, tok) || (alt && hasWordBoundaryMatch(t, alt))) || hasWordBoundaryMatch(relPath, tok) || (alt && hasWordBoundaryMatch(relPath, alt))) {
+        if (tags.some(t => hasWordBoundaryMatch(t, tok, tokRe) || (alt && hasWordBoundaryMatch(t, alt, altRe))) || hasWordBoundaryMatch(relPath, tok, tokRe) || (alt && hasWordBoundaryMatch(relPath, alt, altRe))) {
           weightedScore += 8;
           inHeader = true;
         }
-        if (hasWordBoundaryMatch(desc, tok) || (alt && hasWordBoundaryMatch(desc, alt))) {
+        if (hasWordBoundaryMatch(desc, tok, tokRe) || (alt && hasWordBoundaryMatch(desc, alt, altRe))) {
           weightedScore += 6;
           inHeader = true;
         }
-        if (hasWordBoundaryMatch(sourcesText, tok) || (alt && hasWordBoundaryMatch(sourcesText, alt))) {
+        if (hasWordBoundaryMatch(sourcesText, tok, tokRe) || (alt && hasWordBoundaryMatch(sourcesText, alt, altRe))) {
           weightedScore += 4;
           inHeader = true;
         }
