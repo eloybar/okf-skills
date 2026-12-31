@@ -3,6 +3,7 @@
 Newest changes recorded chronologically.
 
 ## 2026-12-31
+- Corrected doc-to-code module import and CLI dispatch references in `okf-learn-skill.md`, `okf-maintain-skill.md`, `okf-visualize-skill.md`, and `okf-query-skill.md`.
 - `okf-maintain`: timestamps (4, --ack-no-doc-change: Mechanical index.html panel refresh, internal maintain/prune modularization, and test-parser retrieval coverage without contract changes): concepts/interactive-simulator.md, concepts/okf-prune-skill.md, concepts/okf-upgrade-skill.md, concepts/skill-installers.md.
 - `okf-maintain`: timestamps (8): concepts/knowledge-loop.md, concepts/okf-learn-skill.md, concepts/okf-lint-skill.md, concepts/okf-maintain-skill.md, concepts/okf-query-skill.md, concepts/okf-visualize-skill.md, concepts/okf-wayfinder-skill.md, concepts/skill-catalog-sync.md.
 - Modularized shared core, skill entrypoints, and lifecycle test suites, deduplicated helpers, and tuned `okf-query` retrieval ranking:
