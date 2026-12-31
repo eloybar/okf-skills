@@ -114,6 +114,15 @@ function extractStemCounts(text) {
   return { counts, total };
 }
 
+function hasWordBoundaryMatch(blob, term) {
+  if (!blob || !term) return false;
+  if (/[./\\:_-]/.test(term)) {
+    return blob.includes(term);
+  }
+  const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|[^a-z0-9_-])${escaped}(?:$|[^a-z0-9_-])`).test(blob);
+}
+
 function normalizeAliases(rawAliases) {
   if (!rawAliases) return [];
   if (Array.isArray(rawAliases)) {
@@ -180,7 +189,7 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
       }
     }
 
-    const identityHeaderBlob = [title, aliases.join(' '), tags.join(' '), relPath, sourcesText].join(' ');
+    const rescueHeaderBlob = [title, aliases.join(' '), tags.join(' '), relPath, sourcesText, desc].join(' ');
     const headerBlob = [title, aliases.join(' '), desc, type, runtime, tags.join(' '), relPath, sourcesText].join(' ');
     const fullBlob = headerBlob + '\n' + body;
 
@@ -214,27 +223,27 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
     for (const group of termGroups) {
       const tok = group.tok;
       const alt = group.strippedSlash;
-      const matchedFull = fullBlob.includes(tok) || (alt && fullBlob.includes(alt));
+      const matchedFull = hasWordBoundaryMatch(fullBlob, tok) || (alt && hasWordBoundaryMatch(fullBlob, alt));
       if (matchedFull) {
         tokenHitCount++;
         let inHeader = false;
-        if (title.includes(tok) || (alt && title.includes(alt))) {
+        if (hasWordBoundaryMatch(title, tok) || (alt && hasWordBoundaryMatch(title, alt))) {
           weightedScore += 10;
           inHeader = true;
         }
-        if (aliases.some(a => a.includes(tok) || (alt && a.includes(alt)))) {
+        if (aliases.some(a => hasWordBoundaryMatch(a, tok) || (alt && hasWordBoundaryMatch(a, alt)))) {
           weightedScore += 10;
           inHeader = true;
         }
-        if (tags.some(t => t.includes(tok) || (alt && t.includes(alt))) || relPath.includes(tok) || (alt && relPath.includes(alt))) {
+        if (tags.some(t => hasWordBoundaryMatch(t, tok) || (alt && hasWordBoundaryMatch(t, alt))) || hasWordBoundaryMatch(relPath, tok) || (alt && hasWordBoundaryMatch(relPath, alt))) {
           weightedScore += 8;
           inHeader = true;
         }
-        if (desc.includes(tok) || (alt && desc.includes(alt))) {
+        if (hasWordBoundaryMatch(desc, tok) || (alt && hasWordBoundaryMatch(desc, alt))) {
           weightedScore += 6;
           inHeader = true;
         }
-        if (sourcesText.includes(tok) || (alt && sourcesText.includes(alt))) {
+        if (hasWordBoundaryMatch(sourcesText, tok) || (alt && hasWordBoundaryMatch(sourcesText, alt))) {
           weightedScore += 4;
           inHeader = true;
         }
@@ -255,7 +264,7 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
       tags,
       relPath,
       sourcesText,
-      identityHeaderBlob,
+      rescueHeaderBlob,
       headerBlob,
       fullBlob,
       docStemCounts,
@@ -297,18 +306,41 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
     }
 
     if (item.isExactPhrase || (searchTokens.length > 1 && item.tokenHitCount === searchTokens.length)) {
-      exactAndFullMatches.push({ concept: item.concept, tokenHitCount: item.tokenHitCount, weightedScore: item.weightedScore });
+      exactAndFullMatches.push({
+        concept: item.concept,
+        tokenHitCount: item.tokenHitCount,
+        headerTokenHits: item.headerTokenHits,
+        isExactPhrase: item.isExactPhrase,
+        weightedScore: item.weightedScore
+      });
     } else if (
       searchTokens.length >= 2 &&
       (item.tokenHitCount >= Math.max(2, Math.ceil(searchTokens.length * 0.5)) ||
+        (item.tokenHitCount >= 2 && item.headerTokenHits >= 1) ||
         (queryStems.length >= 2 && item.stemHitCount >= Math.max(2, Math.ceil(queryStems.length * 0.5))))
     ) {
-      partialMatches.push({ concept: item.concept, tokenHitCount: item.tokenHitCount, weightedScore: item.weightedScore });
+      partialMatches.push({
+        concept: item.concept,
+        tokenHitCount: item.tokenHitCount,
+        headerTokenHits: item.headerTokenHits,
+        weightedScore: item.weightedScore
+      });
     }
   }
 
-  const usedPartial = exactAndFullMatches.length === 0 && partialMatches.length > 0;
-  let chosen = exactAndFullMatches.length > 0 ? exactAndFullMatches : partialMatches;
+  const hasPureBodyScatterExact =
+    exactAndFullMatches.length > 0 &&
+    partialMatches.length > 0 &&
+    exactAndFullMatches.every(m => !m.isExactPhrase && m.headerTokenHits === 0);
+  const strongHeaderPartials = hasPureBodyScatterExact
+    ? partialMatches.filter(m => m.headerTokenHits >= 2)
+    : [];
+  const usedPartial =
+    (exactAndFullMatches.length === 0 && partialMatches.length > 0) ||
+    strongHeaderPartials.length > 0;
+  let chosen = strongHeaderPartials.length > 0
+    ? exactAndFullMatches.concat(strongHeaderPartials)
+    : (exactAndFullMatches.length > 0 ? exactAndFullMatches : partialMatches);
 
   // Stemmed BM25 rescue when raw substring matching finds 0 matches (e.g. "caching throttling" -> "cache" & "throttle")
   if (chosen.length === 0 && queryStems.length > 0) {
@@ -389,7 +421,7 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
     }
 
     if (chosen.length === 0) {
-      // Selective structural-header rescue when one specific identifier/file token matches title/tags/relPath/sources
+      // Selective structural-header and hyphenated-bigram rescue against title/aliases/tags/relPath/sources/description
       const maxAllowedDf = Math.max(3, Math.ceil(allConcepts.length * 0.25));
       const selectiveTokens = [];
       for (const group of termGroups) {
@@ -397,7 +429,7 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
         if (tok.length < 4 || GENERIC_HEADER_RESCUE_STOPWORDS.has(tok) || SEARCH_STOPWORDS.has(tok)) continue;
         let df = 0;
         for (const item of preparedConcepts) {
-          if (item.identityHeaderBlob.includes(tok) || (group.strippedSlash && item.identityHeaderBlob.includes(group.strippedSlash))) {
+          if (item.rescueHeaderBlob.includes(tok) || (group.strippedSlash && item.rescueHeaderBlob.includes(group.strippedSlash))) {
             df++;
           }
         }
@@ -405,12 +437,26 @@ function rankSearchMatches(allConcepts, rawSearchString, collectConceptResourceU
           selectiveTokens.push(group);
         }
       }
+      for (let i = 0; i < termGroups.length - 1; i++) {
+        const a = termGroups[i].tok;
+        const b = termGroups[i + 1].tok;
+        if (a.length >= 3 && b.length >= 3 && !SEARCH_STOPWORDS.has(a) && !SEARCH_STOPWORDS.has(b)) {
+          const bigram = `${a}-${b}`;
+          let df = 0;
+          for (const item of preparedConcepts) {
+            if (item.rescueHeaderBlob.includes(bigram)) df++;
+          }
+          if (df > 0 && df <= maxAllowedDf && (allConcepts.length < 2 || df < allConcepts.length)) {
+            selectiveTokens.push({ tok: bigram, strippedSlash: null });
+          }
+        }
+      }
       if (selectiveTokens.length > 0) {
         const headerRescue = [];
         for (const item of preparedConcepts) {
           let rescueHits = 0;
           for (const group of selectiveTokens) {
-            if (item.identityHeaderBlob.includes(group.tok) || (group.strippedSlash && item.identityHeaderBlob.includes(group.strippedSlash))) {
+            if (item.rescueHeaderBlob.includes(group.tok) || (group.strippedSlash && item.rescueHeaderBlob.includes(group.strippedSlash))) {
               rescueHits++;
             }
           }

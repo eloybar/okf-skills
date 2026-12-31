@@ -482,6 +482,54 @@ const migrationStemHits = queryMod.rankSearchMatches(bm25Fixtures, 'migrating');
 assert.strictEqual(migrationStemHits.length, 1, 'rankSearchMatches must rescue single-term morphological variant');
 assert.strictEqual(migrationStemHits[0].concept.relativePath, 'concepts/db-migrations.md');
 
+const rankingFixtures = [
+  {
+    relativePath: 'concepts/api-gateway.md',
+    frontmatter: {
+      title: 'API Gateway',
+      description: 'Edge HTTP routing and per-route rate limiting.',
+      tags: ['gateway', 'api', 'rate-limit']
+    },
+    body: 'Terminates external HTTP traffic and enforces rate limits.'
+  },
+  {
+    relativePath: 'concepts/observability.md',
+    frontmatter: {
+      title: 'Observability Telemetry',
+      description: 'Tracing, logging, and PII redaction rules.',
+      tags: ['telemetry', 'logging']
+    },
+    body: 'Redacts x-api-key headers. Tracks outbound RPC calls, span events, delivery rates, verification failures, and memory queue capacity across services. Prevent burst spikes.'
+  },
+  {
+    relativePath: 'concepts/notify.md',
+    frontmatter: {
+      title: 'Notification Dispatcher',
+      description: 'Outbound webhook delivery queues with retry backoff.',
+      tags: ['notifications', 'webhook', 'queue']
+    },
+    body: 'Outbound delivery queues process failed webhooks with exponential backoff.'
+  },
+  {
+    relativePath: 'concepts/deploy.md',
+    frontmatter: {
+      title: 'Deploy Playbook',
+      description: 'Release automation, blue-green rollout steps, and rollback.',
+      tags: ['deployment', 'release']
+    },
+    body: 'Runs CI checks and rollbacks.'
+  }
+];
+
+const apiHits = queryMod.rankSearchMatches(rankingFixtures, 'preventing api abuse burst traffic');
+assert.strictEqual(apiHits[0].concept.relativePath, 'concepts/api-gateway.md', 'Word-boundary match on api must outrank x-api-key substring bleed');
+
+const notifyHits = queryMod.rankSearchMatches(rankingFixtures, 'outbound event delivery failure queue');
+assert.strictEqual(notifyHits[0].concept.relativePath, 'concepts/notify.md', 'Header-matched subsystem doc must outrank scattered body-only matches');
+
+const deployHits = queryMod.rankSearchMatches(rankingFixtures, 'blue green traffic drain abort');
+assert.ok(deployHits.length > 0 && deployHits[0].concept.relativePath === 'concepts/deploy.md', 'Hyphenated compound bigram blue-green in description must rescue blue green query');
+
 const parsedLog = queryMod.parseLogSections('# Log\n\n## 2026-08-01\n- Older entry\n\n## 2026-10-15\n- Newer entry\n  continued detail\n');
 assert.strictEqual(parsedLog.length, 2, 'parseLogSections must extract dated log sections');
 assert.strictEqual(parsedLog[0].date, '2026-10-15', 'parseLogSections must return newest date first');
