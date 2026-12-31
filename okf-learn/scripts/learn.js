@@ -4,68 +4,23 @@ const path = require('path');
 
 const {
   parseFrontmatter,
-  debugLog,
   resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore,
-  detectRuntimeMetadata,
   resolveTelemetryPath,
-  resolveTelemetryArchivePath,
   recordTelemetry
 } = require('./lib/okf-core.js');
 
+const {
+  resolveSkillLearningsPath,
+  resolveLearnStatePath,
+  recordSkillLearning,
+  archiveFileBeforeClear,
+  evaluateSkillsPerformance
+} = require('./lib/performance-evaluator.js');
 
-
-function resolveSkillLearningsPath(args = []) {
-  const idx = args.indexOf('--learnings');
-  if (idx !== -1 && args[idx + 1]) return path.resolve(args[idx + 1]);
-  if (process.env.OKF_SKILL_LEARNINGS_PATH) return path.resolve(process.env.OKF_SKILL_LEARNINGS_PATH);
-  return path.join(os.homedir(), '.okf', 'skill-learnings.jsonl');
-}
-
-function resolveLearnStatePath(args = [], telPathOverride = null) {
-  const idx = args.indexOf('--state');
-  if (idx !== -1 && args[idx + 1]) return path.resolve(args[idx + 1]);
-  if (process.env.OKF_LEARN_STATE_PATH) return path.resolve(process.env.OKF_LEARN_STATE_PATH);
-  const telIdx = args.indexOf('--telemetry');
-  if (telIdx !== -1 && args[telIdx + 1]) {
-    return path.join(path.dirname(path.resolve(args[telIdx + 1])), 'learn-state.json');
-  }
-  if (process.env.OKF_TELEMETRY_PATH) {
-    return path.join(path.dirname(path.resolve(process.env.OKF_TELEMETRY_PATH)), 'learn-state.json');
-  }
-  if (telPathOverride) {
-    return path.join(path.dirname(path.resolve(telPathOverride)), 'learn-state.json');
-  }
-  return path.join(os.homedir(), '.okf', 'learn-state.json');
-}
-
-function readResetTimestampMs(statePath) {
-  if (!statePath || !fs.existsSync(statePath)) return null;
-  try {
-    const data = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-    if (data && data.resetAt) {
-      const ms = new Date(data.resetAt).getTime();
-      return isNaN(ms) ? null : ms;
-    }
-  } catch (e) {
-    debugLog('learn-readResetTimestampMs', e);
-  }
-  return null;
-}
-
-function recordSkillLearning({ workspaceRoot, skill, category, message }, args = []) {
-  const learningsPath = resolveSkillLearningsPath(args);
-  const dir = path.dirname(learningsPath);
-  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-  const payload = {
-    timestamp: new Date().toISOString(),
-    workspaceRoot: workspaceRoot || process.cwd(),
-    skill: skill || 'okf-skills',
-    category: category || 'general',
-    message
-  };
-  fs.appendFileSync(learningsPath, JSON.stringify(payload) + '\n', 'utf8');
-  return { success: true, note: payload, learningsPath };
-}
+const {
+  runCorpusModes,
+  printAuditReport
+} = require('./lib/learn-cli-modes.js');
 
 function resolveWorkspaceAndBundle(args) {
   return resolveWorkspaceAndBundleCore(args, { allowPositional: false });
@@ -86,14 +41,8 @@ const {
 const {
   loadJudgments,
   recordJudgment,
-  buildStratifiedJudgeQueue,
-  runExternalJudge
+  buildStratifiedJudgeQueue
 } = require('./lib/judge-pipeline.js');
-const {
-  loadConvergenceState,
-  loadExperiments,
-  evaluateConvergenceStatus
-} = require('./lib/convergence-engine.js');
 const {
   sanitizeTextForPublicEval,
   mineEvalCandidates
@@ -101,370 +50,20 @@ const {
 
 const {
   inferWorkspaceFromPath,
-  walkBundleConcepts,
-  bundleConceptsCache,
   getCachedBundleConcepts,
-  ROOT_HYGIENE_FILES,
   isRootHygieneQueryTarget,
   isQueryMissResolvedInBundle,
   bindSourceToConcept
 } = createBundleRemediation({ parseFrontmatter });
 
 const {
-  fileUriToPath,
   measureOkfContextBlockBytes,
-  isSyntheticUserTurn,
-  sanitizeUserTurnText,
   isUserCorrectionTurn,
-  extractSearchQueryFromCommand,
   collectWorkspaceConceptHints,
-  preInferWorkspaceFromRecords,
-  matchesWorkspaceFilter,
   hasConceptCitation,
-  isOkfBundleReadPath,
-  countCommandPreWorkQueries,
-  detectTranscriptFormat,
-  extractClaudeToolResultText,
-  getRecordTimestampMs,
-  filterRawLinesAfterReset,
   analyzeSingleTranscript,
-  isMetaLearnTranscript,
-  summarizeCandidateLines,
-  scanTranscriptDirectory,
   discoverTranscriptCandidates
 } = createTranscriptAnalyzer({ inferWorkspaceFromPath, getCachedBundleConcepts, isRootHygieneQueryTarget, isQueryMissResolvedInBundle });
-
-function isOkfSkillsWorkspace(dir) {
-  if (!dir) return false;
-  return (
-    fs.existsSync(path.join(dir, 'okf-maintain', 'scripts', 'maintain.js')) &&
-    fs.existsSync(path.join(dir, 'okf-query', 'scripts', 'query.js'))
-  );
-}
-
-function archiveFileBeforeClear(filePath) {
-  if (!filePath || !fs.existsSync(filePath)) return null;
-  try {
-    const content = fs.readFileSync(filePath, 'utf8');
-    if (!content.trim()) return null;
-    const ext = path.extname(filePath);
-    const base = filePath.slice(0, filePath.length - ext.length);
-    const backupPath = `${base}.prev${ext}`;
-    fs.writeFileSync(backupPath, content, 'utf8');
-    return backupPath;
-  } catch (e) {
-    return null;
-  }
-}
-
-function evaluateSkillsPerformance(options = {}) {
-  const brainDir = options.brainDir || process.env.OKF_BRAIN_DIR || path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain');
-  const telemetryPath = options.telemetryPath;
-  const skillLearningsPath = options.skillLearningsPath || resolveSkillLearningsPath();
-  const statePath = options.statePath || resolveLearnStatePath([], telemetryPath);
-  const resetAtMs = options.resetAtMs !== undefined ? options.resetAtMs : readResetTimestampMs(statePath);
-  const workspaceRoot = options.workspaceRoot || process.cwd();
-  const bundleRoot = options.bundleRoot || (fs.existsSync(path.join(workspaceRoot, 'docs', 'okf')) ? path.join(workspaceRoot, 'docs', 'okf') : path.join(workspaceRoot, 'okf'));
-  const excludeConvId = options.excludeConversationId || process.env.OKF_CURRENT_CONVERSATION_ID || null;
-  let targetConvId = options.conversationId || null;
-
-  const effectiveWorkspaceFilter = options.allWorkspaces
-    ? null
-    : (options.workspaceFilter || (!targetConvId && !options.brainDir && !isOkfSkillsWorkspace(workspaceRoot) ? workspaceRoot : null));
-
-  const candidates = discoverTranscriptCandidates({
-    brainDir: options.brainDir || process.env.OKF_BRAIN_DIR || null,
-    excludeConversationId: excludeConvId,
-    resetAtMs,
-    workspaceFilter: effectiveWorkspaceFilter
-  });
-
-  if (!targetConvId && candidates.length > 0) {
-    // Smart --latest: prefer the most recent substantive session (completed reply and not a pure /okf-learn meta-session)
-    // so running /okf-learn automatically evaluates the prior real coding session.
-    const substantive = candidates.find(c => c.isSubstantive);
-    targetConvId = (substantive || candidates[0]).id;
-  }
-
-  const telemetry = {
-    totalEvents: 0,
-    bySkill: {},
-    queryMisses: [],
-    fallbacksUsed: [],
-    contextBloats: [],
-    slowRuns: [],
-    driftGuardBlocks: []
-  };
-
-  if (telemetryPath && fs.existsSync(telemetryPath)) {
-    try {
-      const rawTel = fs.readFileSync(telemetryPath, 'utf8').trim();
-      if (rawTel) {
-        for (const line of rawTel.split(/\r?\n/)) {
-          if (!line.trim()) continue;
-          const ev = JSON.parse(line);
-          if (effectiveWorkspaceFilter && !matchesWorkspaceFilter(ev.workspaceRoot, effectiveWorkspaceFilter)) {
-            continue;
-          }
-          telemetry.totalEvents++;
-          telemetry.bySkill[ev.skill] = (telemetry.bySkill[ev.skill] || 0) + 1;
-          const anoms = Array.isArray(ev.anomalies) ? ev.anomalies : [];
-          if (anoms.includes('query_miss')) {
-            if (!isQueryMissResolvedInBundle(ev.mode || 'file', ev.query, ev.workspaceRoot)) {
-              telemetry.queryMisses.push({ timestamp: ev.timestamp, mode: ev.mode || 'file', query: ev.query, workspaceRoot: ev.workspaceRoot });
-            }
-          }
-          if (anoms.includes('fallback_used')) {
-            telemetry.fallbacksUsed.push({ timestamp: ev.timestamp, query: ev.query, matchTiers: ev.matchTiers, workspaceRoot: ev.workspaceRoot });
-          }
-          if (anoms.includes('context_bloat')) {
-            telemetry.contextBloats.push({ timestamp: ev.timestamp, query: ev.query, outputBytes: ev.outputBytes, workspaceRoot: ev.workspaceRoot });
-          }
-          if (anoms.includes('slow_exec')) {
-            telemetry.slowRuns.push({ timestamp: ev.timestamp, skill: ev.skill, durationMs: ev.durationMs, workspaceRoot: ev.workspaceRoot });
-          }
-          if (anoms.includes('unedited_drift_blocked')) {
-            telemetry.driftGuardBlocks.push({
-              timestamp: ev.timestamp,
-              workspaceRoot: ev.workspaceRoot,
-              updatedCount: ev.updatedCount,
-              ...(typeof ev.blockedCount === 'number' ? { blockedCount: ev.blockedCount } : {})
-            });
-          }
-        }
-      }
-    } catch (e) {}
-  }
-
-  const skillLearningsQueue = [];
-  if (skillLearningsPath && fs.existsSync(skillLearningsPath)) {
-    try {
-      const rawNotes = fs.readFileSync(skillLearningsPath, 'utf8').trim();
-      if (rawNotes) {
-        for (const line of rawNotes.split(/\r?\n/)) {
-          if (!line.trim()) continue;
-          skillLearningsQueue.push(JSON.parse(line));
-        }
-      }
-    } catch (e) {}
-  }
-
-  const learningSignals = {
-    userCorrections: [],
-    oversizedConcepts: []
-  };
-
-  if (fs.existsSync(bundleRoot)) {
-    const concepts = walkBundleConcepts(bundleRoot, bundleRoot);
-    for (const c of concepts) {
-      if (c.bodyLength > 12000) {
-        learningSignals.oversizedConcepts.push({
-          file: c.file,
-          title: c.frontmatter.title || c.file,
-          bodyChars: c.bodyLength
-        });
-      }
-    }
-  }
-
-  let targetTranscriptPath = null;
-  if (targetConvId) {
-    if (targetConvId.endsWith('.jsonl') && fs.existsSync(targetConvId)) {
-      targetTranscriptPath = path.resolve(targetConvId);
-      targetConvId = path.basename(targetConvId, '.jsonl');
-    } else {
-      const matchedCandidate = candidates.find(c => c.id === targetConvId);
-      if (matchedCandidate) {
-        targetTranscriptPath = matchedCandidate.tPath;
-      } else {
-        const agyFallback = path.join(brainDir, targetConvId, '.system_generated', 'logs', 'transcript.jsonl');
-        const flatFallback = path.join(brainDir, `${targetConvId}.jsonl`);
-        targetTranscriptPath = fs.existsSync(flatFallback) ? flatFallback : agyFallback;
-      }
-    }
-  }
-  const { conversation, userCorrections } = analyzeSingleTranscript(targetTranscriptPath, targetConvId, { resetAtMs });
-  learningSignals.userCorrections = userCorrections;
-
-  const recentSessions = [];
-  if (options.recentLimit && options.recentLimit > 0 && candidates.length > 0) {
-    const substantiveCandidates = candidates.filter(c => c.isSubstantive);
-    const pool = substantiveCandidates.length > 0 ? substantiveCandidates : candidates;
-    for (const cand of pool.slice(0, options.recentLimit)) {
-      const { conversation: cSummary, userCorrections: cCorrections } = analyzeSingleTranscript(cand.tPath, cand.id, { resetAtMs });
-      recentSessions.push({
-        conversationId: cand.id,
-        transcriptFormat: cSummary.transcriptFormat,
-        inferredWorkspace: cSummary.inferredWorkspace,
-        stepCount: cSummary.stepCount,
-        userTurnCount: cSummary.userTurnCount,
-        scorePercent: cSummary.gateCompliance.scorePercent,
-        queryMisses: cSummary.friction.queryMisses.length,
-        contextBloat: cSummary.friction.contextBloat.length,
-        truncatedQueries: cSummary.friction.truncatedQueries.length,
-        stopGateBlocks: cSummary.friction.stopGateBlocks.length,
-        userCorrections: cCorrections.length,
-        toolErrors: cSummary.friction.toolErrors.total
-      });
-    }
-  }
-
-  const recommendations = [];
-  if (skillLearningsQueue.length > 0) {
-    recommendations.push({
-      priority: 'HIGH',
-      category: 'skill-backlog',
-      message: `${skillLearningsQueue.length} queued skill-level learning note(s) in ~/.okf/skill-learnings.jsonl (${skillLearningsQueue.map(n => `[${n.skill}] ${n.message}`).slice(0, 3).join('; ')}). Apply inside okf-skills and clear with "node okf-learn/scripts/learn.js --clear-notes".`
-    });
-  }
-  if (conversation.friction.queryMisses.length > 0 || telemetry.queryMisses.length > 0) {
-    const currentWsNorm = path.resolve(workspaceRoot).replace(/\\/g, '/').toLowerCase();
-    const allMisses = [
-      ...conversation.friction.queryMisses.map(m => ({
-        mode: m.mode || (m.missedTarget === '(search query)' ? 'search' : 'file'),
-        target: m.missedTarget,
-        workspaceRoot: conversation.inferredWorkspace || null
-      })),
-      ...telemetry.queryMisses.map(m => ({
-        mode: m.mode || 'file',
-        target: m.query,
-        workspaceRoot: m.workspaceRoot || null
-      }))
-    ].filter(m => m.target);
-    const fileMissMap = new Map();
-    for (const m of allMisses) {
-      if (m.mode === 'search') continue;
-      const normTarget = m.target.replace(/\\/g, '/');
-      const wsNorm = m.workspaceRoot ? path.resolve(m.workspaceRoot).replace(/\\/g, '/') : null;
-      const isExternal = wsNorm && wsNorm.toLowerCase() !== currentWsNorm;
-      const dedupKey = `${normTarget.toLowerCase()}|${isExternal ? wsNorm.toLowerCase() : ''}`;
-      if (!fileMissMap.has(dedupKey)) {
-        fileMissMap.set(dedupKey, { target: normTarget, workspaceRoot: isExternal ? wsNorm : null });
-      }
-    }
-    const fileMissEntries = Array.from(fileMissMap.values()).slice(0, 5);
-    const searchMissMap = new Map();
-    for (const m of allMisses) {
-      if (m.mode !== 'search') continue;
-      const wsNorm = m.workspaceRoot ? path.resolve(m.workspaceRoot).replace(/\\/g, '/') : null;
-      const isExternal = wsNorm && wsNorm.toLowerCase() !== currentWsNorm;
-      const dedupKey = `${m.target.toLowerCase()}|${isExternal ? wsNorm.toLowerCase() : ''}`;
-      if (!searchMissMap.has(dedupKey)) {
-        searchMissMap.set(dedupKey, { target: m.target, workspaceRoot: isExternal ? wsNorm : null });
-      }
-    }
-    const searchMissEntries = Array.from(searchMissMap.values()).slice(0, 5);
-    if (fileMissEntries.length > 0) {
-      const hasExternal = fileMissEntries.some(e => e.workspaceRoot);
-      const formattedTargets = fileMissEntries
-        .map(e => (e.workspaceRoot ? `${e.target} [in ${e.workspaceRoot}]` : e.target))
-        .join(', ');
-      const bindHint = hasExternal
-        ? 'node okf-learn/scripts/learn.js --bind <file> --concept <concept> --bundle <workspace>/docs/okf'
-        : 'node okf-learn/scripts/learn.js --bind <file> --concept <concept>';
-      recommendations.push({
-        priority: 'HIGH',
-        category: 'concept-coverage',
-        message: `Bind missed files in docs/okf/ concepts using "${bindHint}" for queried paths (${formattedTargets}).`
-      });
-    }
-    if (searchMissEntries.length > 0) {
-      const formattedSearchTargets = searchMissEntries
-        .map(e => (e.workspaceRoot ? `${e.target} [in ${e.workspaceRoot}]` : e.target))
-        .join(', ');
-      recommendations.push({
-        priority: 'MED',
-        category: 'search-coverage',
-        message: `Add missing search keywords/tags to relevant concepts (or author a new concept) for missed search queries (${formattedSearchTargets}).`
-      });
-    }
-  }
-  if (
-    conversation.friction.contextBloat.length > 0 ||
-    telemetry.contextBloats.length > 0 ||
-    learningSignals.oversizedConcepts.length > 0
-  ) {
-    recommendations.push({
-      priority: 'HIGH',
-      category: 'context-budget',
-      message: 'Large query output or oversized concept (>12KB) detected. Split oversized concepts or narrow resource/sources bindings.'
-    });
-  } else if (conversation.friction.truncatedQueries.length > 0) {
-    recommendations.push({
-      priority: 'MED',
-      category: 'context-truncation',
-      message: `Detected ${conversation.friction.truncatedQueries.length} okf-query output(s) truncated by the CLI tool output ceiling (>9.5KB). Upgrade okf-query or narrow resource/sources bindings (or pass --budget <bytes>).`
-    });
-  }
-  if (learningSignals.userCorrections.length > 0) {
-    recommendations.push({
-      priority: 'MED',
-      category: 'lesson-extraction',
-      message: `Detected ${learningSignals.userCorrections.length} corrective user turn(s). Review learningSignals.userCorrections and codify durable constraints in the relevant OKF concept.`
-    });
-  }
-  if (conversation.friction.slowCommands.length > 0 || telemetry.slowRuns.length > 0) {
-    recommendations.push({
-      priority: 'MED',
-      category: 'performance',
-      message: 'OKF CLI command exceeded wait threshold or backgrounded. Ensure git commit batching is active or increase WaitMsBeforeAsync.'
-    });
-  }
-  if (conversation.friction.stopGateBlocks.length > 0) {
-    const counts = {};
-    for (const b of conversation.friction.stopGateBlocks) {
-      const k = b.kind || 'other';
-      counts[k] = (counts[k] || 0) + 1;
-    }
-    const breakdown = Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(', ');
-    recommendations.push({
-      priority: 'MED',
-      category: 'stop-gate',
-      message: `Detected ${conversation.friction.stopGateBlocks.length} [OKF Stop Gate] block(s) (${breakdown}). Review whether they reflect real drift/ops gaps or false-positive hook triggers.`
-    });
-  }
-  if (telemetry.driftGuardBlocks.length >= 3) {
-    recommendations.push({
-      priority: 'MED',
-      category: 'drift-guard',
-      message: `OKF Drift Guard blocked unedited concept syncs ${telemetry.driftGuardBlocks.length} time(s) in telemetry. Update affected concept prose before running okf-maintain, or pass --ack-no-doc-change when code changes do not affect documented contracts.`
-    });
-  }
-  if (conversation.friction.toolErrors.editFileTargetNotFound > 0) {
-    recommendations.push({
-      priority: 'MED',
-      category: 'editing-ergonomics',
-      message: `Detected ${conversation.friction.toolErrors.editFileTargetNotFound} edit_file target-not-found error(s). On Windows CRLF files, use single-line Target strings or read exact line ranges before editing.`
-    });
-  }
-  if (conversation.found && conversation.gateCompliance.scorePercent < 100) {
-    const isManualRescue = conversation.gateCompliance.manualMaintainInvoked && !conversation.gateCompliance.preCompletionMaintain;
-    recommendations.push({
-      priority: 'HIGH',
-      category: 'gate-compliance',
-      message: isManualRescue
-        ? `OKF Steering Gate compliance was ${conversation.gateCompliance.scorePercent}% because /okf-maintain had to be manually invoked by the user after prior work. Run okf-maintain proactively before reporting completion (including after live troubleshooting/ops or durable findings).`
-        : `OKF Steering Gate compliance was ${conversation.gateCompliance.scorePercent}%. Ensure pre-edit lint --drift, pre-work query, concept citations, and pre-completion maintain run when modifying code.`
-    });
-  }
-  if (recommendations.length === 0) {
-    recommendations.push({
-      priority: 'LOW',
-      category: 'healthy',
-      message: 'All OKF gates passed with zero query misses, context bloat, or slow commands.'
-    });
-  }
-
-  return {
-    success: true,
-    conversation,
-    recentSessions,
-    telemetry,
-    skillLearningsQueue,
-    learningSignals,
-    recommendations
-  };
-}
 
 function printHelp() {
   console.log(`
@@ -621,117 +220,14 @@ function main() {
     return;
   }
 
-  if (args.includes('--index-corpus') || args.includes('--corpus') || args.includes('--judge-queue') || args.includes('--mine-eval')) {
-    const quiet = args.includes('--quiet');
-    const brainArg = getOptVal('--brain-dir');
-    const wsArg = getOptVal('--workspace');
-    const corpusRes = indexCorpus({
-      warehouseDir,
-      brainDir: brainArg ? path.resolve(brainArg) : undefined,
-      telemetryPath: telPath,
-      workspaceFilter: wsArg ? path.resolve(wsArg) : undefined,
-      allWorkspaces: args.includes('--all-workspaces') || !wsArg,
-      forceReindex: args.includes('--force-reindex'),
-      analyzeSingleTranscript,
-      discoverTranscriptCandidates
-    });
-
-    if (args.includes('--index-corpus')) {
-      if (!quiet) {
-        if (isJson) {
-          console.log(JSON.stringify({
-            success: true,
-            warehouseDir: corpusRes.warehouseDir,
-            indexPath: corpusRes.indexPath,
-            indexedCount: corpusRes.indexedCount,
-            cachedCount: corpusRes.cachedCount,
-            totalEntries: corpusRes.totalEntries
-          }, null, 2));
-        } else {
-          console.log(`✓ Corpus indexed: ${corpusRes.totalEntries} conversations (+${corpusRes.indexedCount} new, ${corpusRes.cachedCount} cached) -> ${corpusRes.indexPath}`);
-        }
-      }
-      return;
-    }
-
-    if (args.includes('--mine-eval')) {
-      assignDatasetSplits(corpusRes.entries);
-      const outPath = getOptVal('--out')
-        ? path.resolve(getOptVal('--out'))
-        : path.join(warehouseDir, 'mined-eval-candidates.json');
-      const mined = mineEvalCandidates({ entries: corpusRes.entries, outPath });
-      if (isJson) console.log(JSON.stringify({ success: true, outPath, mined }, null, 2));
-      else console.log(`✓ Mined ${mined.retrievalCandidates.length} retrieval and ${mined.correctionCandidates.length} correction candidates -> ${outPath}`);
-      return;
-    }
-
-    const judgments = loadJudgments(warehouseDir);
-    if (args.includes('--judge-queue')) {
-      const limitVal = parseInt(getOptVal('--limit') || '10', 10) || 10;
-      const queue = buildStratifiedJudgeQueue({ entries: corpusRes.entries, judgments, limit: limitVal });
-      const judgeCmd = getOptVal('--judge-cmd');
-      if (judgeCmd) {
-        const execRes = runExternalJudge({ packets: queue.packets, judgeCmd, warehouseDir });
-        if (isJson) console.log(JSON.stringify({ success: execRes.errors.length === 0, queue, ...execRes }, null, 2));
-        else console.log(`✓ External judge completed: ${execRes.recorded.length} recorded, ${execRes.errors.length} error(s).`);
-        return;
-      }
-      if (isJson) console.log(JSON.stringify({ success: true, ...queue }, null, 2));
-      else {
-        console.log(`Stratified Judge Queue: ${queue.packets.length} packet(s) (${queue.totalUnjudged} unjudged substantive sessions)`);
-        for (const p of queue.packets) {
-          console.log(`  - [${p.stratum}] ${p.conversationId} | score=${p.efficacyScore} | usedOkf=${p.efficacy.usedOkf} | misses=${p.friction.queryMisses.length}`);
-        }
-      }
-      return;
-    }
-
-    // --corpus full cohort efficacy report
-    const cohortReport = computeCohortReport(corpusRes.entries, corpusRes.telemetryArchiveEvents, judgments);
-    const convergence = evaluateConvergenceStatus({
-      state: loadConvergenceState(warehouseDir),
-      corpusReport: cohortReport,
-      evalReport: null,
-      experiments: loadExperiments(warehouseDir)
-    });
-    if (isJson) {
-      console.log(JSON.stringify({
-        success: true,
-        warehouseDir: corpusRes.warehouseDir,
-        indexedCount: corpusRes.indexedCount,
-        cachedCount: corpusRes.cachedCount,
-        cohortReport,
-        convergence: {
-          mode: convergence.mode,
-          reason: convergence.reason,
-          patienceCount: convergence.patienceCount,
-          maxPatience: convergence.maxPatience
-        }
-      }, null, 2));
-      return;
-    }
-    const uvn = cohortReport.cohorts.okfUsedVsNotUsed;
-    const wOkf = cohortReport.cohorts.withinOkfWorkspaces;
-    console.log('==========================================================');
-    console.log('OKF System-Wide Corpus Efficacy Report');
-    console.log('==========================================================');
-    console.log(`Corpus:          ${cohortReport.totals.totalConversations} conversations (${cohortReport.totals.substantiveConversations} substantive | +${corpusRes.indexedCount} new, ${corpusRes.cachedCount} cached)`);
-    console.log(`Workspaces:      ${cohortReport.totals.workspaceCount} total (${cohortReport.totals.okfEnabledWorkspaces} OKF-enabled) | Telemetry archive: ${cohortReport.totals.telemetryArchiveEvents} events`);
-    console.log(`Splits:          train=${cohortReport.totals.splits.train} | val=${cohortReport.totals.splits.val} | holdout=${cohortReport.totals.splits.holdout}`);
-    console.log(`Convergence:     ${convergence.mode.toUpperCase()} (patience ${convergence.patienceCount}/${convergence.maxPatience})`);
-    console.log('----------------------------------------------------------');
-    console.log(`OKF Used vs Not: used=${uvn.groupA.efficacyScore.mean} (n=${uvn.groupA.count}) | notUsed=${uvn.groupB.efficacyScore.mean} (n=${uvn.groupB.count}) | delta=${uvn.efficacyScoreDelta}`);
-    console.log(`In OKF Repos:    grounded=${wOkf.groupA.efficacyScore.mean} (n=${wOkf.groupA.count}) | skipped=${wOkf.groupB.efficacyScore.mean} (n=${wOkf.groupB.count}) | delta=${wOkf.efficacyScoreDelta}`);
-    if (cohortReport.conceptUtility.length > 0) {
-      console.log(`Concept Utility: ${cohortReport.conceptUtility.length} tracked (oversized: ${cohortReport.conceptUtility.filter(c => c.flag === 'oversized').length}, low-utility: ${cohortReport.conceptUtility.filter(c => c.flag === 'low-utility').length})`);
-    }
-    if (cohortReport.failureClusters.length > 0) {
-      console.log('Top Failure Clusters:');
-      for (const fc of cohortReport.failureClusters.slice(0, 5)) {
-        console.log(`  - [${fc.track}] ${fc.id}: freq=${fc.frequency}, impact=${fc.impactScore} — ${fc.label}`);
-      }
-    }
-    console.log('==========================================================');
+  if (runCorpusModes({
+    args,
+    isJson,
+    telPath,
+    warehouseDir,
+    analyzeSingleTranscript,
+    discoverTranscriptCandidates
+  })) {
     return;
   }
 
@@ -821,74 +317,7 @@ function main() {
     return;
   }
 
-  const c = report.conversation;
-  const t = report.telemetry;
-  const ls = report.learningSignals;
-  console.log('==========================================================');
-  console.log(`OKF Skill Self-Improvement Report${c.conversationId ? ` (Conversation: ${c.conversationId})` : ''}`);
-  console.log('==========================================================');
-  if (c.warning) {
-    console.log(`⚠️  Warning:          ${c.warning}`);
-  }
-  if (c.found && c.transcriptFormat !== 'unrecognized' && c.transcriptFormat !== 'empty') {
-    console.log(`Session Metrics:     ${c.stepCount} steps | ${c.userTurnCount} user turns | ${c.durationMinutes} min${c.transcriptFormat ? ` | Format: ${c.transcriptFormat}` : ''}${c.inferredWorkspace ? ` | Workspace: ${c.inferredWorkspace}` : ''}`);
-    console.log(`Gate Compliance:     ${c.gateCompliance.scorePercent}%`);
-    console.log(`  - Session-start lint --drift:   ${c.gateCompliance.sessionStartLint ? 'PASS' : 'MISS'}`);
-    console.log(`  - Pre-work okf-query calls:     ${c.gateCompliance.preWorkQueries > 0 ? `PASS (${c.gateCompliance.preWorkQueries} calls)` : 'MISS'}`);
-    console.log(`  - OKF Check citations:          ${c.gateCompliance.conceptCitations > 0 ? `PASS (${c.gateCompliance.conceptCitations} turns)` : 'MISS'}`);
-    console.log(`  - Pre-completion okf-maintain:  ${c.gateCompliance.preCompletionMaintain ? 'PASS' : (c.gateCompliance.manualMaintainInvoked ? 'MISS (manual user /okf-maintain rescue)' : 'MISS')}`);
-    console.log('----------------------------------------------------------');
-    console.log('Transcript Friction:');
-    console.log(`  - Query misses:                 ${c.friction.queryMisses.length}${c.friction.queryMisses.length ? ` (${c.friction.queryMisses.map(m => m.missedTarget).join(', ')})` : ''}`);
-    console.log(`  - Context bloat (>40KB):        ${c.friction.contextBloat.length}${c.friction.contextBloat.length ? ` (${c.friction.contextBloat.map(b => `step ${b.step}: ${Math.round(b.bytes / 1024)}KB`).join(', ')})` : ''}`);
-    console.log(`  - Truncated queries (>9.5KB):   ${c.friction.truncatedQueries.length}${c.friction.truncatedQueries.length ? ` (${c.friction.truncatedQueries.map(b => `step ${b.step}: ${Math.round(b.bytes / 1024)}KB`).join(', ')})` : ''}`);
-    console.log(`  - Backgrounded slow commands:   ${c.friction.slowCommands.length}`);
-    let stopGateDetail = '';
-    if (c.friction.stopGateBlocks.length > 0) {
-      const sgCounts = {};
-      for (const b of c.friction.stopGateBlocks) {
-        const k = b.kind || 'other';
-        sgCounts[k] = (sgCounts[k] || 0) + 1;
-      }
-      stopGateDetail = ` (${Object.entries(sgCounts).map(([k, v]) => `${v} ${k}`).join(', ')})`;
-    }
-    console.log(`  - Stop Gate blocks:             ${c.friction.stopGateBlocks.length}${stopGateDetail}`);
-    console.log(`  - Tool errors:                  ${c.friction.toolErrors.total} (edit_file target-not-found: ${c.friction.toolErrors.editFileTargetNotFound})`);
-    console.log('----------------------------------------------------------');
-    console.log('Qualitative Learning Signals:');
-    console.log(`  - User corrections detected:    ${ls.userCorrections.length}`);
-    console.log(`  - Oversized concepts (>12KB):   ${ls.oversizedConcepts.length}${ls.oversizedConcepts.length ? ` (${ls.oversizedConcepts.map(o => o.file).join(', ')})` : ''}`);
-  } else {
-    console.log('Transcript:          No matching conversation transcript found.');
-  }
-  if (report.recentSessions && report.recentSessions.length > 0) {
-    console.log('----------------------------------------------------------');
-    console.log(`Recent Substantive Sessions (${report.recentSessions.length}):`);
-    for (const rs of report.recentSessions) {
-      const extraSignals = (rs.stopGateBlocks > 0 || rs.userCorrections > 0)
-        ? ` | stop-gate: ${rs.stopGateBlocks} | corrections: ${rs.userCorrections}`
-        : '';
-      console.log(`  - ${rs.conversationId} | ${rs.stepCount} steps | gates: ${rs.scorePercent}% | misses: ${rs.queryMisses} | bloat: ${rs.contextBloat} | errors: ${rs.toolErrors}${extraSignals}${rs.inferredWorkspace ? ` | ${rs.inferredWorkspace}` : ''}`);
-    }
-  }
-  if (report.skillLearningsQueue && report.skillLearningsQueue.length > 0) {
-    console.log('----------------------------------------------------------');
-    console.log(`Queued Cross-Repo Skill Learnings (${report.skillLearningsQueue.length}):`);
-    for (const qn of report.skillLearningsQueue) {
-      console.log(`  - [${qn.skill}/${qn.category}] ${qn.message} (from ${qn.workspaceRoot})`);
-    }
-  }
-  console.log('----------------------------------------------------------');
-  console.log(`Passive Telemetry:   ${t.totalEvents} CLI events recorded`);
-  console.log(`  - Query misses:                 ${t.queryMisses.length} | Fallbacks used: ${t.fallbacksUsed.length}`);
-  console.log(`  - Context bloats (>40KB):       ${t.contextBloats.length} | Slow runs: ${t.slowRuns.length} | Drift guard blocks: ${t.driftGuardBlocks.length}`);
-  console.log('----------------------------------------------------------');
-  console.log('Actionable Recommendations:');
-  for (let i = 0; i < report.recommendations.length; i++) {
-    const r = report.recommendations[i];
-    console.log(`  ${i + 1}. [${r.priority}] (${r.category}) ${r.message}`);
-  }
-  console.log('==========================================================');
+  printAuditReport(report);
 }
 
 if (require.main === module) {
