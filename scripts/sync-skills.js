@@ -97,12 +97,49 @@ const SHARED_CORE_MODULE_TARGETS = [
   'okf-visualize/scripts/lib/okf-core.js'
 ];
 
+function syncCoreSubmodules(coreDir, destCoreDir, rootDir, checkOnly, driftItems) {
+  const coreFiles = fs.readdirSync(coreDir)
+    .filter(name => name.endsWith('.js'))
+    .sort();
+  const coreFileSet = new Set(coreFiles);
+
+  for (const name of coreFiles) {
+    const srcPath = path.join(coreDir, name);
+    const destPath = path.join(destCoreDir, name);
+    const relDest = path.relative(rootDir, destPath).replace(/\\/g, '/');
+    const srcBuf = fs.readFileSync(srcPath);
+    const exists = fs.existsSync(destPath);
+    const curBuf = exists ? fs.readFileSync(destPath) : null;
+    if (!exists || !srcBuf.equals(curBuf)) {
+      if (!driftItems.includes(relDest)) driftItems.push(relDest);
+      if (!checkOnly) {
+        fs.mkdirSync(destCoreDir, { recursive: true });
+        fs.writeFileSync(destPath, srcBuf);
+      }
+    }
+  }
+
+  if (fs.existsSync(destCoreDir)) {
+    for (const entry of fs.readdirSync(destCoreDir, { withFileTypes: true })) {
+      if (!entry.isFile() || !entry.name.endsWith('.js') || coreFileSet.has(entry.name)) continue;
+      const stalePath = path.join(destCoreDir, entry.name);
+      const relStale = path.relative(rootDir, stalePath).replace(/\\/g, '/');
+      if (!driftItems.includes(relStale)) driftItems.push(relStale);
+      if (!checkOnly) {
+        fs.unlinkSync(stalePath);
+      }
+    }
+  }
+}
+
 function syncSharedCoreModules(rootDir = workspaceRoot, checkOnly = isCheck, driftItems = []) {
   const corePath = path.join(rootDir, 'scripts', 'lib', 'okf-core.js');
   if (!fs.existsSync(corePath)) {
     throw new Error(`Canonical shared core not found at ${corePath}`);
   }
   const coreSource = fs.readFileSync(corePath);
+  const coreDir = path.join(rootDir, 'scripts', 'lib', 'core');
+  const hasCoreDir = fs.existsSync(coreDir);
   const errors = [];
 
   for (const relTarget of SHARED_CORE_MODULE_TARGETS) {
@@ -115,6 +152,10 @@ function syncSharedCoreModules(rootDir = workspaceRoot, checkOnly = isCheck, dri
         fs.mkdirSync(path.dirname(absTarget), { recursive: true });
         fs.writeFileSync(absTarget, coreSource);
       }
+    }
+    if (hasCoreDir) {
+      const destCoreDir = path.join(path.dirname(absTarget), 'core');
+      syncCoreSubmodules(coreDir, destCoreDir, rootDir, checkOnly, driftItems);
     }
   }
 
