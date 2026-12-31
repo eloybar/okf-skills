@@ -2,22 +2,12 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 
-const { parseFrontmatter, resolveResourceLocalPath, resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore } = require('./lib/okf-core.js');
-
-
-
-function extractLinks(markdown) {
-  const stripped = markdown
-    .replace(/```[\s\S]*?```/g, '')
-    .replace(/`[^`\r\n]*\]\([^`\r\n]*`/g, '');
-  const links = [];
-  const linkRegex = /\[([^\]]*)\]\(([^)]+)\)/g;
-  let match;
-  while ((match = linkRegex.exec(stripped)) !== null) {
-    links.push({ label: match[1].replace(/`/g, '').trim(), target: match[2] });
-  }
-  return links;
-}
+const {
+  parseFrontmatter,
+  extractLinks,
+  resolveResourceLocalPath,
+  resolveWorkspaceAndBundle: resolveWorkspaceAndBundleCore
+} = require('./lib/okf-core.js');
 
 function scanConcepts(dir, bundleRoot, list = []) {
   if (!fs.existsSync(dir)) return list;
@@ -37,7 +27,7 @@ function scanConcepts(dir, bundleRoot, list = []) {
       const relPath = path.relative(bundleRoot, fullPath).replace(/\\/g, '/');
       const content = fs.readFileSync(fullPath, 'utf8');
       const fm = parseFrontmatter(content) || {};
-      const links = extractLinks(content);
+      const links = extractLinks(content, { mdOnly: false });
       if (Array.isArray(fm.sources)) {
         for (const src of fm.sources) {
           const rawResource = typeof src === 'string' ? src : (src && src.resource);
@@ -81,7 +71,7 @@ function buildInboundLinkCounts(concepts, bundleRoot) {
   const indexPath = path.join(bundleRoot, 'index.md');
   if (fs.existsSync(indexPath)) {
     const indexContent = fs.readFileSync(indexPath, 'utf8');
-    const indexLinks = extractLinks(indexContent);
+    const indexLinks = extractLinks(indexContent, { mdOnly: false });
     for (const l of indexLinks) {
       recordTarget(l.target, 'index.md');
     }
@@ -340,7 +330,7 @@ async function main() {
     const indexPath = path.join(bundleRoot, 'index.md');
     const indexLinkedTargets = new Set();
     if (fs.existsSync(indexPath)) {
-      const indexLinks = extractLinks(fs.readFileSync(indexPath, 'utf8'));
+      const indexLinks = extractLinks(fs.readFileSync(indexPath, 'utf8'), { mdOnly: false });
       for (const l of indexLinks) {
         if (!l.target || l.target.startsWith('http://') || l.target.startsWith('https://')) continue;
         let t = l.target.startsWith('/') ? l.target.slice(1) : l.target;
