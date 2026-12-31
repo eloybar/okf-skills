@@ -6,14 +6,16 @@ resource: README.md
 tags: [architecture, loop, feedback]
 generated:
   by: Antigravity/4.0
-  at: 2026-12-29T22:16:08.289Z
+  at: 2026-12-31T13:06:26.440Z
 verified:
   - by: human:eloybar
     at: 2026-11-13T23:21:18Z
 sources:
   - scripts/lib/okf-core.js
+  - scripts/lib/core/
   - scripts/sync-skills.js
   - scripts/test-lifecycle.js
+  - scripts/tests/
   - scripts/test-parser.js
   - package.json
   - .github/workflows/okf-test.yml
@@ -21,7 +23,7 @@ sources:
 ---
 
 # Overview
-The knowledge loop lifecycle binds the OKF skills together into a continuous self-documenting pipeline backed by the canonical shared YAML frontmatter, telemetry, resource-path, and Git-drift core in [`scripts/lib/okf-core.js`](/scripts/lib/okf-core.js) and automated skill/core/version synchronizer in [`scripts/sync-skills.js`](/scripts/sync-skills.js):
+The knowledge loop lifecycle binds the OKF skills together into a continuous self-documenting pipeline backed by the modular shared core under [`scripts/lib/core/`](/scripts/lib/core/) (`frontmatter.js`, `paths-and-bundles.js`, `markdown.js`, `git-drift.js`, `frontier-rules.js`, `telemetry.js`), re-exported via the backwards-compatible [`scripts/lib/okf-core.js`](/scripts/lib/okf-core.js) barrel and synchronized across all scripted skills by [`scripts/sync-skills.js`](/scripts/sync-skills.js):
 
 1. **OKF Specification**: Standardized by the [OKF Specification v0.2](/concepts/okf-specification.md) and operationalized by [OKF Core Skill](/concepts/okf-skill.md).
 2. **Initial Bundle Creation**: Bootstraps the concept files and directory structure using [OKF Core Skill](/concepts/okf-skill.md).
